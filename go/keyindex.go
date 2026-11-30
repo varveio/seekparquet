@@ -229,9 +229,9 @@ func newHeldPages() *heldPages {
 	return &heldPages{slots: [2]heldPage{{page: -1}, {page: -1}}}
 }
 
-// heldSlot returns the slot for a page of file f: the one that holds, or
-// last held, a page of f, else one never used, else the one used least
-// recently. It marks the slot used.
+// heldSlot returns the slot for a page of file f: f's, else one never used,
+// else the one used least recently, which becomes f's and holds no page. It
+// marks the slot used.
 func (l *pageLog) heldSlot(f *dataFile) int {
 	if l.held == nil {
 		l.held = newHeldPages()
@@ -246,6 +246,11 @@ func (l *pageLog) heldSlot(f *dataFile) int {
 		if h.slots[i].used < h.slots[slot].used {
 			slot = i
 		}
+	}
+	if h.slots[slot].file != f {
+		// The slot is f's from here on, so that a file has one slot,
+		// whichever of the request's walkers holds a page of it first.
+		h.slots[slot] = heldPage{file: f, page: -1}
 	}
 	h.clock++
 	h.slots[slot].used = h.clock
