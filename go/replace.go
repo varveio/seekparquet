@@ -11,7 +11,6 @@ import (
 	"io/fs"
 	"math"
 	"slices"
-	"sort"
 	"unicode/utf8"
 
 	"github.com/varveio/seekparquet/go/internal/manifest"
@@ -111,13 +110,13 @@ func (d *Dataset) replaceSpans(ctx context.Context, spans []Span, rep Replacemen
 			return Manifest{}, err
 		}
 		defer patch.close()
-		if err := d.checkNamedReplacement(patch, dropped); err != nil {
-			return Manifest{}, err
-		}
 	}
 
 	pieces, err := d.replacedPieces(dropped, patch)
 	if err != nil {
+		return Manifest{}, err
+	}
+	if err := d.checkNamedReplacement(pieces, patch); err != nil {
 		return Manifest{}, err
 	}
 	if err := checkPiecesTotal(pieces); err != nil {
@@ -198,7 +197,7 @@ func keyInterval(sp *Span) (low, high []byte) {
 
 // checkReplacement requires rep to be the zero Replacement, or a valid part
 // path with an optional well-formed digest. A path d's manifest names is
-// checked once the spans are planned (checkNamedReplacement).
+// checked once the result's pieces are built (checkNamedReplacement).
 func (d *Dataset) checkReplacement(rep Replacement) error {
 	if rep.Path == "" {
 		if rep.SHA256 != "" {
@@ -219,24 +218,22 @@ func (d *Dataset) checkReplacement(rep Replacement) error {
 }
 
 // checkNamedReplacement allows a replacement file that entries of d
-// already name only when the spans drop every one of those entries,
-// dropped being d's rows in each span, and the file agrees with them in
+// already name only when the spans drop every one of those entries, so
+// that no piece retained from d names it, and the file agrees with them in
 // size, row count and, when both give one, digest; those entries agree
 // with each other (PART-7).
-func (d *Dataset) checkNamedReplacement(patch *replacement, dropped []rowRange) error {
-	named := -1
-	for j, e := range d.meta.Parts {
-		if e.File.Path != patch.path {
-			continue
-		}
-		start := d.r.parts[j].start
-		if !covered(dropped, start, start+e.Rows) {
-			return invalidRequest("part %s is already in the manifest, in an entry outside the spans", patch.path)
-		}
-		named = j
+func (d *Dataset) checkNamedReplacement(pieces []rowPiece, patch *replacement) error {
+	if patch == nil {
+		return nil
 	}
+	named := slices.IndexFunc(d.meta.Parts, func(e PartEntry) bool { return e.File.Path == patch.path })
 	if named < 0 {
 		return nil
+	}
+	for _, pc := range pieces {
+		if pc.entry >= 0 && d.meta.Parts[pc.entry].File.Path == patch.path {
+			return invalidRequest("part %s is already in the manifest, in an entry outside the spans", patch.path)
+		}
 	}
 
 	file := d.meta.Parts[named].File
@@ -249,22 +246,6 @@ func (d *Dataset) checkNamedReplacement(patch *replacement, dropped []rowRange) 
 		return invalidRequest("part %s is in the manifest with sha256 %s, the replacement gives %s", patch.path, file.SHA256, patch.sha256)
 	}
 	return nil
-}
-
-// covered reports whether the ascending, disjoint ranges hold every row of
-// [lo, hi): adjacent ranges together hold an entry an earlier replacement
-// joined from their pieces.
-func covered(ranges []rowRange, lo, hi int64) bool {
-	i := sort.Search(len(ranges), func(i int) bool { return ranges[i].end > lo })
-	if i == len(ranges) || ranges[i].start > lo {
-		return false
-	}
-	for ; ranges[i].end < hi; i++ {
-		if i+1 == len(ranges) || ranges[i+1].start != ranges[i].end {
-			return false
-		}
-	}
-	return true
 }
 
 // spanRows plans spans on ds and returns the rows of each, in span order,
@@ -280,13 +261,7 @@ func spanRows(ctx context.Context, ds *Dataset, spans []Span, st *ReadStats) ([]
 	if err != nil {
 		return nil, err
 	}
-	out := make([]rowRange, len(spans))
-	for i, rs := range plan.InputRowSpans() {
-		start, _ := rs.Start.Ordinal()
-		end, _ := rs.End.Ordinal()
-		out[i] = rowRange{start, end}
-	}
-	return out, nil
+	return plan.inputs, nil
 }
 
 // openReplacement opens rep's file through d's Source as a one-part
@@ -439,24 +414,12 @@ func checkPiecesTotal(pieces []rowPiece) error {
 	return nil
 }
 
-// entryStarts returns the dataset ordinal of each entry's first row.
-func (d *Dataset) entryStarts() []int64 {
-	starts := make([]int64, len(d.meta.Parts))
-	var at int64
-	for j, p := range d.meta.Parts {
-		starts[j] = at
-		at += p.Rows
-	}
-	return starts
-}
-
 // boundPieces sets each piece's first and last keys: an entry's own bounds
 // where the piece begins or ends with it, and otherwise the keys read at
 // the cut, in one keys-only scan of d and one of the part. At every cut it
 // also reads the row on the other side, and requires the two keys to
 // differ, so that no cut divides a group of equal keys (PART-8).
 func (d *Dataset) boundPieces(ctx context.Context, pieces []rowPiece, patch *replacement, st *ReadStats) error {
-	starts := d.entryStarts()
 	var cutsD, cutsPart, endsPart []int64
 	for _, pc := range pieces {
 		if pc.entry < 0 {
@@ -465,7 +428,8 @@ func (d *Dataset) boundPieces(ctx context.Context, pieces []rowPiece, patch *rep
 			endsPart = append(endsPart, pc.lo, pc.hi-1)
 			continue
 		}
-		lo, hi := starts[pc.entry], starts[pc.entry]+d.meta.Parts[pc.entry].Rows
+		lo := d.r.parts[pc.entry].start
+		hi := lo + d.meta.Parts[pc.entry].Rows
 		cutsD = appendCut(cutsD, pc.lo, lo, hi)
 		cutsD = appendCut(cutsD, pc.hi, lo, hi)
 	}
@@ -493,12 +457,12 @@ func (d *Dataset) boundPieces(ctx context.Context, pieces []rowPiece, patch *rep
 			pc.minKey, pc.maxKey = keysPart[pc.lo], keysPart[pc.hi-1]
 			continue
 		}
-		entry := d.meta.Parts[pc.entry]
+		entry, start := d.meta.Parts[pc.entry], d.r.parts[pc.entry].start
 		pc.minKey, pc.maxKey = entry.MinKey, entry.MaxKey
-		if pc.lo != starts[pc.entry] {
+		if pc.lo != start {
 			pc.minKey = keysD[pc.lo]
 		}
-		if pc.hi != starts[pc.entry]+entry.Rows {
+		if pc.hi != start+entry.Rows {
 			pc.maxKey = keysD[pc.hi-1]
 		}
 	}
@@ -575,10 +539,9 @@ func keysAt(ctx context.Context, ds *Dataset, ordinals []int64, st *ReadStats) (
 // replacedManifest returns the manifest of pieces: one entry per piece,
 // pieces of one file whose rows meet joined.
 func (d *Dataset) replacedManifest(pieces []rowPiece, patch *replacement) Manifest {
-	starts := d.entryStarts()
 	var parts []PartEntry
 	for _, pc := range pieces {
-		next := d.pieceEntry(pc, starts, patch)
+		next := d.pieceEntry(pc, patch)
 		if n := len(parts); n > 0 && joins(parts[n-1], next) {
 			parts[n-1].Rows += next.Rows
 			parts[n-1].MaxKey = next.MaxKey
@@ -595,13 +558,13 @@ func (d *Dataset) replacedManifest(pieces []rowPiece, patch *replacement) Manife
 }
 
 // pieceEntry returns the entry of one piece.
-func (d *Dataset) pieceEntry(pc rowPiece, starts []int64, patch *replacement) PartEntry {
+func (d *Dataset) pieceEntry(pc rowPiece, patch *replacement) PartEntry {
 	if pc.entry < 0 {
 		return PartEntry{File: PartFile{Path: patch.path, Rows: patch.rows, Bytes: patch.size, SHA256: patch.sha256},
 			FirstRow: pc.lo, Rows: pc.hi - pc.lo, MinKey: bytes.Clone(pc.minKey), MaxKey: bytes.Clone(pc.maxKey)}
 	}
 	entry := d.meta.Parts[pc.entry]
-	return PartEntry{File: entry.File, FirstRow: entry.FirstRow + pc.lo - starts[pc.entry], Rows: pc.hi - pc.lo,
+	return PartEntry{File: entry.File, FirstRow: entry.FirstRow + pc.lo - d.r.parts[pc.entry].start, Rows: pc.hi - pc.lo,
 		MinKey: bytes.Clone(pc.minKey), MaxKey: bytes.Clone(pc.maxKey), Extensions: bytes.Clone(entry.Extensions)}
 }
 
