@@ -57,7 +57,13 @@ type Replacement struct {
 // key order (KEY-3), and, since spans select whole groups of equal keys, so
 // that no cut divides a group, the keys on both sides of a cut, in d or in
 // one file, must differ; otherwise the file breaks the key order its pages
-// and bounds gave the reader, and it is refused with bounds_mismatch.
+// and bounds gave the reader, and it is refused with bounds_mismatch. It
+// reads a replacement file's first and last keys and the keys at its cuts,
+// not every key, so it does not prove that the file's rows are in key order
+// between them. A file that breaks key order is the writer's fault: a read
+// that decodes its pages refuses it (CHECK-2), as does validation at the
+// profile level, and a caller that does not trust its writer validates the
+// result before publishing it.
 //
 // A path may name a file d's manifest already names, as a content-addressed
 // name does when the same rows replace the same span again, when every
@@ -406,7 +412,7 @@ func (d *Dataset) readReplacement(ctx context.Context, index int, rep Replacemen
 // (checkCuts).
 func filePieces(ctx context.Context, ds *Dataset, file *replacement, index int, unique bool, spans []Span, ranges []keyRange, previous *replacement, st *ReadStats) ([]rowPiece, error) {
 	name := func(int64) string { return file.path }
-	keys, err := keysAt(ctx, ds, []int64{0, file.rows - 1}, st)
+	keys, err := keysAt(ctx, ds, []int64{0, file.rows - 1}, false, st)
 	if err != nil {
 		return nil, err
 	}
@@ -456,7 +462,7 @@ func filePieces(ctx context.Context, ds *Dataset, file *replacement, index int, 
 		ends = append(ends, pc.lo, pc.hi-1)
 	}
 	unread := slices.DeleteFunc(append(aroundCuts(cuts), ends...), func(o int64) bool { return keys[o] != nil })
-	more, err := keysAt(ctx, ds, unread, st)
+	more, err := keysAt(ctx, ds, unread, true, st)
 	if err != nil {
 		return nil, err
 	}
@@ -639,7 +645,7 @@ func (d *Dataset) boundPieces(ctx context.Context, pieces []rowPiece, st *ReadSt
 		cuts = appendCut(cuts, pc.hi, lo, hi)
 	}
 
-	keys, err := keysAt(ctx, d, aroundCuts(cuts), st)
+	keys, err := keysAt(ctx, d, aroundCuts(cuts), true, st)
 	if err != nil {
 		return err
 	}
@@ -713,18 +719,18 @@ func checkKeyOrder(keys map[int64][]byte, unique bool, part func(row int64) stri
 
 // keysAt returns the keys of the rows of ds at ordinals, which must lie in
 // ds and may repeat, with one keys-only scan of exactly those rows, adding
-// its reads to st.
-func keysAt(ctx context.Context, ds *Dataset, ordinals []int64, st *ReadStats) (map[int64][]byte, error) {
+// its reads to st. With groups set and keys that repeat, the scan finds
+// each row's place in its group of equal keys, as a read positioning there
+// does, checking the keys it reads on the way; without it, only each row's
+// key is read, which a long group of equal keys makes cheaper.
+func keysAt(ctx context.Context, ds *Dataset, ordinals []int64, groups bool, st *ReadStats) (map[int64][]byte, error) {
 	ordinals = slices.Compact(slices.Sorted(slices.Values(ordinals)))
 	if len(ordinals) == 0 {
 		return nil, nil
 	}
-	// Each span starts at its ordinal without finding the first row of its
-	// key's group, which a long group of equal keys makes costly: only the
-	// key is read, not the row's place in its group.
 	spans := make([]span, len(ordinals))
 	for i, o := range ordinals {
-		spans[i] = span{ordinal: true, start: o, end: o + 1}
+		spans[i] = span{ordinal: true, inside: groups && !ds.r.key.Unique, start: o, end: o + 1}
 	}
 	plan := &Plan{r: ds.r}
 	plan.union(spans)

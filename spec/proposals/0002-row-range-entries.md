@@ -165,7 +165,10 @@ Go writer:
   (COMMIT-2), and without digests a changed file of the same size and row count is not detected.
 - It reads each file's footer and the keys of its first and last rows, and finds the row at each cut by
   reading the key page there; it fails at a cut that divides a group of equal keys (PART-8), and at keys of
-  one file read out of order (KEY-3). It opens the files one at a time. It removes entries that are wholly replaced, and joins adjacent row ranges of one file
+  one file read out of order (KEY-3). It opens the files one at a time. It does not read every key, so it does
+  not prove that a file's rows are in key order between the keys it reads: a file that breaks key order is the
+  writer's fault, refused by a read that decodes its pages (CHECK-2) and by validation at the profile level,
+  and a caller that does not trust its writer validates the result before publishing it. It removes entries that are wholly replaced, and joins adjacent row ranges of one file
   into one entry only when their extensions are equal.
 - The entries for each file carry its `Replacement.SHA256` as their `sha256` when it is set, unchecked
   against the file (PART-5). Entries kept from the dataset keep theirs.

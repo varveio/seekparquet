@@ -558,6 +558,61 @@ func TestReplaceSpansUnorderedFile(t *testing.T) {
 	}
 }
 
+// TestReplaceSpansUnorderedKeptPart: with repeated keys, finding the row
+// group of a cut in the dataset also reads the keys before it, and a kept
+// part whose keys are out of order there is refused, not kept with a row
+// the span deletes.
+func TestReplaceSpansUnorderedKeptPart(t *testing.T) {
+	p := replaceGeometry
+	p.GroupRows = 1 // a row group per row
+	p.Rows = replaceRows(testutil.PartPath(0), []string{"a", "d", "b", "e", "e"})
+	dir := write(t, testutil.Dataset{RepeatedKeys: true, Parts: []testutil.Part{p}})
+	d := open(t, dir, OpenOptions{})
+
+	m, err := d.ReplaceSpans(ctx, []Span{{Start: []byte("c")}}, nil, nil)
+	var refusal *RefusalError
+	if !errors.As(err, &refusal) || refusal.Part != testutil.PartPath(0) {
+		t.Fatalf("got %v and entries %+v, want a refusal of %s", err, m.Parts, testutil.PartPath(0))
+	}
+}
+
+// TestReplaceSpansUnorderedInsideOneSpan pins what ReplaceSpans does not
+// prove: it reads a replacement file's first and last keys and the keys at
+// its cuts, not every key, so it accepts a file inside one span whose keys
+// b, z, d are out of order between them. Validation at the profile level
+// and a scan of the result refuse it.
+func TestReplaceSpansUnorderedInsideOneSpan(t *testing.T) {
+	dir, _ := writeReplaceDataset(t, false, []string{"c"})
+	p := replaceGeometry
+	p.GroupRows = 1 // a row group per row
+	p.Rows = replaceRows("patch/unordered", []string{"b", "z", "d"})
+	writePatchPart(t, dir, "patch/unordered", false, "", p)
+	d := open(t, dir, OpenOptions{})
+
+	m, err := d.ReplaceSpans(ctx, []Span{{Start: []byte("a"), End: []byte("e")}}, []Replacement{{Path: "patch/unordered"}}, nil)
+	must(t, err)
+	if len(m.Parts) != 1 || string(m.Parts[0].MinKey) != "b" || string(m.Parts[0].MaxKey) != "d" {
+		t.Fatalf("parts: %+v", m.Parts)
+	}
+	raw, err := MarshalManifest(m)
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(dir, "next.json"), raw, 0o644))
+
+	report, err := ValidateDir(ctx, dir, ValidateOptions{Level: LevelProfile, ManifestPath: "next.json"})
+	must(t, err)
+	if lr, _ := report.Level(LevelProfile); lr.Result != ResultFailed || lr.Failure == nil || lr.Failure.Part != "patch/unordered" {
+		t.Fatalf("validation at the profile level: %+v", report.Levels)
+	}
+	next, err := OpenDir(ctx, dir, OpenOptions{ManifestPath: "next.json"})
+	must(t, err)
+	defer next.Close()
+	err = next.Scan(ctx, Query{}, nil, func(*Batch) error { return nil })
+	var refusal *RefusalError
+	if !errors.As(err, &refusal) || refusal.Part != "patch/unordered" {
+		t.Fatalf("a scan of the result: %v", err)
+	}
+}
+
 // TestReplaceSpansFileInOneSpan: a file whose first and last keys lie in
 // one span is that span's piece whole: ReplaceSpans reads its footer and
 // the key pages of its first and last rows, and plans nothing on it.

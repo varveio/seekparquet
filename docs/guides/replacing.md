@@ -456,6 +456,11 @@ The reasons:
 `bounds_mismatch` if they are equal ([PART-8](../../spec/format-1.md#part-8)), or if the keys it reads of one
 file are out of order ([KEY-3](../../spec/format-1.md#key-3)).
 
+It reads a file's first and last keys and the keys at its cuts, not every key, so it does not prove that the
+file's rows are in key order between them. A file that breaks key order is the writer's fault: a read that
+decodes its pages refuses it ([CHECK-2](../../spec/format-1.md#check-2)), as does validation at the profile
+level. If you do not trust the writer, validate the result before publishing it.
+
 ## What it reads
 
 `ReplaceSpans` reads each file's footer and the keys of its first and last rows, opening the files one at a
