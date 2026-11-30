@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -707,6 +708,48 @@ func TestReplaceSpansReadCost(t *testing.T) {
 		t.Fatalf("opened %d parts, want the dataset's two and the patch", st.PartsOpened)
 	}
 	t.Logf("decoded %d of %d key pages, %d source bytes", st.KeyPagesDecoded, all.KeyPagesDecoded, st.SourceBytes)
+}
+
+// TestReplaceSpansRetainedPiecesAllocateNothing: finding the entries
+// that hold a run of retained rows allocates nothing beyond the pieces
+// themselves, so a replacement of many spans does not redo work over every
+// entry for each gap between them.
+func TestReplaceSpansRetainedPiecesAllocateNothing(t *testing.T) {
+	// Entries enough that a copy of their starts is not kept on the stack.
+	var parts [][]string
+	for lo := 0; lo < 320; lo += 20 {
+		parts = append(parts, evenKeys(lo, lo+20))
+	}
+	dir, _ := writeReplaceDataset(t, false, parts...)
+	d := open(t, dir, OpenOptions{})
+	pieces := make([]rowPiece, 0, 3)
+	allocs := testing.AllocsPerRun(100, func() {
+		pieces = d.appendRetained(pieces[:0], 15, 35)
+	})
+	if allocs != 0 || len(pieces) != 3 || pieces[0].lo != 15 || pieces[2].hi != 35 {
+		t.Fatalf("%v allocations for the pieces %+v", allocs, pieces)
+	}
+}
+
+// TestReplaceSpansRowTotalLimit: a replacement whose result holds more
+// rows than a reader opens is refused with the reader's limit, though each
+// entry fits; one that keeps the total is not.
+func TestReplaceSpansRowTotalLimit(t *testing.T) {
+	dir, _ := writeReplaceDataset(t, false, []string{"a"}, []string{"b"})
+	declarePartRows(t, dir, 0, math.MaxInt64-1)
+	writePatch(t, dir, "patch/c", false, "", []string{"c"})
+	d := open(t, dir, OpenOptions{})
+
+	_, err := d.ReplaceSpans(ctx, []Span{{Start: []byte("c")}}, Replacement{Path: "patch/c"}, nil)
+	var limit *LimitError
+	if !errors.As(err, &limit) || limit.Limit != LimitDatasetRows {
+		t.Fatalf("got %v, want a %s limit error", err, LimitDatasetRows)
+	}
+	got, err := d.ReplaceSpans(ctx, []Span{{Start: []byte("b")}}, Replacement{Path: "patch/c"}, nil)
+	must(t, err)
+	if len(got.Parts) != 2 || got.Parts[1].File.Path != "patch/c" {
+		t.Fatalf("parts: %+v", got.Parts)
+	}
 }
 
 // TestReplaceSpansNamedEmptyPatch replaces spans with a named part file

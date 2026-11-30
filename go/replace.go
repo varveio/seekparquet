@@ -9,8 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"slices"
-	"sort"
 	"unicode/utf8"
 
 	"github.com/varveio/seekparquet/go/internal/manifest"
@@ -49,7 +49,8 @@ type Replacement struct {
 // inconsistent_column; this checks the footer of every file the result
 // keeps, as a read first touching it would. Every row of the file must lie
 // in some span, or the request is ErrInvalidRequest. An empty file leaves
-// every span empty.
+// every span empty. A result of more rows in all than a reader opens is
+// refused with an error wrapping ErrLimitExceeded (LimitDatasetRows).
 //
 // For each span, d's rows in the span are dropped and the file's rows in
 // the span take their place; a span with no rows in the file is emptied.
@@ -103,6 +104,9 @@ func (d *Dataset) replaceSpans(ctx context.Context, spans []Span, rep Replacemen
 
 	pieces, err := d.replacedPieces(dropped, patch)
 	if err != nil {
+		return Manifest{}, err
+	}
+	if err := checkPiecesTotal(pieces); err != nil {
 		return Manifest{}, err
 	}
 	if err := d.checkReplacementColumns(ctx, pieces, patch, st); err != nil {
@@ -353,13 +357,27 @@ func (d *Dataset) appendRetained(pieces []rowPiece, lo, hi int64) []rowPiece {
 	if lo >= hi {
 		return pieces
 	}
-	starts := d.entryStarts()
-	j := sort.Search(len(d.meta.Parts), func(j int) bool { return starts[j]+d.meta.Parts[j].Rows > lo })
-	for ; j < len(d.meta.Parts) && starts[j] < hi; j++ {
-		end := starts[j] + d.meta.Parts[j].Rows
-		pieces = append(pieces, rowPiece{entry: j, lo: max(lo, starts[j]), hi: min(hi, end)})
+	parts := d.r.parts
+	for j := d.r.partAt(lo); j < len(parts) && parts[j].start < hi; j++ {
+		end := parts[j].start + d.meta.Parts[j].Rows
+		pieces = append(pieces, rowPiece{entry: j, lo: max(lo, parts[j].start), hi: min(hi, end)})
 	}
 	return pieces
+}
+
+// checkPiecesTotal requires the rows of pieces to sum to no more than a
+// reader opens (LimitDatasetRows): each entry may fit while the total does
+// not.
+func checkPiecesTotal(pieces []rowPiece) error {
+	var total int64
+	for _, pc := range pieces {
+		n := pc.hi - pc.lo
+		if n > math.MaxInt64-total {
+			return exceeded(LimitDatasetRows, -1, math.MaxInt64, "the replaced dataset's row count overflows")
+		}
+		total += n
+	}
+	return nil
 }
 
 // entryStarts returns the dataset ordinal of each entry's first row.
