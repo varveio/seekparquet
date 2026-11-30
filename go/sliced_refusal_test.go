@@ -7,8 +7,11 @@ import (
 	"bytes"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"math/rand"
 	"testing"
+
+	"github.com/parquet-go/parquet-go/format"
 
 	"github.com/varveio/seekparquet/go/internal/testutil"
 )
@@ -227,5 +230,135 @@ func TestSlicedStampRevisions(t *testing.T) {
 				t.Fatalf("validation fails with %q, want %q", failure, c.code)
 			}
 		})
+	}
+}
+
+// slicedFile builds one file of the given keys, equal consecutive keys a
+// group, with pages of pageBytes, every row selected by one entry: tests
+// then write the manifests they need over it (writeManifest).
+func slicedFile(t *testing.T, unique bool, pageBytes int, keys ...string) *slicedDataset {
+	t.Helper()
+	var groups [][]testutil.Row
+	for i, row := range testutil.Rows(keys...) {
+		if i > 0 && keys[i] == keys[i-1] {
+			groups[len(groups)-1] = append(groups[len(groups)-1], row)
+		} else {
+			groups = append(groups, []testutil.Row{row})
+		}
+	}
+	return buildSlicedWith(t, unique, []slicedSegment{{groups: groups, file: 0, selected: true}}, func(int) testutil.Part {
+		return testutil.Part{PageBytes: pageBytes}
+	})
+}
+
+// TestSlicedFoldChecksProjectedKeyPage: a fold that projects the key
+// column without checking keys decodes key pages as values. A page it
+// decodes shows a sliced entry's ends as any decoded key page does, so an
+// entry that begins inside a group of equal keys, or whose bounds are not
+// its first and last keys, is refused (bounds_mismatch) and not folded.
+func TestSlicedFoldChecksProjectedKeyPage(t *testing.T) {
+	ds := slicedFile(t, false, 1<<20, "a", "b", "b", "c")
+	keys := Fold[[]string]{
+		Columns: []string{testutil.KeyColumn},
+		Add: func(acc *[]string, rows *ValueBatch) error {
+			for i := range rows.Len() {
+				*acc = append(*acc, string(rows.Column(0).Bytes(i)))
+			}
+			return nil
+		},
+		Merge: func(into, from *[]string) { *into = append(*into, *from...) },
+	}
+	fold := func(t *testing.T, name string) ([]FoldResult[[]string], error) {
+		d := open(t, ds.dir, OpenOptions{Manifest: name})
+		// Planning counts the rows from the footer, without a key page.
+		var st ReadStats
+		plan, err := d.Plan(ctx, []Selection{{}}, nil, &st)
+		must(t, err)
+		if n, exact := plan.Count(); !exact || n == 0 || st.KeyPagesDecoded != 0 {
+			t.Fatalf("the plan counts %d rows (exact %v) with %d key pages decoded", n, exact, st.KeyPagesDecoded)
+		}
+		return FoldRows(ctx, d, plan.InputRowSpans(), keys, FoldOptions{}, nil)
+	}
+
+	ds.writeManifest(t, "manifests/valid.json", []slicedEntry{{first: 1, rows: 3}})
+	out, err := fold(t, "manifests/valid.json")
+	must(t, err)
+	if len(out) != 1 || out[0].Status != FoldExact || fmt.Sprint(out[0].Value) != "[b b c]" {
+		t.Fatalf("the fold of a valid entry is %+v", out)
+	}
+
+	for name, write := range map[string]func(name string){
+		"begins inside a group": func(name string) { ds.writeManifest(t, name, []slicedEntry{{first: 2, rows: 2}}) },
+		"ends inside a group":   func(name string) { ds.writeManifest(t, name, []slicedEntry{{first: 0, rows: 2}}) },
+		"false minimum": func(name string) {
+			ds.writeManifestWith(t, name, []slicedEntry{{first: 1, rows: 3}}, func(parts []map[string]any) { parts[0]["min_key_base64"] = b64("a") })
+		},
+		"false maximum": func(name string) {
+			ds.writeManifestWith(t, name, []slicedEntry{{first: 0, rows: 3}}, func(parts []map[string]any) { parts[0]["max_key_base64"] = b64("c") })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			write("manifests/fold.json")
+			if out, err := fold(t, "manifests/fold.json"); RefusalCodeOf(err) != CodeBoundsMismatch {
+				t.Fatalf("the fold returned %+v, %v: want bounds_mismatch", out, err)
+			}
+		})
+	}
+}
+
+// TestSlicedPageChecksEveryEntryOnIt: a read decodes a key page for one
+// entry, and the page holds the ends of the other entries of its file that
+// lie on it: an entry there whose bounds are not its first and last keys
+// is refused (bounds_mismatch) by the read that decoded the page, though
+// it returns none of that entry's rows.
+func TestSlicedPageChecksEveryEntryOnIt(t *testing.T) {
+	ds := slicedFile(t, true, 1<<20, "a", "b", "c", "d")
+	entries := []slicedEntry{{first: 0, rows: 1}, {first: 3, rows: 1, start: 1}}
+	first := func(t *testing.T, name string) ([]Row, error) {
+		return open(t, ds.dir, OpenOptions{Manifest: name}).Rows(ctx, Query{Limit: 1}, nil)
+	}
+
+	ds.writeManifest(t, "manifests/valid.json", entries)
+	rows, err := first(t, "manifests/valid.json")
+	must(t, err)
+	if len(rows) != 1 || string(rows[0].Key) != "a" {
+		t.Fatalf("the first row of the valid dataset is %v", keysOf(rows))
+	}
+
+	for name, edit := range map[string]func(parts []map[string]any){
+		"false maximum of the other entry": func(parts []map[string]any) { parts[1]["max_key_base64"] = b64("e") },
+		"false minimum of the other entry": func(parts []map[string]any) { parts[1]["min_key_base64"] = b64("c") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			ds.writeManifestWith(t, "manifests/other.json", entries, edit)
+			if rows, err := first(t, "manifests/other.json"); RefusalCodeOf(err) != CodeBoundsMismatch {
+				t.Fatalf("the read returned %v, %v: want bounds_mismatch", keysOf(rows), err)
+			}
+		})
+	}
+}
+
+// TestSlicedVerifyChecksNeighbourPage: where a sliced entry ends between
+// two key pages and the next page's bounds do not decide the cut, Verify
+// decodes that page, and checks it as any key page it decodes: a key above
+// the page's ColumnIndex maximum is refused (invalid_page_index).
+func TestSlicedVerifyChecksNeighbourPage(t *testing.T) {
+	ds := slicedFile(t, true, 1, "a", "c")
+	name := "manifests/first.json"
+	ds.writeManifest(t, name, []slicedEntry{{first: 0, rows: 1}})
+	d := open(t, ds.dir, OpenOptions{Manifest: name})
+	must(t, d.Verify(ctx, nil))
+	if pages := len(d.r.files[0].index[0].Load().pages); pages != 2 {
+		t.Fatalf("the fixture has %d key pages, want one for each key", pages)
+	}
+
+	// The second page, which holds c, now claims the keys a to b: its
+	// minimum does not put it after the entry, so Verify decodes it.
+	rewriteIndexes(t, ds.dir, 0, 0, func(ci *format.ColumnIndex, _ *format.OffsetIndex) {
+		ci.MinValues[1], ci.MaxValues[1] = []byte("a"), []byte("b")
+	})
+	ds.writeManifest(t, name, []slicedEntry{{first: 0, rows: 1}})
+	if err := open(t, ds.dir, OpenOptions{Manifest: name}).Verify(ctx, nil); RefusalCodeOf(err) != CodeInvalidPageIndex {
+		t.Fatalf("Verify: %v, want invalid_page_index from the page after the entry", err)
 	}
 }

@@ -247,20 +247,23 @@ func randomSliced(t testing.TB, seed int64, unique bool, groups, maxRun int) *sl
 }
 
 // sliceStore is an in-memory Source over the files of a directory, counting
-// the files it opens and the reads they serve; with ranged its files are
-// RangeReaders, read as a remote Source's are.
+// the files it opens, the reads they serve and, of those, the reads of a
+// file's last bytes, where its footer ends: a footer is read once for each
+// of them. With ranged its files are RangeReaders, read as a remote
+// Source's are.
 type sliceStore struct {
 	objects map[string][]byte
 	ranged  bool
 	mu      sync.Mutex
 	opens   map[string]int
+	footers map[string]int
 	open    atomic.Int64 // handles not yet closed
 	reads   atomic.Int64
 }
 
 func loadSliceStore(t testing.TB, dir string, ranged bool) *sliceStore {
 	t.Helper()
-	s := &sliceStore{objects: map[string][]byte{}, ranged: ranged, opens: map[string]int{}}
+	s := &sliceStore{objects: map[string][]byte{}, ranged: ranged, opens: map[string]int{}, footers: map[string]int{}}
 	must(t, filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -284,7 +287,7 @@ func (s *sliceStore) Open(_ context.Context, path string) (SourceFile, error) {
 	s.opens[path]++
 	s.mu.Unlock()
 	s.open.Add(1)
-	f := &sliceFile{s: s, data: data, part: strings.HasSuffix(path, ".parquet")}
+	f := &sliceFile{s: s, path: path, data: data, part: strings.HasSuffix(path, ".parquet")}
 	if s.ranged {
 		return sliceRangeFile{f}, nil
 	}
@@ -304,10 +307,31 @@ func (s *sliceStore) partOpens() map[string]int {
 	return out
 }
 
+// footerReads returns the number of reads of each part file's last bytes.
+func (s *sliceStore) footerReads() map[string]int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]int{}
+	for path, n := range s.footers {
+		out[path] = n
+	}
+	return out
+}
+
 type sliceFile struct {
 	s    *sliceStore
+	path string
 	data []byte
 	part bool
+}
+
+// read counts a read of the n bytes at off.
+func (f *sliceFile) read(off int64, n int) {
+	if f.part && n > 0 && off+int64(n) == int64(len(f.data)) {
+		f.s.mu.Lock()
+		f.s.footers[f.path]++
+		f.s.mu.Unlock()
+	}
 }
 
 func (f *sliceFile) Size() int64 { return int64(len(f.data)) }
@@ -324,6 +348,7 @@ func (f *sliceFile) ReadAt(p []byte, off int64) (int, error) {
 	if off < 0 || off > int64(len(f.data)) {
 		return 0, io.EOF
 	}
+	f.read(off, len(p))
 	n := copy(p, f.data[off:])
 	if n < len(p) {
 		return n, io.EOF
@@ -339,6 +364,7 @@ func (f sliceRangeFile) ReadRanges(_ context.Context, ranges []ReadRange) error 
 		if r.Off < 0 || r.Off > int64(len(f.data)) || int64(len(r.Buf)) > int64(len(f.data))-r.Off {
 			return fmt.Errorf("range outside the file: %w", ErrInvalidRequest)
 		}
+		f.read(r.Off, len(r.Buf))
 		copy(r.Buf, f.data[r.Off:])
 	}
 	return nil

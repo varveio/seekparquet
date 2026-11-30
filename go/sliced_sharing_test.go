@@ -59,19 +59,31 @@ func TestSlicedEntriesShareFile(t *testing.T) {
 			must(t, err)
 			checkSlicedList(t, d, ds.want, "", 50)
 
+			// Each file's footer was read once, as the Source saw it.
+			if got := store.footerReads(); fmt.Sprint(got) != fmt.Sprint(wantOpens) {
+				t.Fatalf("footers read %v, want each once: %v", got, wantOpens)
+			}
 			if got := store.partOpens(); fmt.Sprint(got) != fmt.Sprint(wantOpens) {
 				t.Fatalf("part files opened %v, want each once: %v", got, wantOpens)
 			}
 			if len(d.r.files) != 2 || st.PartsOpened != 0 {
 				t.Fatalf("%d files for %d entries, %d parts opened by a scan after the first touches", len(d.r.files), len(d.r.parts), st.PartsOpened)
 			}
+			// Every entry holds the one file state of its manifest path.
+			owner := map[string]*dataFile{}
+			for _, f := range d.r.files {
+				if owner[f.name] != nil {
+					t.Fatalf("two file states for %s", f.name)
+				}
+				owner[f.name] = f
+			}
 			file := d.r.files[0]
 			groups := 0
-			for _, p := range d.r.parts {
-				if p.dataFile != d.r.files[0] && p.dataFile != d.r.files[1] || p.footer != p.dataFile.footer {
-					t.Fatalf("entry of %s does not share its file's state", p.name)
+			for i, info := range d.Metadata().Parts {
+				if p := d.r.parts[i]; p.dataFile != owner[info.Path] {
+					t.Fatalf("entry %d of %s does not hold its path's file state", i, info.Path)
 				}
-				groups += len(p.groups)
+				groups += len(d.r.parts[i].groups)
 			}
 			// The retained key page indexes are the file's, one per row
 			// group, however many entries select rows of it.
@@ -206,5 +218,78 @@ func TestSlicedReadBudget(t *testing.T) {
 				t.Logf("%d source reads sliced, %d plain", slicedReads, plainReads)
 			})
 		}
+	}
+}
+
+// TestUnslicedFileKeepsNoCutData: a part that is not sliced takes its row
+// groups whole in the one pass of its check, and its file keeps none of
+// what a sliced file keeps to find its parts' rows.
+func TestUnslicedFileKeepsNoCutData(t *testing.T) {
+	keys := fixtureKeys(900)
+	d := open(t, write(t, parts(testutil.Part{GroupRows: 100, PageBytes: 400}, split(keys, 3)...)), OpenOptions{})
+	must(t, d.r.checkParts(ctx, new(ReadStats)))
+	for _, f := range d.r.files {
+		if f.starts != nil || f.physicals != nil {
+			t.Fatalf("the unsliced file %s keeps %d row group starts and %d row group numbers", f.name, len(f.starts), len(f.physicals))
+		}
+		at := f.entries[0].start
+		for i, grp := range f.entries[0].groups {
+			if rows := f.footer.Metadata().RowGroups[grp.physical].NumRows; grp.physical != i || grp.lo != 0 || grp.hi != rows || grp.start != at {
+				t.Fatalf("row group %d of %s is %+v", i, f.name, grp)
+			}
+			at += grp.rows()
+		}
+		if at != f.entries[0].start+f.entries[0].rows || len(f.entries[0].groups) != 3 {
+			t.Fatalf("%s has %d row groups ending at row %d", f.name, len(f.entries[0].groups), at)
+		}
+	}
+}
+
+// TestSlicedPageLogBounded: the record a request keeps of the key pages it
+// decoded, to order them, grows with the pages and not with the entries
+// that name them: a scan of one key page cut into one-row entries keeps
+// no record at all, however many entries there are, and a scan of entries
+// that each span two key pages keeps at most two records a page.
+func TestSlicedPageLogBounded(t *testing.T) {
+	scanLog := func(ds *slicedDataset) (rows, records int) {
+		d := open(t, ds.dir, OpenOptions{Manifest: ds.manifest})
+		s := d.r.newScan(ctx, nil, new(ReadStats))
+		must(t, s.start(nil, false, nil))
+		for s.key != nil {
+			rows++
+			must(t, s.next())
+		}
+		return rows, len(s.log.spans)
+	}
+	g := slicedGroups(rand.New(rand.NewSource(41)), 480, true, 0)
+
+	// One key page: the same rows as 30 entries and as 480.
+	onePage := func(int) testutil.Part { return testutil.Part{PageBytes: 1 << 20} }
+	for _, each := range []int{16, 1} {
+		var segments []slicedSegment
+		for lo := 0; lo < len(g); lo += each {
+			segments = append(segments, slicedSegment{groups: g[lo : lo+each], file: 0, selected: true})
+		}
+		ds := buildSlicedWith(t, true, segments, onePage)
+		if rows, records := scanLog(ds); rows != len(g) || records != 0 {
+			t.Fatalf("%d entries of one key page: %d rows scanned, %d page records kept, want %d and none", len(ds.entries), rows, records, len(g))
+		}
+	}
+
+	// Many key pages, in entries of three rows: most lie in one page, and
+	// no page is recorded more than twice.
+	var segments []slicedSegment
+	for lo := 0; lo < len(g); lo += 3 {
+		segments = append(segments, slicedSegment{groups: g[lo : lo+3], file: 0, selected: true})
+	}
+	ds := buildSlicedWith(t, true, segments, func(int) testutil.Part { return testutil.Part{PageBytes: 256} })
+	d := open(t, ds.dir, OpenOptions{Manifest: ds.manifest})
+	must(t, d.Verify(ctx, nil))
+	pages := 0
+	for i := range d.r.files[0].index {
+		pages += len(d.r.files[0].index[i].Load().pages)
+	}
+	if rows, records := scanLog(ds); rows != len(g) || records == 0 || records > 2*pages || pages >= len(ds.entries) {
+		t.Fatalf("%d entries of %d key pages: %d rows scanned, %d page records kept", len(ds.entries), pages, rows, records)
 	}
 }
