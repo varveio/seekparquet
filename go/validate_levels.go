@@ -770,10 +770,23 @@ func (v *validator) digest(lr *LevelReport) error {
 	if err != nil {
 		return err
 	}
+	// A file that is not sliced is named by its one entry; the entries of
+	// a sliced file agree on its digest (PART-7), and it is hashed once.
+	var hashed map[string]bool
 	buf := make([]byte, 1<<20)
-	for _, file := range manifestOf(m).Files() {
+	for _, p := range m.Parts {
+		file := p.File
 		if file.SHA256 == "" {
 			continue
+		}
+		if p.Ranged {
+			if hashed[file.Path] {
+				continue
+			}
+			if hashed == nil {
+				hashed = map[string]bool{}
+			}
+			hashed[file.Path] = true
 		}
 		lr.At = Location{Part: file.Path, RowGroup: -1, Page: -1}
 		sum, err := v.hashPart(file.Path, buf)

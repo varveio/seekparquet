@@ -509,6 +509,40 @@ func TestValidateDigest(t *testing.T) {
 	}
 }
 
+// TestValidateDigestWalksEntries: the digest level of a manifest whose
+// entries declare no digest allocates as many times beyond parsing it for
+// many entries as for few, within the parser's own variation of a few
+// allocations: it collects nothing of the entries to skip them.
+func TestValidateDigestWalksEntries(t *testing.T) {
+	beyondParsing := func(n int) float64 {
+		m := Manifest{Key: Key{Column: "key", Unique: true}, Version: Version{FormatVersion, DraftRevision}, SchemaID: "s"}
+		for i := range n {
+			key := []byte(replaceKey(i))
+			m.Parts = append(m.Parts, PartEntry{File: PartFile{Path: testutil.PartPath(i), Rows: 1, Bytes: 1}, Rows: 1, MinKey: key, MaxKey: key})
+		}
+		raw, err := MarshalManifest(m)
+		must(t, err)
+		dir := t.TempDir()
+		must(t, os.WriteFile(filepath.Join(dir, ManifestName), raw, 0o644))
+
+		opt := ValidateOptions{Level: LevelDigest, Limits: Limits{Parts: n}}
+		validating := testing.AllocsPerRun(5, func() {
+			if report, err := ValidateDir(ctx, dir, opt); err != nil || report.Result() != ResultComplete {
+				t.Fatalf("%v: %s", err, describeReport(report))
+			}
+		})
+		parsing := testing.AllocsPerRun(5, func() {
+			if _, err := ParseManifest(raw, opt.Limits); err != nil {
+				t.Fatal(err)
+			}
+		})
+		return validating - parsing
+	}
+	if few, many := beyondParsing(100), beyondParsing(3200); many > few+4 {
+		t.Fatalf("beyond parsing the manifest, %v allocations for 100 entries and %v for 3200", few, many)
+	}
+}
+
 // TestValidateWhatReadsSkip: datasets a reader opens, and answers queries
 // over, whose faults lie in pages those queries skip (CHECK-4). Validation
 // visits every page and fails them.

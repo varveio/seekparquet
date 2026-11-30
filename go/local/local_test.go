@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io/fs"
 	"math"
 	"os"
@@ -398,6 +399,42 @@ func TestCommitRefuses(t *testing.T) {
 	}
 	if ok, err := local.Commit(local.Ops{Root: root, AllowUnsynced: unsynced}, m); !ok || err != nil {
 		t.Fatalf("commit: %v, %v", ok, err)
+	}
+}
+
+// TestCommitWalksEntries: the check of the installed parts a commit
+// makes allocates as many times beyond the Lstat of each part for many
+// parts that are not sliced as for few: it collects nothing of the entries
+// to check their files.
+func TestCommitWalksEntries(t *testing.T) {
+	beyondLstat := func(n int) float64 {
+		root, err := os.OpenRoot(t.TempDir())
+		must(t, err)
+		defer root.Close()
+		must(t, root.Mkdir("data", 0o755))
+		var parts []seekparquet.PartEntry
+		for i := range n {
+			path := fmt.Sprintf("data/p%05d.parquet", i)
+			must(t, root.WriteFile(path, []byte{0}, 0o644))
+			parts = append(parts, seekparquet.PartEntry{File: seekparquet.PartFile{Path: path, Rows: 1, Bytes: 1}, Rows: 1})
+		}
+
+		checking := testing.AllocsPerRun(5, func() {
+			if err := local.CheckInstalled(root, parts); err != nil {
+				t.Fatal(err)
+			}
+		})
+		statting := testing.AllocsPerRun(5, func() {
+			for _, p := range parts {
+				if _, err := root.Lstat(filepath.FromSlash(p.File.Path)); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+		return checking - statting
+	}
+	if few, many := beyondLstat(100), beyondLstat(3200); many != few {
+		t.Fatalf("beyond the parts' Lstat, %v allocations for 100 parts and %v for 3200", few, many)
 	}
 }
 
