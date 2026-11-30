@@ -416,6 +416,10 @@
         "validate:profile"
       ],
       "dataset": "datasets/sliced-entries",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "validate",
         "level": "profile"
@@ -442,6 +446,10 @@
         "validate:profile"
       ],
       "dataset": "datasets/sliced-repeated",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "validate",
         "level": "profile"
@@ -468,6 +476,10 @@
         "validate:profile"
       ],
       "dataset": "datasets/sliced-stamped-2",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "validate",
         "level": "profile"
@@ -494,6 +506,10 @@
         "validate:profile"
       ],
       "dataset": "datasets/revision-2-unsliced",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "validate",
         "level": "profile"
@@ -1338,6 +1354,10 @@
         "validate:profile"
       ],
       "dataset": "datasets/invalid/sliced-min-key-differs",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "validate",
         "level": "profile"
@@ -1369,6 +1389,10 @@
         "validate:profile"
       ],
       "dataset": "datasets/invalid/sliced-max-key-differs",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "validate",
         "level": "profile"
@@ -1400,6 +1424,10 @@
         "validate:profile"
       ],
       "dataset": "datasets/invalid/sliced-cut-in-group-start",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "validate",
         "level": "profile"
@@ -1430,6 +1458,10 @@
         "validate:profile"
       ],
       "dataset": "datasets/invalid/sliced-cut-in-group-end",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "validate",
         "level": "profile"

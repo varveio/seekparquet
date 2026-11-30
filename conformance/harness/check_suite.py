@@ -41,6 +41,13 @@ def main(argv=None):
     def bad(msg):
         problems.append(msg)
 
+    sys.path.insert(0, str(conf / "generators"))
+    try:
+        import make_cases
+    except ImportError as e:
+        make_cases = None
+        bad(f"cannot import generators/make_cases.py to check case versions and the suite digest: {e}")
+
     suite = json.loads(suite_path.read_text(encoding="utf-8"))
     schema = json.loads((conf / "case.schema.json").read_text(encoding="utf-8"))
     caps = json.loads((conf / "capabilities.json").read_text(encoding="utf-8"))
@@ -124,6 +131,9 @@ def main(argv=None):
                     bad(f"{where}: requires {cap!r}, which target {target!r} does not include")
             if not (conf / c.get("dataset", "")).is_dir():
                 bad(f"{where}: dataset {c.get('dataset')} does not exist")
+            elif make_cases and c.get("version") != make_cases.optional_version(conf / c["dataset"]):
+                bad(f"{where}: version {c.get('version')} differs from the optional version pair of its dataset's "
+                    f"manifest ({make_cases.optional_version(conf / c['dataset'])})")
             exp = c.get("expect", {})
             codes = exp.get("codes") or ([exp["code"]] if "code" in exp else [])
             allowed = unsupported_codes if exp.get("status") == "unsupported" else refusal_codes
@@ -217,13 +227,8 @@ def main(argv=None):
     if total > 10 * 1024 * 1024:
         bad(f"fixture corpus is {total} bytes, over 10 MiB")
 
-    sys.path.insert(0, str(conf / "generators"))
-    try:
-        import make_cases
-        if suite.get("content_sha256") != make_cases.suite_digest(suite["case_files"] + suite.get("subsets", [])):
-            bad("suite.json content_sha256 does not match the contract and case files")
-    except ImportError as e:
-        bad(f"cannot import generators/make_cases.py to check the suite digest: {e}")
+    if make_cases and suite.get("content_sha256") != make_cases.suite_digest(suite["case_files"] + suite.get("subsets", [])):
+        bad("suite.json content_sha256 does not match the contract and case files")
     if not (conf / "COVERAGE.md").exists():
         bad("COVERAGE.md missing")
 

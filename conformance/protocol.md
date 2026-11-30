@@ -49,7 +49,7 @@ implementation needs another implementation's toolchain to run the suite.
 
 ```json
 {"id": "1", "status": "ok", "implementation": "seekparquet-go", "version": "v0.0.0-dev",
- "supports": [{"format_version": 0, "draft_revision": 1}],
+ "supports": [{"format_version": 0, "draft_revision": 1}, {"format_version": 0, "draft_revision": 2}],
  "targets": ["reader"],
  "capabilities": ["open", "range", "list", "projection"]}
 ```
@@ -61,7 +61,15 @@ skipping one is a failure. A target may depend on other targets (`target_depende
 for example `validator-full` on `validator-profile` on `validator-structural`): claiming it runs the cases
 of its dependencies as well, and it qualifies only if they qualify. Cases outside the claimed targets and
 their dependencies are skipped and reported as skipped. The run fails if a claimed target's capability is
-not reported, or if the adapter does not support the suite's format version and draft revision.
+not reported, or if `supports` lacks a required version pair (`versions` in capabilities.json: format 0,
+draft revision 1).
+
+**Versions.** `supports` lists every (`format_version`, `draft_revision`) pair the adapter reads (VER-1). A
+case on a dataset of an optional pair (draft revision 2) names the pair in its `version` member. When the
+adapter declares that pair, the case runs as written. Otherwise the harness sends only `open`, and the case
+passes if the adapter answers `refused` with `unsupported_version`, which a reader of draft revision 1 only
+owes every draft revision 2 manifest (VER-3). So such a reader is not failed by revision 2 cases, and it is
+still checked on each of them. The report counts these cases (`version_refusals`).
 
 **Case files.** Cases live in `cases/core/` (about 150 hand-reviewed examples, `generated: false`, each with
 a description of what distinguishes a correct answer) and `cases/generated/` (generated families,

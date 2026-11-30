@@ -1271,6 +1271,10 @@
         "CHECK-1"
       ],
       "dataset": "datasets/invalid/sliced-first-row-without-file-rows",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "detect": "open",
       "request": {
         "op": "open"
@@ -1290,6 +1294,10 @@
         "CHECK-1"
       ],
       "dataset": "datasets/invalid/sliced-file-rows-without-first-row",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "detect": "open",
       "request": {
         "op": "open"
@@ -1309,6 +1317,10 @@
         "CHECK-1"
       ],
       "dataset": "datasets/invalid/sliced-range-past-file-rows",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "detect": "open",
       "request": {
         "op": "open"
@@ -1328,6 +1340,10 @@
         "CHECK-1"
       ],
       "dataset": "datasets/invalid/sliced-range-overflow",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "detect": "open",
       "request": {
         "op": "open"
@@ -1347,6 +1363,10 @@
         "CHECK-1"
       ],
       "dataset": "datasets/invalid/sliced-bytes-differ",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "detect": "open",
       "request": {
         "op": "open"
@@ -1369,6 +1389,10 @@
         "CHECK-1"
       ],
       "dataset": "datasets/invalid/sliced-file-rows-differ",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "detect": "open",
       "request": {
         "op": "open"
@@ -1391,6 +1415,10 @@
         "CHECK-1"
       ],
       "dataset": "datasets/invalid/sliced-sha256-partial",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "detect": "open",
       "request": {
         "op": "open"
@@ -1410,6 +1438,10 @@
         "CHECK-1"
       ],
       "dataset": "datasets/invalid/sliced-sha256-differ",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "detect": "open",
       "request": {
         "op": "open"
@@ -1432,6 +1464,10 @@
         "CHECK-1"
       ],
       "dataset": "datasets/invalid/sliced-ranges-overlap",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "detect": "open",
       "request": {
         "op": "open"
@@ -1454,6 +1490,10 @@
         "CHECK-1"
       ],
       "dataset": "datasets/invalid/sliced-ranges-descending",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "detect": "open",
       "request": {
         "op": "open"
@@ -1477,6 +1517,10 @@
         "CHECK-1"
       ],
       "dataset": "datasets/invalid/sliced-and-unsliced-path",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "detect": "open",
       "request": {
         "op": "open"
@@ -1500,6 +1544,10 @@
         "CHECK-1"
       ],
       "dataset": "datasets/invalid/sliced-bounds-out-of-order",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "detect": "open",
       "request": {
         "op": "open"
@@ -1518,6 +1566,10 @@
         "CHECK-1"
       ],
       "dataset": "datasets/invalid/sliced-file-rows-footer-differs",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "detect": "touch",
       "request": {
         "op": "range",
@@ -1539,6 +1591,10 @@
         "CHECK-1"
       ],
       "dataset": "datasets/invalid/sliced-stamp-revision-3",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "detect": "touch",
       "request": {
         "op": "range",

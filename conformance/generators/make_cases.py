@@ -28,7 +28,7 @@ sys.path.insert(0, str(HERE))
 import oracle  # noqa: E402
 from common import b64d, b64e, dumps, load_rows, write_text  # noqa: E402
 
-SUITE_REVISION = "0.1.0-draft.5"
+SUITE_REVISION = "0.1.0-draft.6"
 from rulings import NAMES as RULING_DATASETS
 
 GENERATOR = "generators/make_cases.py"
@@ -68,6 +68,28 @@ REMOVED = {
 }
 
 
+def optional_version(dataset_dir):
+    """The optional version pair (versions.optional in capabilities.json) that a dataset's manifest declares, or
+    None. A case on such a dataset carries it as its version: an adapter that does not declare the pair in hello
+    is checked to refuse the dataset with unsupported_version instead (VER-1). A manifest that is not a JSON
+    object with unique members, or that declares another pair, gives None: every adapter runs its cases."""
+    caps = json.loads((CONF / "capabilities.json").read_text(encoding="utf-8"))
+    optional = caps.get("versions", {}).get("optional", [])
+
+    def unique(pairs):
+        if len(dict(pairs)) != len(pairs):
+            raise ValueError("duplicate member")
+        return dict(pairs)
+    try:
+        m = json.loads((Path(dataset_dir) / "manifest.json").read_bytes().decode("utf-8"), object_pairs_hook=unique)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(m, dict):
+        return None
+    pair = {"format_version": m.get("format_version"), "draft_revision": m.get("draft_revision")}
+    return pair if pair in optional else None
+
+
 class Group:
     def __init__(self, name, target, description):
         self.name, self.target, self.description = name, target, description
@@ -101,6 +123,9 @@ class Group:
         if not dataset.startswith("datasets/"):
             dataset = f"datasets/{RENAMED.get(dataset, dataset)}"
         c["dataset"] = dataset
+        version = optional_version(CONF / dataset)
+        if version:
+            c["version"] = version
         if detect:
             c["detect"] = detect
         if request is not None:
@@ -232,6 +257,11 @@ def open_group(lock):
                 reqs += ["ENC-1"]
             if d["name"].startswith("part-extensions"):
                 reqs += ["EXT-1", "EXT-3", "EXT-5"]
+            if d["name"] in SLICED_UNSELECTED:
+                # draft revision 2 (VER-3): parts stamped 1 or 2 (STAMP-2), cuts on group boundaries (PART-8)
+                reqs += SLICED + ["VER-3", "STAMP-2"]
+                if d["name"] == "sliced-repeated":
+                    reqs += ["PART-8"]
             exp = {"status": "ok"}
             if d["name"] in OPTIONAL:
                 reqs += ["ENC-1"]  # opening needs no value column's codec
@@ -1183,6 +1213,8 @@ def entry_bounds(name):
 
 def sliced_range(g):
     def add(cid, reqs, name, req, desc=None):
+        if name == "sliced-repeated":
+            reqs = reqs + ["PART-8"]  # its entries are cut on group boundaries
         g.add(cid, reqs, name, run(oracle.Dataset.load(name), req), request=req, desc=desc)
 
     R = ["RANGE-1"] + SLICED
@@ -1318,7 +1350,7 @@ def main():
         "status": "draft",
         "specification": "spec/format-1.md",
         "format_version": 0,
-        "draft_revision": 1,
+        "draft_revision": 2,
         "mandatory_targets": ["reader"],
         "mandatory_capabilities": ["open", "range", "list", "projection"],
         "case_files": case_files,

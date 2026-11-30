@@ -472,6 +472,10 @@
         "validate:full"
       ],
       "dataset": "datasets/sliced-entries",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "validate",
         "level": "full"
@@ -501,6 +505,10 @@
         "validate:full"
       ],
       "dataset": "datasets/sliced-repeated",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "validate",
         "level": "full"
@@ -530,6 +538,10 @@
         "validate:full"
       ],
       "dataset": "datasets/sliced-stamped-2",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "validate",
         "level": "full"
@@ -559,6 +571,10 @@
         "validate:full"
       ],
       "dataset": "datasets/revision-2-unsliced",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "validate",
         "level": "full"

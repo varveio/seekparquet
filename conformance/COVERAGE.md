@@ -108,18 +108,18 @@ No case. paths are relative to the root: exercised implicitly by every dataset.
 
 ## PART-6
 
-- Evidence: 155 positive, 8 negative.
-- Generated: `list/sliced` (11), `pagination/sliced` (40), `range/sliced` (104), `refusals-open/fault` (4), `validate-structural/fault-at-lowest-level` (4)
+- Evidence: 159 positive, 8 negative.
+- Generated: `list/sliced` (11), `open/valid-dataset` (4), `pagination/sliced` (40), `range/sliced` (104), `refusals-open/fault` (4), `validate-structural/fault-at-lowest-level` (4)
 
 ## PART-7
 
-- Evidence: 155 positive, 14 negative.
-- Generated: `list/sliced` (11), `pagination/sliced` (40), `range/sliced` (104), `refusals-open/fault` (7), `validate-structural/fault-at-lowest-level` (7)
+- Evidence: 159 positive, 14 negative.
+- Generated: `list/sliced` (11), `open/valid-dataset` (4), `pagination/sliced` (40), `range/sliced` (104), `refusals-open/fault` (7), `validate-structural/fault-at-lowest-level` (7)
 
 ## PART-8
 
-- Evidence: 0 positive, 3 negative.
-- Generated: `refusals-read/fault` (1), `validate-profile/fault-at-lowest-level` (2)
+- Evidence: 27 positive, 3 negative.
+- Generated: `open/valid-dataset` (1), `range/sliced` (26), `refusals-read/fault` (1), `validate-profile/fault-at-lowest-level` (2)
 
 ## EXT-1
 
@@ -304,9 +304,9 @@ No case. producer freedom: no reader obligation.
 
 ## STAMP-2
 
-- Evidence: 1 positive, 33 negative.
+- Evidence: 5 positive, 33 negative.
 - Core: `refusals-open/stamp-wrong-schema-id`, `refusals-open/stamp-noncanonical-revision`, `refusals-open/stamp-duplicate`, `refusals-open/stamp-key-column-missing`, `refusals-open/stamp-key-column-mismatch` and 7 more
-- Generated: `refusals-open/fault` (4), `rulings/0001` (2), `validate-full/prerequisite` (1), `validate-profile/prerequisite` (1), `validate-structural/fault-at-lowest-level` (14)
+- Generated: `open/valid-dataset` (4), `refusals-open/fault` (4), `rulings/0001` (2), `validate-full/prerequisite` (1), `validate-profile/prerequisite` (1), `validate-structural/fault-at-lowest-level` (14)
 - Note: partial: a draft_revision stamp on a format_version 1 file needs a reader that supports version 1.
 
 ## GEO-1
@@ -466,7 +466,8 @@ No case. process rule for the specification itself: not testable.
 
 ## VER-3
 
-No case. gap: not yet covered.
+- Evidence: 4 positive, 0 negative.
+- Generated: `open/valid-dataset` (4)
 
 ## Known gaps
 

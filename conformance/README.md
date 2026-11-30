@@ -1,14 +1,16 @@
 # SeekParquet conformance suite
 
 A language-neutral suite for checking SeekParquet implementations against
-[format 1, draft revision 1](../spec/format-1.md). It contains small synthetic datasets, case files with the
+[format 1, draft revisions 1 and 2](../spec/format-1.md). Draft revision 2 is optional for an
+implementation: one that does not declare it is checked to refuse every revision 2 dataset
+(`unsupported_version`, see [protocol.md](protocol.md), *Versions*). It contains small synthetic datasets, case files with the
 expected result of each request (entries, or a refusal code and the latest point at which it must appear),
 and a harness that drives any implementation through a small adapter.
 
 | Path | What it is |
 |---|---|
 | [protocol.md](protocol.md) | The adapter protocol: JSON lines on stdin and stdout. |
-| [capabilities.json](capabilities.json) | Capability and conformance-target names. |
+| [capabilities.json](capabilities.json) | Capability and conformance-target names, and the required and optional version pairs. |
 | [case.schema.json](case.schema.json) | JSON Schema of the case files. |
 | [suite.json](suite.json) | Suite revision and digest, spec revision, case files, subsets, mandatory target, retired case ids, renamed datasets. |
 | [cases/core/](cases/core/) | About 150 hand-reviewed cases, one file per group. Each says what distinguishes a correct answer. Authored, never regenerated: `make_cases.py` checks them against the oracle and stops on a disagreement. |
@@ -47,14 +49,16 @@ development, and **all** (core plus generated) for CI and qualification. Smoke a
 runs, are partial and never qualify a target. The report counts results by group, by family, by part
 (core/generated) and by target, and records the selection.
 
-The harness sends `hello`, checks the reported targets, capabilities and supported version, then runs
-every case of every claimed target, sending requests without their expected answers. Case files are
+The harness sends `hello`, checks the reported targets, capabilities and supported versions, then runs
+every case of every claimed target, sending requests without their expected answers. A case on a draft
+revision 2 dataset, run against an adapter that does not declare draft revision 2, checks only that `open`
+is refused with `unsupported_version`. Case files are
 grouped by target (`reader`, `validator-structural`, `validator-profile`, `validator-full`,
 `validator-digest`); cases of unclaimed targets are skipped and reported as such, while skipping a case of a
 claimed target is a failure. Without `--targets`, the adapter must claim the suite's mandatory target
 (`reader`). The run fails on a wrong answer, a wrong refusal code, a refusal later than the case's `detect`
 stage, a missing, duplicate or out-of-order response, an adapter crash or timeout, an unknown capability or
-target name, or an unsupported format version. The exit status is 0 only when everything passed.
+target name, or a required version pair the adapter does not support. The exit status is 0 only when everything passed.
 
 A fault declaration's `outcome` defaults to `refused`; `unsupported` selects an unsupported-feature response
 instead. Both outcomes use the declared detection stage and the same open/read/verify lifecycle. An acceptable
@@ -104,7 +108,8 @@ has no target until its cases exist) or performance.
 ## Versions
 
 The suite revision is in `suite.json` (`revision`); it moves independently of the specification's draft
-revision, which the suite also records (`format_version`, `draft_revision`). `content_sha256` is a digest of
+revision, which the suite also records (`format_version`, `draft_revision`: the latest draft revision its
+cases cover; which pairs an adapter must support is in capabilities.json, `versions`). `content_sha256` is a digest of
 protocol.md, case.schema.json, capabilities.json, fixtures.lock.json and every case file (recomputed by
 `check_suite.py`), so `spec/status.json` can pin a suite by revision and digest. A published suite revision
 is immutable.

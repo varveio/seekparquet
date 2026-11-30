@@ -3547,6 +3547,10 @@
         "LAYOUT-1"
       ],
       "dataset": "datasets/sliced-entries",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "list",
         "delimiter_base64": "Lw==",
@@ -3582,6 +3586,10 @@
         "LIST-8"
       ],
       "dataset": "datasets/sliced-entries",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "list",
         "prefix_base64": "bG9ncy8=",
@@ -3653,6 +3661,10 @@
         "LAYOUT-1"
       ],
       "dataset": "datasets/sliced-entries",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "list",
         "prefix_base64": "bG9ncy8wMy8=",
@@ -3721,6 +3733,10 @@
         "LIST-8"
       ],
       "dataset": "datasets/sliced-entries",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "list",
         "prefix_base64": "bG9ncy8wNw==",
@@ -3760,6 +3776,10 @@
         "LAYOUT-1"
       ],
       "dataset": "datasets/sliced-entries",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "list",
         "prefix_base64": "bG9ncy8=",
@@ -3804,6 +3824,10 @@
         "LAYOUT-1"
       ],
       "dataset": "datasets/sliced-entries",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "list",
         "prefix_base64": "bG9ncy8wOS8=",
@@ -3830,6 +3854,10 @@
         "LAYOUT-1"
       ],
       "dataset": "datasets/sliced-repeated",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "list",
         "delimiter_base64": "Lw==",
@@ -3941,6 +3969,10 @@
         "LIST-8"
       ],
       "dataset": "datasets/sliced-repeated",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "list",
         "delimiter_base64": "eA==",
@@ -4059,6 +4091,10 @@
         "LAYOUT-1"
       ],
       "dataset": "datasets/sliced-stamped-2",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "list",
         "delimiter_base64": "Lw==",
@@ -4089,6 +4125,10 @@
         "LAYOUT-1"
       ],
       "dataset": "datasets/sliced-stamped-2",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "list",
         "prefix_base64": "ay8w",
@@ -4180,6 +4220,10 @@
         "LAYOUT-1"
       ],
       "dataset": "datasets/revision-2-unsliced",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "list",
         "delimiter_base64": "Lw==",

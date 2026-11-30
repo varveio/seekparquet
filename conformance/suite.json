@@ -1,10 +1,10 @@
 {
   "suite": "seekparquet-conformance-semantic",
-  "revision": "0.1.0-draft.5",
+  "revision": "0.1.0-draft.6",
   "status": "draft",
   "specification": "spec/format-1.md",
   "format_version": 0,
-  "draft_revision": 1,
+  "draft_revision": 2,
   "mandatory_targets": [
     "reader"
   ],
@@ -203,5 +203,5 @@
       "reason": "draft revision 2 is defined (proposal 0002); renamed to validate-structural/unsupported-version-draft-3"
     }
   ],
-  "content_sha256": "92811b19e5b50aec40d58e5bcd236d9d2cf71ab54b02a004a17be6b436dcb93d"
+  "content_sha256": "49ca5f832a4e6665baa51a4c215705e2b8c1ce367e528d79c9430dc709e188f2"
 }

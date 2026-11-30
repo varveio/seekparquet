@@ -465,6 +465,10 @@
         "CHECK-2"
       ],
       "dataset": "datasets/invalid/sliced-min-key-differs",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "detect": "read",
       "request": {
         "op": "range",
@@ -485,6 +489,10 @@
         "CHECK-2"
       ],
       "dataset": "datasets/invalid/sliced-max-key-differs",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "detect": "read",
       "request": {
         "op": "range",
@@ -505,6 +513,10 @@
         "CHECK-2"
       ],
       "dataset": "datasets/invalid/sliced-cut-in-group-start",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "detect": "read",
       "request": {
         "op": "range",

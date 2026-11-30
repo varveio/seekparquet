@@ -238,9 +238,17 @@
         "CHECK-1",
         "LAYOUT-1",
         "MAN-1",
-        "MAN-3"
+        "MAN-3",
+        "PART-6",
+        "PART-7",
+        "VER-3",
+        "STAMP-2"
       ],
       "dataset": "datasets/sliced-entries",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "open"
       },
@@ -256,9 +264,18 @@
         "CHECK-1",
         "LAYOUT-1",
         "MAN-1",
-        "MAN-3"
+        "MAN-3",
+        "PART-6",
+        "PART-7",
+        "VER-3",
+        "STAMP-2",
+        "PART-8"
       ],
       "dataset": "datasets/sliced-repeated",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "open"
       },
@@ -274,9 +291,17 @@
         "CHECK-1",
         "LAYOUT-1",
         "MAN-1",
-        "MAN-3"
+        "MAN-3",
+        "PART-6",
+        "PART-7",
+        "VER-3",
+        "STAMP-2"
       ],
       "dataset": "datasets/sliced-stamped-2",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "open"
       },
@@ -292,9 +317,17 @@
         "CHECK-1",
         "LAYOUT-1",
         "MAN-1",
-        "MAN-3"
+        "MAN-3",
+        "PART-6",
+        "PART-7",
+        "VER-3",
+        "STAMP-2"
       ],
       "dataset": "datasets/revision-2-unsliced",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "open"
       },
