@@ -34,6 +34,10 @@ Draft revision 2 is [proposal 0002](proposals/0002-row-range-entries.md), row-ra
 - VER-3: draft revision 2 is draft revision 1 plus sliced entries; a writer SHOULD write draft revision 1
   when no entry is sliced. No draft revision 1 file becomes invalid and no query result changes for a
   manifest without sliced entries. No new refusal code.
+- VAL-2 and the §8 `digest` row: the digest level compares each part file's `sha256` once, however many
+  entries name the file, and counts files (the protocol's `checked`). PART-8: profile validation must refuse a
+  cut inside a group of equal keys; an explicit verification (CHECK-3) may. Editorial: no valid file, query
+  result or refusal changes.
 - The conformance suite moves to revision `0.1.0-draft.6` (`conformance/suite.json`, pinned in
   `spec/status.json`), to be tagged `conformance/v0.1.0-draft.6` through the release process (RELEASING.md).
   It covers draft revision 2 with sliced-entry datasets and faults; draft revision 2 is optional for an

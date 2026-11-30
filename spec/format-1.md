@@ -547,15 +547,16 @@ visits: it enumerates pages and rows independently of the seek path.
 | `structural` | – | CHECK-1 for the manifest and every part file, once per file, plus RG-2 to RG-4 for every non-empty row group, reading page headers but not page data |
 | `profile` | `structural` | every page of every `key` column chunk, enumerated from the page headers and compared with the OffsetIndex (offsets, sizes, row positions, count: RG-3); every key (KEY-2, KEY-3, KEY-6), checking non-decreasing order over every row (strictly ascending in unique mode); RG-5 for every page; and each entry's exact first and last key and row count against the manifest (PART-3, PART-4, PART-8) |
 | `full` | `profile` | every stored column decoded in full: every page decompresses and decodes, and every column holds exactly the row group's row count |
-| `digest` | – | `sha256` of every part that declares one (PART-5); independent of the other levels |
+| `digest` | – | `sha256` of every part file that declares one, once per file however many entries name it (PART-5, PART-7); independent of the other levels |
 
 - <a id="val-1"></a>[VAL-1] A validator reports, for each level, whether it completed, failed (with the refusal code), or is
   incomplete (with the reason). A level is complete only if its prerequisite is complete. If a column,
   encoding or codec the level needs is not supported, the level is incomplete, never complete; levels below
   it keep their result, and levels that require it are incomplete. The `digest` level has no prerequisite:
   it reads the bytes of the parts the manifest lists, whether or not they open as Parquet.
-- <a id="val-2"></a>[VAL-2] The `digest` level completes when every declared `sha256` matches. When no part declares one it
-  completes with nothing checked, and the report says so.
+- <a id="val-2"></a>[VAL-2] The `digest` level completes when every declared `sha256` matches. It compares each part file's
+  digest once, however many entries name the file (they declare one value, PART-7), and reports how many files
+  it compared. When no part declares one it completes with nothing checked, and the report says so.
 - <a id="val-3"></a>[VAL-3] Validation checks the dataset as stored. It cannot show that the manifest was published
   atomically, or that a producer captured its whole source; such properties belong to producers and their
   extensions.

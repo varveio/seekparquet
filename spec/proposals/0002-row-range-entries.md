@@ -82,9 +82,11 @@ selects is not a row of the dataset: no query returns it, counts it or checks it
   consecutive entries use the last selected key of one entry and the first selected key of the next, not the
   first and last keys of the pages that hold them.
 - Validation at the `structural` level checks every file once. The `profile` level and above check every
-  entry's bounds and PART-8. An explicit verification (CHECK-3) checks them too: where the page at an entry's
-  end does not hold the row on the other side of the cut, Go's `Verify` decides PART-8 from that row's page
-  bounds, or by decoding its page.
+  entry's bounds and PART-8, and MUST refuse a cut inside a group of equal keys. An explicit verification
+  (CHECK-3) MAY check them too, as CHECK-3 allows it to check more; Go's `Verify` does, deciding PART-8 from
+  the page bounds of the row on the other side of the cut, or by decoding its page, where the page at the
+  entry's end does not hold that row.
+- The `digest` level compares each file's `sha256` once, however many entries name it (VAL-2).
 
 ### Query results (§5 to §7)
 
@@ -114,9 +116,12 @@ Datasets to add, each with its expected rows taken from the source rows:
   both sliced and not sliced; bounds out of order across entries.
 - invalid, refused on read: bounds that are not the selected first and last keys; a footer row count that
   differs from `file_rows`.
-- invalid, refused by `Verify` and by validation at the `profile` level: a cut inside a group of equal keys
-  (PART-8). An ordinary read refuses it too when the page it decodes holds the row across the cut, and is not
-  required to decode another page to find out.
+- invalid, refused by validation at the `profile` level: a cut inside a group of equal keys (PART-8). An
+  ordinary read refuses it when the key page it decodes at the entry's end holds the row across the cut
+  (CHECK-2), and is not required to decode another page to find out; an explicit verification (CHECK-3) may
+  refuse it. One fixture of each: the row across the cut on the same page, and on the next page.
+- valid and invalid, at the `digest` level: one file named by several entries that declare its `sha256`,
+  compared once per file; and the same entries agreeing on a wrong digest.
 - every existing query case (range, prefix, listing, lookup, cursor) run against the sliced datasets, with
   the same expected rows as an unsliced dataset holding the same rows.
 - a revision 1 reader refuses every revision 2 manifest.
