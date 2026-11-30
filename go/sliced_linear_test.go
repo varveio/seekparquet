@@ -6,6 +6,7 @@ package seekparquet
 import (
 	"fmt"
 	"math/rand"
+	"strings"
 	"testing"
 
 	"github.com/parquet-go/parquet-go/format"
@@ -31,10 +32,9 @@ func onePageEntries(t *testing.T, n, files int) *slicedDataset {
 
 // TestSlicedScanDecodesPageOnce: the parts that select rows of one key
 // page share its decoding and its checks within a request. A scan, a page
-// of rows and Verify over n one-row entries of one key page, or of the two
-// pages of two files in turn, decode each page once or a fixed number of
-// times, and so visit a number of keys in proportion to n, not to its
-// square.
+// of rows and Verify over n one-row entries of one key page, or of the
+// pages of two, three or five files in rotation, decode each page once, and
+// so visit a number of keys in proportion to n, not to its square.
 func TestSlicedScanDecodesPageOnce(t *testing.T) {
 	type counts struct{ pages, keys int64 }
 	reads := map[string]func(t *testing.T, d *Dataset, n int) counts{
@@ -65,7 +65,7 @@ func TestSlicedScanDecodesPageOnce(t *testing.T) {
 			return counts{st.KeyPagesDecoded, st.KeysDecoded}
 		},
 	}
-	for _, files := range []int{1, 2} {
+	for _, files := range []int{1, 2, 3, 5} {
 		small, large := onePageEntries(t, 200, files), onePageEntries(t, 400, files)
 		for name, read := range reads {
 			t.Run(fmt.Sprintf("files=%d/%s", files, name), func(t *testing.T) {
@@ -74,7 +74,7 @@ func TestSlicedScanDecodesPageOnce(t *testing.T) {
 				t.Logf("200 entries: %+v; 400 entries: %+v", a, b)
 				// Each key page is decoded a few times at most, whatever
 				// the number of entries, and its keys visited as often.
-				if most := int64(4 * files); a.pages > most || b.pages > most {
+				if most := int64(2 * files); a.pages > most || b.pages > most {
 					t.Fatalf("key pages decoded %d times for 200 entries and %d for 400, want at most %d", a.pages, b.pages, most)
 				}
 				if b.keys > 3*a.keys || b.keys > 4*400 {
@@ -129,29 +129,32 @@ func TestSlicedFoldAdmissionPricesEachPartOnce(t *testing.T) {
 // row group one after the other read its projected chunks on from where
 // the part before left them. A column without an OffsetIndex (COL-4),
 // whose pages are found by walking their headers from the chunk's start,
-// is walked once for n one-row entries, a page each, not once an entry: a
-// scan, a page of rows and a fold read a number of headers in proportion
-// to n.
+// is walked once for n one-row entries, a page each, not once an entry,
+// also when the entries of three or five files follow each other in
+// rotation: a scan, a page of rows and a fold read a number of headers in
+// proportion to n.
 func TestSlicedProjectionWalksChunkOnce(t *testing.T) {
-	build := func(n int) *slicedDataset {
+	build := func(n, files int) *slicedDataset {
 		g := slicedGroups(rand.New(rand.NewSource(71)), n, true, 0)
 		segments := make([]slicedSegment, n)
 		for i := range segments {
-			segments[i] = slicedSegment{groups: g[i : i+1], file: 0, selected: true}
+			segments[i] = slicedSegment{groups: g[i : i+1], file: i % files, selected: true}
 		}
 		ds := buildSlicedWith(t, true, segments, func(int) testutil.Part { return testutil.Part{PageBytes: 1} })
 		// The size column loses its page indexes; the manifest is written
-		// again for the file's new size.
-		must(t, testutil.RewriteFooter(partFile(ds.dir, 0), func(m *format.FileMetaData) error {
-			for i := range m.RowGroups {
-				for j := range m.RowGroups[i].Columns {
-					if c := &m.RowGroups[i].Columns[j]; c.MetaData.PathInSchema[0] == "size" {
-						c.ColumnIndexOffset, c.ColumnIndexLength, c.OffsetIndexOffset, c.OffsetIndexLength = 0, 0, 0, 0
+		// again for the files' new sizes.
+		for f := range files {
+			must(t, testutil.RewriteFooter(partFile(ds.dir, f), func(m *format.FileMetaData) error {
+				for i := range m.RowGroups {
+					for j := range m.RowGroups[i].Columns {
+						if c := &m.RowGroups[i].Columns[j]; c.MetaData.PathInSchema[0] == "size" {
+							c.ColumnIndexOffset, c.ColumnIndexLength, c.OffsetIndexOffset, c.OffsetIndexLength = 0, 0, 0, 0
+						}
 					}
 				}
-			}
-			return nil
-		}))
+				return nil
+			}))
+		}
 		ds.writeManifest(t, ds.manifest, ds.entries)
 		return ds
 	}
@@ -205,32 +208,35 @@ func TestSlicedProjectionWalksChunkOnce(t *testing.T) {
 			return st.ValuePagesDecoded + st.SourceReads
 		},
 	}
-	small, large := build(100), build(200)
-	for name, read := range reads {
-		t.Run(name, func(t *testing.T) {
-			a := read(t, open(t, small.dir, OpenOptions{ManifestPath: small.manifest}), 100)
-			b := read(t, open(t, large.dir, OpenOptions{ManifestPath: large.manifest}), 200)
-			t.Logf("value pages decoded and source reads: %d for 100 entries, %d for 200", a, b)
-			if b > 3*a || b > 20*200 {
-				t.Fatalf("value pages decoded and source reads: %d for 100 entries, %d for 200", a, b)
-			}
-		})
+	for _, files := range []int{1, 3, 5} {
+		small, large := build(100, files), build(200, files)
+		for name, read := range reads {
+			t.Run(fmt.Sprintf("files=%d/%s", files, name), func(t *testing.T) {
+				a := read(t, open(t, small.dir, OpenOptions{ManifestPath: small.manifest}), 100)
+				b := read(t, open(t, large.dir, OpenOptions{ManifestPath: large.manifest}), 200)
+				t.Logf("value pages decoded and source reads: %d for 100 entries, %d for 200", a, b)
+				if b > 3*a || b > 20*200 {
+					t.Fatalf("value pages decoded and source reads: %d for 100 entries, %d for 200", a, b)
+				}
+			})
+		}
 	}
 }
 
 // TestSlicedListIndexBuildSharesRowGroup: a build of the list index loads
 // the key page index of a row group once for the parts that select rows of
-// it, and decodes a key page once for the parts on it. With n entries of a
-// key page each in one row group, it reads the row group's two page
-// indexes once, not once an entry; with n one-row entries of one key page,
-// it decodes the page once.
+// it, and decodes a key page once for the parts on it, also when the parts
+// of three or five files follow each other in rotation. With n entries of
+// a key page each, it reads each row group's two page indexes once, not
+// once an entry; with n one-row entries of one key page a file, it decodes
+// each page once.
 func TestSlicedListIndexBuildSharesRowGroup(t *testing.T) {
 	// One entry a key page: the source reads of a build.
-	reads := func(n int) int64 {
+	reads := func(n, files int) int64 {
 		g := slicedGroups(rand.New(rand.NewSource(81)), n, true, 0)
 		segments := make([]slicedSegment, n)
 		for i := range segments {
-			segments[i] = slicedSegment{groups: g[i : i+1], file: 0, selected: true}
+			segments[i] = slicedSegment{groups: g[i : i+1], file: i % files, selected: true}
 		}
 		ds := buildSlicedWith(t, true, segments, func(int) testutil.Part { return testutil.Part{PageBytes: 1} })
 		store := loadSliceStore(t, ds.dir, false)
@@ -244,22 +250,25 @@ func TestSlicedListIndexBuildSharesRowGroup(t *testing.T) {
 		}
 		return store.reads.Load()
 	}
-	a, b := reads(100), reads(200)
-	t.Logf("source reads of a build: %d for 100 entries of a key page each, %d for 200", a, b)
-	// A read a key page, and a fixed number for the footer and the indexes.
-	if a > 100+20 || b > 200+20 {
-		t.Fatalf("source reads of a build: %d for 100 entries, %d for 200, want about one an entry", a, b)
-	}
+	for _, files := range []int{1, 3, 5} {
+		a, b := reads(100, files), reads(200, files)
+		t.Logf("%d files: source reads of a build: %d for 100 entries of a key page each, %d for 200", files, a, b)
+		// A read a key page, and a fixed number a file for its footer
+		// and its indexes.
+		if a > int64(100+20*files) || b > int64(200+20*files) {
+			t.Fatalf("%d files: source reads of a build: %d for 100 entries, %d for 200, want about one an entry", files, a, b)
+		}
 
-	// One key page for every entry: the pages a build decodes.
-	for _, n := range []int{100, 200} {
-		ds := onePageEntries(t, n, 1)
-		d := open(t, ds.dir, OpenOptions{ManifestPath: ds.manifest})
-		stats, err := d.BuildListIndex(ctx, ListIndexOptions{})
-		must(t, err)
-		t.Logf("%d one-row entries of one key page: %d key pages decoded by the build", n, stats.Pages)
-		if stats.Pages > 2 || stats.GroupsFailed != 0 {
-			t.Fatalf("the build of %d one-row entries of one key page decoded %d pages: %+v", n, stats.Pages, stats)
+		// One key page a file for every entry: the pages a build decodes.
+		for _, n := range []int{100, 200} {
+			ds := onePageEntries(t, n, files)
+			d := open(t, ds.dir, OpenOptions{ManifestPath: ds.manifest})
+			stats, err := d.BuildListIndex(ctx, ListIndexOptions{})
+			must(t, err)
+			t.Logf("%d one-row entries of the key pages of %d files: %d key pages decoded by the build", n, files, stats.Pages)
+			if stats.Pages > int64(2*files) || stats.GroupsFailed != 0 {
+				t.Fatalf("the build of %d one-row entries of %d key pages decoded %d pages: %+v", n, files, stats.Pages, stats)
+			}
 		}
 	}
 }
@@ -326,7 +335,59 @@ func TestUnslicedScanHoldsNoPages(t *testing.T) {
 	if rows != len(keys) || len(scans) != 1 {
 		t.Fatalf("%d rows from %d scans", rows, len(scans))
 	}
-	if s := scans[0]; s.log.held != nil || s.sharedScratch != nil {
-		t.Fatalf("a scan of unsliced parts holds key pages (%v) or scratches for them (%v)", s.log.held != nil, s.sharedScratch != nil)
+	if s := scans[0]; s.log.held != nil {
+		t.Fatal("a scan of unsliced parts holds key pages")
+	}
+}
+
+// TestSlicedHeldPagesStayWithinAllowance: the key pages a request holds
+// for later parts stay within requestMemoBytes. Five files of one key page
+// of about a megabyte of keys each, their entries in rotation, do not all
+// fit: the pages that do are decoded once, the others once for each entry
+// that selects rows of them, and the scan returns the same rows.
+func TestSlicedHeldPagesStayWithinAllowance(t *testing.T) {
+	const files, perFile, entries = 5, 1000, 4
+	var segments []slicedSegment
+	id := int64(0)
+	for range entries {
+		for f := range files {
+			var groups [][]testutil.Row
+			for range perFile / entries {
+				size := id
+				key := fmt.Sprintf("k%06d/", id) + strings.Repeat("x", 1100)
+				groups = append(groups, []testutil.Row{{Key: []byte(key), Size: &size}})
+				id++
+			}
+			segments = append(segments, slicedSegment{groups: groups, file: f, selected: true})
+		}
+	}
+	ds := buildSlicedWith(t, true, segments, func(int) testutil.Part { return testutil.Part{PageBytes: 1 << 24} })
+	d := open(t, ds.dir, OpenOptions{ManifestPath: ds.manifest})
+
+	var st ReadStats
+	s := d.r.newScan(ctx, nil, &st)
+	must(t, s.start(nil, false, nil))
+	rows, most := 0, int64(0)
+	for s.key != nil {
+		if string(s.key) != ds.want[rows].key {
+			t.Fatalf("row %d has key %.20q, want %.20q", rows, s.key, ds.want[rows].key)
+		}
+		rows++
+		if s.log.held != nil {
+			most = max(most, s.log.held.bytes)
+		}
+		must(t, s.next())
+	}
+	if rows != len(ds.want) {
+		t.Fatalf("%d rows scanned, want %d", rows, len(ds.want))
+	}
+	t.Logf("%d key pages decoded for %d entries of %d files; at most %d bytes of pages held", st.KeyPagesDecoded, len(ds.entries), files, most)
+	if most == 0 || most > requestMemoBytes {
+		t.Fatalf("the scan held %d bytes of key pages, want some and at most %d", most, requestMemoBytes)
+	}
+	// Every page is decoded at least once, a page that was not held once
+	// for each of its entries, and not every page fits.
+	if st.KeyPagesDecoded <= files || st.KeyPagesDecoded >= int64(len(ds.entries)) {
+		t.Fatalf("%d key pages decoded for %d entries of %d files", st.KeyPagesDecoded, len(ds.entries), files)
 	}
 }

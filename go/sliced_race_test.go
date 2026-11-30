@@ -116,3 +116,28 @@ func TestVerifyProbesItsOwnHandle(t *testing.T) {
 		})
 	}
 }
+
+// TestListIndexBuildWorkersShareIndex: a cold build of the list index with
+// two workers over two entries of one file, the second in two row groups.
+// The first entry's build leaves the first row group's key page index for
+// the second entry; its two workers then take that index and load the
+// second row group's at the same time. Each worker gets the index of its
+// own row group, and the build's shared state is read and written under
+// its lock (run under the race detector).
+func TestListIndexBuildWorkersShareIndex(t *testing.T) {
+	rows := testutil.Rows("d/a", "d/b", "e/c")
+	groups := [][]testutil.Row{{rows[0]}, {rows[1]}, {rows[2]}}
+	for round := range 20 {
+		ds := buildSlicedWith(t, true, []slicedSegment{
+			{groups: groups[:1], file: 0, selected: true}, {groups: groups[1:], file: 0, selected: true},
+		}, func(int) testutil.Part { return testutil.Part{Groups: []int{2, 1}} })
+		d := open(t, ds.dir, OpenOptions{ManifestPath: ds.manifest})
+		stats, err := d.BuildListIndex(ctx, ListIndexOptions{Workers: 2})
+		must(t, err)
+		if stats.GroupsFailed != 0 || stats.PartsFailed != 0 || stats.Pages != 3 {
+			t.Fatalf("round %d: the build is %+v", round, stats)
+		}
+		checkSlicedList(t, d, ds.want, "", 2)
+		must(t, d.Close())
+	}
+}
