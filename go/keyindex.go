@@ -225,12 +225,16 @@ type heldPage struct {
 	used     uint64
 }
 
+func newHeldPages() *heldPages {
+	return &heldPages{slots: [2]heldPage{{page: -1}, {page: -1}}}
+}
+
 // heldSlot returns the slot for a page of file f: the one that holds, or
 // last held, a page of f, else one never used, else the one used least
 // recently. It marks the slot used.
 func (l *pageLog) heldSlot(f *dataFile) int {
 	if l.held == nil {
-		l.held = &heldPages{slots: [2]heldPage{{page: -1}, {page: -1}}}
+		l.held = newHeldPages()
 	}
 	h := l.held
 	slot := 0

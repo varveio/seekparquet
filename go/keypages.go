@@ -59,16 +59,24 @@ type keyPages struct {
 // keyPages opens a walker on row group g, loading the group's key page
 // index (RG-2 to RG-4) first.
 func (r *reader) keyPages(ctx context.Context, g groupRef, log *pageLog, st *ReadStats) (*keyPages, error) {
-	return r.loadKeyPages(ctx, g, log, st, true)
+	return r.loadKeyPages(ctx, g, log, st, nil)
 }
 
-func (r *reader) loadKeyPages(ctx context.Context, g groupRef, log *pageLog, st *ReadStats, retain bool) (*keyPages, error) {
+// loadKeyPages is keyPages for a build of the list index when build is
+// set: the key page index is then loaded without being kept by the
+// Dataset, and shared by the build's parts of one row group (listBuild).
+func (r *reader) loadKeyPages(ctx context.Context, g groupRef, log *pageLog, st *ReadStats, build *listBuild) (*keyPages, error) {
 	p, err := r.part(ctx, g.part, st)
 	if err != nil {
 		return nil, err
 	}
 	grp := p.groups[g.index]
-	index, err := p.loadKeyIndex(ctx, grp.physical, st, retain)
+	var index *groupIndex
+	if build == nil {
+		index, err = p.loadKeyIndex(ctx, grp.physical, st, true)
+	} else {
+		index, err = build.keyIndex(ctx, p.dataFile, grp.physical, st)
+	}
 	if err != nil {
 		return nil, err
 	}

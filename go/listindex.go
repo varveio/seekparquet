@@ -147,6 +147,7 @@ func (d *Dataset) BuildListIndex(ctx context.Context, opt ListIndexOptions) (sta
 		win = rctx.windows()
 	}
 	checkedThrough := 0
+	var build listBuild
 	var previousLast []byte
 	var previousRef groupRef
 	var previousFailed, previousAdmitted bool
@@ -203,7 +204,7 @@ outer:
 						results[j].err = e
 						return
 					}
-					results[j].group, results[j].pages, results[j].err = r.buildListGroup(rctx, groupRef{pi, start + j}, opt)
+					results[j].group, results[j].pages, results[j].err = r.buildListGroup(rctx, groupRef{pi, start + j}, opt, &build, n == 1)
 				}(j)
 			}
 			wg.Wait()
@@ -376,7 +377,71 @@ func (r *reader) buildWindows(w *windows, g groupRef, groups int64) {
 	w.fetch(exts, false)
 }
 
-func (r *reader) buildListGroup(ctx context.Context, ref groupRef, opt ListIndexOptions) (g listGroup, pages int64, err error) {
+// listBuild is what one build of the list index shares between the parts
+// of a file that select rows of one physical row group, so that the row
+// group's key page index is loaded and checked once for them, not once a
+// part, without the Dataset keeping it: the indexes loaded last of shared
+// files, one a file and two in all, and the key pages decoded last
+// (heldPages). It is build scratch, dropped with the build.
+type listBuild struct {
+	mu      sync.Mutex
+	indexes [2]struct {
+		file     *dataFile
+		physical int
+		index    *groupIndex
+		used     uint64
+	}
+	clock uint64
+	// held is used by the row groups the build decodes one at a time.
+	held *heldPages
+}
+
+// keyIndex returns the checked key page index of a physical row group of
+// f: the Dataset's when it keeps one, the build's when a part before
+// loaded it, and otherwise one it loads, and holds for the next part when
+// several parts name f. A file's parts are met in the order of their rows,
+// so the index of its latest row group is the one held.
+func (b *listBuild) keyIndex(ctx context.Context, f *dataFile, physical int, st *ReadStats) (*groupIndex, error) {
+	if len(f.entries) < 2 || f.index[physical].Load() != nil {
+		return f.loadKeyIndex(ctx, physical, st, false)
+	}
+	b.mu.Lock()
+	for i := range b.indexes {
+		if e := &b.indexes[i]; e.file == f && e.physical == physical {
+			b.clock++
+			e.used = b.clock
+			b.mu.Unlock()
+			return e.index, nil
+		}
+	}
+	b.mu.Unlock()
+	index, err := f.loadKeyIndex(ctx, physical, st, false)
+	if err != nil {
+		return nil, err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	slot := 0
+	for i := range b.indexes {
+		if b.indexes[i].file == f {
+			slot = i
+			break
+		}
+		if b.indexes[i].used < b.indexes[slot].used {
+			slot = i
+		}
+	}
+	if e := &b.indexes[slot]; e.file != f || e.physical <= physical {
+		b.clock++
+		e.file, e.physical, e.index, e.used = f, physical, index, b.clock
+	}
+	return index, nil
+}
+
+// buildListGroup builds the list index of row group ref. With alone, no
+// other row group is built at the same time, and the key pages it decodes
+// are shared with the row groups built before and after it (listBuild).
+func (r *reader) buildListGroup(ctx context.Context, ref groupRef, opt ListIndexOptions, build *listBuild, alone bool) (g listGroup, pages int64, err error) {
 	g.g = ref
 	st := new(ReadStats)
 	defer func() {
@@ -388,7 +453,13 @@ func (r *reader) buildListGroup(ctx context.Context, ref groupRef, opt ListIndex
 		}
 	}()
 	log := pageLog{unique: r.key.Unique}
-	k, err := r.loadKeyPages(ctx, ref, &log, st, false)
+	if alone && len(r.parts[ref.part].entries) > 1 {
+		if build.held == nil {
+			build.held = newHeldPages()
+		}
+		log.held = build.held
+	}
+	k, err := r.loadKeyPages(ctx, ref, &log, st, build)
 	if err != nil {
 		return g, 0, err
 	}

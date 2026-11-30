@@ -217,3 +217,49 @@ func TestSlicedProjectionWalksChunkOnce(t *testing.T) {
 		})
 	}
 }
+
+// TestSlicedListIndexBuildSharesRowGroup: a build of the list index loads
+// the key page index of a row group once for the parts that select rows of
+// it, and decodes a key page once for the parts on it. With n entries of a
+// key page each in one row group, it reads the row group's two page
+// indexes once, not once an entry; with n one-row entries of one key page,
+// it decodes the page once.
+func TestSlicedListIndexBuildSharesRowGroup(t *testing.T) {
+	// One entry a key page: the source reads of a build.
+	reads := func(n int) int64 {
+		g := slicedGroups(rand.New(rand.NewSource(81)), n, true, 0)
+		segments := make([]slicedSegment, n)
+		for i := range segments {
+			segments[i] = slicedSegment{groups: g[i : i+1], file: 0, selected: true}
+		}
+		ds := buildSlicedWith(t, true, segments, func(int) testutil.Part { return testutil.Part{PageBytes: 1} })
+		store := loadSliceStore(t, ds.dir, false)
+		d, err := OpenDataset(ctx, store, OpenOptions{ManifestPath: ds.manifest, Read: ReadPolicy{DisableSpeculation: true}})
+		must(t, err)
+		defer d.Close()
+		stats, err := d.BuildListIndex(ctx, ListIndexOptions{})
+		must(t, err)
+		if stats.Pages != int64(n) || stats.GroupsFailed != 0 {
+			t.Fatalf("the build of %d entries: %+v", n, stats)
+		}
+		return store.reads.Load()
+	}
+	a, b := reads(100), reads(200)
+	t.Logf("source reads of a build: %d for 100 entries of a key page each, %d for 200", a, b)
+	// A read a key page, and a fixed number for the footer and the indexes.
+	if a > 100+20 || b > 200+20 {
+		t.Fatalf("source reads of a build: %d for 100 entries, %d for 200, want about one an entry", a, b)
+	}
+
+	// One key page for every entry: the pages a build decodes.
+	for _, n := range []int{100, 200} {
+		ds := onePageEntries(t, n, 1)
+		d := open(t, ds.dir, OpenOptions{ManifestPath: ds.manifest})
+		stats, err := d.BuildListIndex(ctx, ListIndexOptions{})
+		must(t, err)
+		t.Logf("%d one-row entries of one key page: %d key pages decoded by the build", n, stats.Pages)
+		if stats.Pages > 2 || stats.GroupsFailed != 0 {
+			t.Fatalf("the build of %d one-row entries of one key page decoded %d pages: %+v", n, stats.Pages, stats)
+		}
+	}
+}
