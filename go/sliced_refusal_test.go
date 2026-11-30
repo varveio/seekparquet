@@ -182,3 +182,50 @@ func TestSlicedManifestOption(t *testing.T) {
 		t.Fatalf("%d rows through the named default manifest, want 3", len(rows))
 	}
 }
+
+// TestSlicedStampRevisions reads a part stamped seekparquet.draft_revision
+// 1 or 2 under manifests of draft revisions 1 and 2: a revision 2 manifest
+// accepts both stamps, and a revision 1 manifest refuses a part stamped 2
+// (STAMP-2), on a scan and in validation.
+func TestSlicedStampRevisions(t *testing.T) {
+	cases := []struct {
+		name     string
+		manifest int
+		stamp    string
+		code     RefusalCode
+	}{
+		{"revision 2 manifest, part stamped 2", 2, "2", ""},
+		{"revision 2 manifest, part stamped 1", 2, "1", ""},
+		{"revision 1 manifest, part stamped 2", 1, "2", CodeStampMismatch},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			dir := write(t, stamped(map[string]string{testutil.StampDraftRevision: c.stamp}))
+			editManifest(t, dir, func(m map[string]any) { m["draft_revision"] = c.manifest })
+
+			rows := 0
+			err := open(t, dir, OpenOptions{}).Scan(ctx, Query{}, nil, func(b *Batch) error {
+				rows += b.Len()
+				return nil
+			})
+			if code := RefusalCodeOf(err); code != c.code || err != nil && code == "" {
+				t.Fatalf("scan: %v, want %q", err, c.code)
+			}
+			if c.code == "" && rows != 8 {
+				t.Fatalf("scan: %d rows, want 8", rows)
+			}
+
+			report, err := ValidateDir(ctx, dir, ValidateOptions{})
+			must(t, err)
+			var failure RefusalCode
+			for _, lr := range report.Levels {
+				if lr.Failure != nil && failure == "" {
+					failure = lr.Failure.Code
+				}
+			}
+			if failure != c.code {
+				t.Fatalf("validation fails with %q, want %q", failure, c.code)
+			}
+		})
+	}
+}
