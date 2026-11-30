@@ -1,6 +1,8 @@
 # SeekParquet format 1
 
-**Status: draft 1.** Files written to this draft carry `format_version` 0 and `draft_revision` 1 (§9). The
+**Status: draft 2.** This document defines draft revisions 1 and 2. Manifests written to draft revision 2
+carry `format_version` 0 and `draft_revision` 2; draft revision 2 adds sliced entries (§3.3) and is otherwise
+draft revision 1 (VER-3). The
 number 1 is reserved for the frozen format; nothing may be stamped `format_version` 1 until this document is
 final (see [README](README.md)).
 
@@ -43,8 +45,8 @@ A dataset is a **dataset root** (a directory, or an object-store prefix that beh
 named `manifest.json` and the Parquet files the manifest lists, which are its **parts**.
 
 - <a id="layout-1"></a>[LAYOUT-1] The manifest is the commit. A dataset root without `manifest.json` holds no dataset. A dataset
-  consists of exactly the parts its manifest lists, in the manifest's order; other files under the root are
-  not part of it and readers MUST ignore them.
+  consists of exactly the rows its manifest's part entries select, in the manifest's order (§3.3); other files
+  under the root are not part of it and readers MUST ignore them.
 - <a id="layout-2"></a>[LAYOUT-2] Part paths in the manifest are relative to the dataset root (§3.3).
 - <a id="layout-3"></a>[LAYOUT-3] A writer MAY place parts anywhere under the root. The convention `data/part-NNNNN.parquet`
   (zero-padded, in manifest order) is RECOMMENDED but not required, and readers MUST NOT infer order from
@@ -65,7 +67,8 @@ named `manifest.json` and the Parquet files the manifest lists, which are its **
   (§3.4), which the top level and each part may have. A reader MUST refuse a manifest with an undefined member
   (`invalid_manifest`). After a release, new members arrive only with a new format version or draft revision
   (VER-2); metadata a reader may ignore arrives inside `extensions`.
-- <a id="man-6"></a>[MAN-6] The integer members this document defines (`format_version`, `draft_revision`, `rows`, `bytes`)
+- <a id="man-6"></a>[MAN-6] The integer members this document defines (`format_version`, `draft_revision`, `rows`, `bytes`,
+  `first_row`, `file_rows`)
   are written as JSON numbers with no fraction, exponent or leading zeros, and lie between 0 and 2^63 − 1.
   Numbers inside `extensions` are ordinary JSON numbers and are not constrained. A reader MUST parse them exactly, without rounding, and refuse any other spelling
   or range (`invalid_manifest`).
@@ -83,7 +86,7 @@ named `manifest.json` and the Parquet files the manifest lists, which are its **
 |---|---|---|---|
 | `format` | string | yes | Exactly `"seekparquet"`. |
 | `format_version` | integer | yes | `0` while this document is a draft; `1` once it is final. |
-| `draft_revision` | integer ≥ 1 | iff `format_version` is 0 | The draft this dataset was written to. This document is draft revision 1. |
+| `draft_revision` | integer ≥ 1 | iff `format_version` is 0 | The draft this dataset was written to. This document defines draft revisions 1 and 2 (§9). |
 | `schema_id` | non-empty string | yes | The producer's identifier for the set of columns and their meaning (§5.3). |
 | `key` | object | yes | `{"column": "<name>", "unique": true|false}`; the key column and ordering mode (MAN-8). |
 | `parts` | array of part objects | yes | The parts in ascending key order. An empty array is an empty dataset. |
@@ -100,35 +103,70 @@ named `manifest.json` and the Parquet files the manifest lists, which are its **
 
 ### 3.3 Parts
 
+Each element of `parts` is a **part entry**. An entry selects the rows of one part file: all of them, or, in
+draft revision 2, a contiguous range of them.
+
 | Member | Type | Required | Meaning |
 |---|---|---|---|
 | `path` | string | yes | The part's path relative to the dataset root. |
 | `rows` | integer ≥ 1 | yes | The exact number of rows in the part. |
 | `bytes` | integer ≥ 1 | yes | The exact size of the part file in bytes. |
+| `first_row` | integer ≥ 0 | no | Draft revision 2: the index, in the file, of the entry's first row. |
+| `file_rows` | integer ≥ 1 | no | Draft revision 2: the exact number of rows in the file. |
 | `min_key_base64` | string | yes | The part's first key, exactly, in standard base64 (RFC 4648 §4, with padding). |
 | `max_key_base64` | string | yes | The part's last key, exactly, in the same encoding. |
 | `sha256` | string | no | Lowercase hexadecimal SHA-256 of the part file's exact bytes. |
 | `extensions` | object | no | Producer and accelerator metadata about this part (§3.4). |
 
+`first_row` and `file_rows` are defined by draft revision 2 only: in a draft revision 1 manifest they are
+undefined members (MAN-3, `invalid_manifest`). An entry with these members is a **sliced entry**. An entry
+without them selects the whole file. For a sliced entry the other members describe the selected rows or the
+file, as follows:
+
+| Member | For a sliced entry |
+|---|---|
+| `path` | The file. Several entries may name one file (PART-1). |
+| `rows` | The number of selected rows: the file's rows `first_row` to `first_row` + `rows` − 1. |
+| `bytes` | The size of the whole file. |
+| `min_key_base64`, `max_key_base64` | The keys of the first and last selected rows, exactly. |
+| `sha256` | The digest of the whole file. |
+
+The **rows of a dataset** are the selected rows of its entries, in entry order. A row of a file that no entry
+selects is not a row of the dataset: no query returns it, counts it or checks it, and offsets (PAGE-1) count
+only rows of the dataset.
+
 - <a id="part-1"></a>[PART-1] `path` is a sequence of segments separated by `/`. Each segment is non-empty, is neither `.` nor
   `..`, and contains no `\` and no control character (U+0000 to U+001F and U+007F). The path does not begin
   with `/`. Paths are literal: a reader MUST NOT percent-decode, Unicode-normalise or otherwise reinterpret
-  them. Paths are unique within a manifest, compared as exact strings; writers SHOULD NOT produce paths that
-  differ only in letter case. A reader MUST refuse a manifest that breaks any of these rules
-  (`invalid_manifest`) and MUST NOT read any file outside the dataset root on account of a part path.
+  them. Paths are compared as exact strings. They are unique among entries that are not sliced; sliced entries
+  may repeat a path, but a path named by a sliced entry MUST NOT also be named by an entry that is not sliced.
+  Writers SHOULD NOT produce paths that differ only in letter case. A reader MUST refuse a manifest that
+  breaks any of these rules (`invalid_manifest`) and MUST NOT read any file outside the dataset root on account of a part path.
 - <a id="part-2"></a>[PART-2] A published part holds at least one row. A part with `rows` 0 is not allowed
   (`invalid_manifest`).
-- <a id="part-3"></a>[PART-3] `min_key_base64` and `max_key_base64` are the exact first and last keys of the part, never
-  truncated. A reader decodes them and compares bytes, never base64 text. The encoding is canonical: no
-  whitespace, padding present, and unused bits in the last group zero, so that decoding and re-encoding
+- <a id="part-3"></a>[PART-3] `min_key_base64` and `max_key_base64` are the exact first and last keys of the part (of the
+  selected rows, for a sliced entry), never truncated. A reader decodes them and compares bytes, never base64
+  text. The encoding is canonical: no whitespace, padding present, and unused bits in the last group zero, so that decoding and re-encoding
   gives back the same string. Any other value is `invalid_manifest`.
 - <a id="part-4"></a>[PART-4] Within a part, `min_key` ≤ `max_key` (equal for a one-row part or a part holding one repeated-key group). Across parts, each part's
-  `max_key` is strictly less than the next part's `min_key`. A manifest whose bounds break this is refused
+  `max_key` is strictly less than the next part's `min_key`. This orders entries, and so row ranges: the rows
+  of one file may be interleaved with other files' rows. A manifest whose bounds break this is refused
   on open (`invalid_manifest`). A part whose actual first or last key differs from its manifest bounds is
-  `bounds_mismatch` (§8). A group of equal keys MUST NOT be split across parts; its overlapping
+  `bounds_mismatch` (§8). A group of equal keys MUST NOT be split across entries; its overlapping
   manifest bounds are `invalid_manifest`.
 - <a id="part-5"></a>[PART-5] When `sha256` is present it MUST match the file's bytes. Checking it reads the whole file, so a
   reader MUST NOT be required to check it on open or when it first touches the part; validation at the `digest` level does (§8).
+- <a id="part-6"></a>[PART-6] `first_row` and `file_rows` appear together. `first_row` + `rows` ≤ `file_rows`, compared
+  without integer overflow. A sliced entry MAY select every row of its file.
+- <a id="part-7"></a>[PART-7] Entries that name the same path have equal `bytes`, equal `file_rows`, and equal `sha256`
+  (present in all with one value, or absent in all). They appear in ascending `first_row` order and their row
+  ranges do not overlap; they need not be adjacent in the manifest.
+- <a id="part-8"></a>[PART-8] A sliced entry's range does not divide a group of equal keys in its file: when `first_row` > 0
+  the key of the file's row `first_row` − 1 is less than `min_key`, and when `first_row` + `rows` < `file_rows`
+  the key of the file's row `first_row` + `rows` is greater than `max_key`.
+
+A manifest that breaks PART-6 or PART-7 is refused on open (`invalid_manifest`). A sliced entry whose selected
+first or last key differs from its bounds (PART-3), or that breaks PART-8, is `bounds_mismatch`.
 
 ### 3.4 Extensions
 
@@ -172,13 +210,16 @@ fewer or smaller reads, and that a reader may ignore.
   and deleting parts are outside this draft.
 
 A dataset is an immutable snapshot of live records: every row is a live record. When `key.unique` is
-false, a dataset may hold several rows per key. An ordinary Parquet reader that reads every part gets
-exactly the dataset's rows. Version identifiers, positions, identity and direction, when needed, are
-ordinary columns whose meaning the producer documents; the format assigns them no meaning.
+false, a dataset may hold several rows per key. When no entry is sliced, an ordinary Parquet reader that
+reads every part gets exactly the dataset's rows; when one is, it also gets rows that are not rows of the
+dataset (§3.3), and a tool that reads the files must use the manifest. Version identifiers, positions,
+identity and direction, when needed, are ordinary columns whose meaning the producer documents; the format assigns them no meaning.
 
 ## 5. Part files
 
-Each part is a Parquet file that any conforming Parquet reader can read.
+Each part is a Parquet file that any conforming Parquet reader can read. A file named by a sliced entry is a
+valid part file by itself: every rule of this section holds for the whole file, whichever of its rows are
+selected.
 
 - <a id="file-1"></a>[FILE-1] Every part is self-contained: its column data, dictionaries and indexes are in the part itself.
   No column chunk may set `file_path`. A reader MUST check this when it first touches the part (CHECK-1), before following any reference
@@ -203,10 +244,10 @@ Each part is a Parquet file that any conforming Parquet reader can read.
 - <a id="key-2"></a>[KEY-2] Every key is non-empty.
 - <a id="key-3"></a>[KEY-3] Keys are strictly ascending when `key.unique` is true, and non-decreasing when it is false,
   across the whole dataset: within each page, from page to page, from row group to row group, and from
-  part to part in manifest order. A decreasing key, or an equal key in unique mode, is `key_order`.
+  entry to entry in manifest order. A decreasing key, or an equal key in unique mode, is `key_order`.
 - <a id="key-7"></a>[KEY-7] Consecutive rows with equal keys form a **group**. Within a group, order is file order, chosen
   by the producer and opaque to the format. Pages and row groups MAY split a group; a group never spans
-  parts (PART-4). Row-group first keys are therefore non-decreasing in repeated-key mode.
+  entries (PART-4, PART-8). Row-group first keys are therefore non-decreasing in repeated-key mode.
 - <a id="key-4"></a>[KEY-4] The format sets no maximum key length. A producer's schema MAY impose one.
 
 In this document, the **key column** (also written `key` in Parquet rules) always means the column
@@ -282,14 +323,16 @@ and are ignored.
   | Key | Value |
   |---|---|
   | `seekparquet.format_version` | the manifest's `format_version`, in decimal |
-  | `seekparquet.draft_revision` | the manifest's `draft_revision`, in decimal; present iff `format_version` is 0 |
+  | `seekparquet.draft_revision` | the manifest's `draft_revision`, in decimal; present iff `format_version` is 0. Under a draft revision 2 manifest, `1` or `2` (STAMP-2) |
   | `seekparquet.schema_id` | the manifest's `schema_id` |
   | `seekparquet.key_column` | the exact manifest `key.column` |
   | `seekparquet.key_unique` | `"true"` or `"false"`, exactly matching manifest `key.unique` |
 
 - <a id="stamp-2"></a>[STAMP-2] Each of these keys appears exactly once, and `seekparquet.draft_revision` does not appear when
   `format_version` is not 0. Version values are written in canonical decimal (no sign, no leading zeros)
-  and compared as exact strings. `key_unique` is canonical lowercase `true` or `false`. A reader MUST refuse a part whose stamps are missing, duplicated, forbidden
+  and compared as exact strings. A manifest of draft revision 2 accepts parts stamped
+  `seekparquet.draft_revision` `1` or `2`: the part file format is the same in both revisions.
+  `key_unique` is canonical lowercase `true` or `false`. A reader MUST refuse a part whose stamps are missing, duplicated, forbidden
   or different from its manifest (`stamp_mismatch`). A listed stamp key without a value is
   `stamp_mismatch`; its occurrence still counts for duplicate and forbidden-stamp checks. Other entries
   are ignored whether or not they have a value.
@@ -425,12 +468,13 @@ A reader checks what it reads. It does not certify data it skips.
 
 - <a id="check-1"></a>[CHECK-1] **On open**, a reader MUST check the manifest (§3). The manifest carries each part's exact key
   bounds, row count and size, which is all a reader needs to route a query, so opening needs no part file.
-  **When a read first routes to a part**, or the reader verifies every part (CHECK-3), and before using any
-  of the part's data, a reader MUST check that the part file exists and has the manifest's exact size; that
+  **When a read first routes to a part file**, or the reader verifies every part (CHECK-3), and before using any
+  of the file's data, a reader MUST check, once per file however many entries name it, that the part file
+  exists and has the manifest's exact size; that
   its length and magic are valid (below); that its footer is readable and self-contained (FILE-1), and that its row groups' row counts sum to the footer's
-  own row count (`invalid_footer` otherwise), which equals the manifest's `rows` (`part_mismatch`
-  otherwise); that its stamps agree (§5.4); that its `key` column meets KEY-1 and KEY-5; COL-5 against the
-  parts already checked; and RG-1 for every non-empty row group. A failure of the manifest refuses the
+  own row count (`invalid_footer` otherwise), which equals the manifest's `file_rows` for a sliced entry
+  and its `rows` otherwise (`part_mismatch` otherwise); that its stamps agree (§5.4); that its `key` column
+  meets KEY-1 and KEY-5; COL-5 against the parts already checked; and RG-1 for every non-empty row group. A failure of the manifest refuses the
   dataset. A failure of a part ends the request that touched it with its code; the reader keeps the outcome
   for as long as the dataset is open, so every later request that touches the part ends with the same outcome
   (`refused` or `unsupported`) and code. A reader MAY check every part on open instead.
@@ -459,8 +503,11 @@ A reader checks what it reads. It does not certify data it skips.
   every key is non-empty (KEY-2) and valid UTF-8 where KEY-6 applies, that the keys obey KEY-3
   within the page and lie within the page's bounds (RG-5), and that the page's keys are consistent with the
   dataset order of every other page it has decoded in the same request, whatever order it decoded them in. A
-  page read again, or served from a cache of already checked pages, needs no new check. A failure is
-  reported with its code and ends the request; the reader MAY also mark the dataset unusable.
+  page read again, or served from a cache of already checked pages, needs no new check. A reader that
+  decodes the keys at an end of a sliced entry's range MUST check the entry's bound at that end (PART-3) and
+  PART-8 with them (`bounds_mismatch`). Order checks across consecutive entries use the last selected key of
+  one entry and the first selected key of the next, not the first and last keys of the pages that hold them.
+  A failure is reported with its code and ends the request; the reader MAY also mark the dataset unusable.
 - <a id="check-3"></a>[CHECK-3] A reader MAY offer an explicit verification that checks every part now (the part checks of
   CHECK-1), and MAY check more, for example by decoding the first key of every row group, or each part's
   first and last key against the manifest. Neither opening nor verification may be required to read every
@@ -495,8 +542,8 @@ visits: it enumerates pages and rows independently of the seek path.
 
 | Level | Requires | Checks |
 |---|---|---|
-| `structural` | – | CHECK-1 for the manifest and every part, plus RG-2 to RG-4 for every non-empty row group, reading page headers but not page data |
-| `profile` | `structural` | every page of every `key` column chunk, enumerated from the page headers and compared with the OffsetIndex (offsets, sizes, row positions, count: RG-3); every key (KEY-2, KEY-3, KEY-6), checking non-decreasing order over every row (strictly ascending in unique mode); RG-5 for every page; and each part's exact first and last key and row count against the manifest (PART-3, PART-4) |
+| `structural` | – | CHECK-1 for the manifest and every part file, once per file, plus RG-2 to RG-4 for every non-empty row group, reading page headers but not page data |
+| `profile` | `structural` | every page of every `key` column chunk, enumerated from the page headers and compared with the OffsetIndex (offsets, sizes, row positions, count: RG-3); every key (KEY-2, KEY-3, KEY-6), checking non-decreasing order over every row (strictly ascending in unique mode); RG-5 for every page; and each entry's exact first and last key and row count against the manifest (PART-3, PART-4, PART-8) |
 | `full` | `profile` | every stored column decoded in full: every page decompresses and decodes, and every column holds exactly the row group's row count |
 | `digest` | – | `sha256` of every part that declares one (PART-5); independent of the other levels |
 
@@ -534,6 +581,11 @@ Several version identities move independently:
   format version (after format 1 is final). Adding an accelerator inside `extensions` that obeys EXT-1 and
   EXT-3 alters none of these, and needs no new revision; a change that does alter them cannot be made through
   extensions (EXT-5).
+- <a id="ver-3"></a>[VER-3] Draft revision 2 ([proposal 0002](proposals/0002-row-range-entries.md)) adds sliced entries
+  (§3.3, PART-6 to PART-8) and the stamps they accept (STAMP-2), and is otherwise draft revision 1: every valid
+  draft revision 1 manifest is valid as draft revision 2, with the same rows. A reader that supports only
+  draft revision 1 refuses every draft revision 2 manifest (VER-1), including one with no sliced entry, so a
+  writer SHOULD write draft revision 1 when no entry is sliced.
 
 ## 10. Refusal codes
 

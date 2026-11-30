@@ -1,0 +1,37 @@
+{
+  "format": "seekparquet",
+  "format_version": 0,
+  "draft_revision": 2,
+  "schema_id": "example/objects/v1",
+  "parts": [
+    {
+      "path": "data/part-00000.parquet",
+      "rows": 2,
+      "bytes": 1843,
+      "first_row": 0,
+      "file_rows": 5,
+      "min_key_base64": "bG9ncy8yMDI2LzAxL2EuZ3o=",
+      "max_key_base64": "bG9ncy8yMDI2LzAyL2EuZ3o="
+    },
+    {
+      "path": "data/part-00001.parquet",
+      "rows": 3,
+      "bytes": 1790,
+      "min_key_base64": "bG9ncy8yMDI2LzAzL2EuZ3o=",
+      "max_key_base64": "bG9ncy8yMDI2LzAzL2MuZ3o="
+    },
+    {
+      "path": "data/part-00000.parquet",
+      "rows": 1,
+      "bytes": 1843,
+      "first_row": 4,
+      "file_rows": 5,
+      "min_key_base64": "bG9ncy8yMDI2LzA0L2EuZ3o=",
+      "max_key_base64": "bG9ncy8yMDI2LzA0L2EuZ3o="
+    }
+  ],
+  "key": {
+    "column": "key",
+    "unique": true
+  }
+}

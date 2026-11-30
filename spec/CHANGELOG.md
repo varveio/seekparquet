@@ -12,6 +12,29 @@ tag has been cut.
   `conformance/vectors/`. The `spc1` encoding is stable: version 1 is fixed; a different encoding gets a
   new prefix. It affects no valid file and no query result, and needs no draft revision.
 
+## Draft revision 2 (unreleased)
+
+Draft revision 2 is [proposal 0002](proposals/0002-row-range-entries.md), row-range entries. Files carry
+`format_version` 0, `draft_revision` 2. It is a superset of draft revision 1 (VER-3).
+
+- §3.3: a part entry may carry `first_row` and `file_rows` and so select a contiguous range of its file's
+  rows (a **sliced entry**); its `rows`, bounds and `sha256` then describe the selected rows, the file's
+  size and the file's digest. Under draft revision 1 the two members stay undefined (MAN-3). MAN-6 covers
+  them. The rows of a dataset are the selected rows of its entries; LAYOUT-1 and §4 say so.
+- PART-1: paths are unique among entries that are not sliced; sliced entries may repeat a path, which no
+  entry that is not sliced may name. PART-6 (both members, the range within the file), PART-7 (entries of
+  one file agree on `bytes`, `file_rows` and `sha256`, and select ascending, disjoint ranges) and PART-8 (a
+  range does not divide a group of equal keys) are new. PART-6 and PART-7 are `invalid_manifest` on open;
+  PART-8 and a sliced entry's bounds are `bounds_mismatch`. PART-3, PART-4, KEY-3 and KEY-7 speak of entries.
+- STAMP-2: a draft revision 2 manifest accepts parts stamped draft revision 1 or 2.
+- CHECK-1 checks a file once, however many entries name it, and compares its footer row count with
+  `file_rows` for a sliced entry. CHECK-2 checks a sliced entry's bounds and PART-8 with the keys at its
+  ends, and orders consecutive entries by their selected keys. Profile validation checks every entry's
+  bounds and PART-8.
+- VER-3: draft revision 2 is draft revision 1 plus sliced entries; a writer SHOULD write draft revision 1
+  when no entry is sliced. No draft revision 1 file becomes invalid and no query result changes for a
+  manifest without sliced entries. No new refusal code.
+
 ## Draft revision 1 (released 2026-11-15)
 
 First public draft of format 1. Files carry `format_version` 0, `draft_revision` 1. First released by
