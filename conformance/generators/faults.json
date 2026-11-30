@@ -2646,6 +2646,20 @@
         "PART-8"
       ],
       "location": "manifest.json (part 3's rows): the cut lies between two key pages of data/r.parquet, so a read need not decode the row after it"
+    },
+    {
+      "id": "sliced-digest-mismatch",
+      "dataset": "datasets/invalid/sliced-digest-mismatch",
+      "reader_detect": "validate",
+      "validation_level": "digest",
+      "codes": [
+        "digest_mismatch"
+      ],
+      "requirements": [
+        "PART-5",
+        "PART-7"
+      ],
+      "location": "manifest.json (sha256 of the entries of data/a.parquet)"
     }
   ]
 }

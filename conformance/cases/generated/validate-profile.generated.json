@@ -787,6 +787,36 @@
       }
     },
     {
+      "id": "validate-profile/sliced-digests",
+      "family": "validate-profile/valid-dataset",
+      "requirements": [
+        "VAL-1"
+      ],
+      "requires": [
+        "validate:profile"
+      ],
+      "dataset": "datasets/sliced-digests",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "validate",
+        "level": "profile"
+      },
+      "expect": {
+        "status": "ok",
+        "levels": {
+          "structural": {
+            "result": "complete"
+          },
+          "profile": {
+            "result": "complete"
+          }
+        }
+      }
+    },
+    {
       "id": "validate-profile/annotation-physical-fallback-controls",
       "family": "validate-profile/valid-dataset",
       "requirements": [

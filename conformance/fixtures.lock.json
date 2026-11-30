@@ -7,7 +7,7 @@
     "requirements": "generators/requirements.txt"
   },
   "reproducibility": "Byte-reproducible with the pinned pyarrow on Python 3.13: generators/check_reproducible.py regenerates everything in a temporary directory and compares it with the checked-in files (pyarrow 26.0.1 footers carry no timestamps). If a future writer is not byte-reproducible, the checked-in bytes stay authoritative and STRUCTURE.txt must remain identical.",
-  "total_bytes": 1031814,
+  "total_bytes": 1048712,
   "largest_file_bytes": 9285,
   "datasets": [
     {
@@ -5935,6 +5935,109 @@
           "path": "datasets/invalid/page-index-shortened-ff-max/manifest.json",
           "bytes": 605,
           "sha256": "0c4b534a7806d64125fc077dcb242c3301516ef2f633e4931f64ead74e20d8f7",
+          "producer": "generators/mutate_metadata.py",
+          "provenance": "mutated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-digests",
+      "dir": "datasets/sliced-digests",
+      "valid": true,
+      "description": "sliced-entries with every entry declaring its file's sha256: three files, named by six entries.",
+      "provenance": "mutated",
+      "producer": "generators/mutate_metadata.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "manifest: parts.0.sha256 \"<absent>\" -> \"b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b\"",
+        "manifest: parts.1.sha256 \"<absent>\" -> \"7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea\"",
+        "manifest: parts.2.sha256 \"<absent>\" -> \"b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b\"",
+        "manifest: parts.3.sha256 \"<absent>\" -> \"7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea\"",
+        "manifest: parts.4.sha256 \"<absent>\" -> \"b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b\"",
+        "manifest: parts.5.sha256 \"<absent>\" -> \"969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6\""
+      ],
+      "files": [
+        {
+          "path": "datasets/sliced-digests/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/sliced-digests/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/sliced-digests/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/sliced-digests/manifest.json",
+          "bytes": 1954,
+          "sha256": "4564d14c458a94bcd28d6f486ad3cb539f60003b9bbf7970431329edaf8280d1",
+          "producer": "generators/mutate_metadata.py",
+          "provenance": "mutated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-digest-mismatch",
+      "dir": "datasets/invalid/sliced-digest-mismatch",
+      "valid": false,
+      "description": "Every entry declares its file's sha256, except that the three entries of data/a.parquet agree on a wrong one (all zeros).",
+      "provenance": "mutated",
+      "producer": "generators/mutate_metadata.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "manifest: parts.0.sha256 \"<absent>\" -> \"0000000000000000000000000000000000000000000000000000000000000000\"",
+        "manifest: parts.1.sha256 \"<absent>\" -> \"7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea\"",
+        "manifest: parts.2.sha256 \"<absent>\" -> \"0000000000000000000000000000000000000000000000000000000000000000\"",
+        "manifest: parts.3.sha256 \"<absent>\" -> \"7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea\"",
+        "manifest: parts.4.sha256 \"<absent>\" -> \"0000000000000000000000000000000000000000000000000000000000000000\"",
+        "manifest: parts.5.sha256 \"<absent>\" -> \"969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6\""
+      ],
+      "fault_id": "sliced-digest-mismatch",
+      "files": [
+        {
+          "path": "datasets/invalid/sliced-digest-mismatch/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-digest-mismatch/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-digest-mismatch/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-digest-mismatch/manifest.json",
+          "bytes": 1954,
+          "sha256": "d7f4c03573488587f1f771ba5613f9035bc00125aea5824d60afa8b2d1cbd228",
           "producer": "generators/mutate_metadata.py",
           "provenance": "mutated",
           "command": "python generators/regenerate.py"

@@ -509,6 +509,28 @@
       }
     },
     {
+      "id": "open/sliced-digests",
+      "description": "sliced-entries with every entry declaring its file's sha256: three files, named by six entries.",
+      "family": "open/valid-dataset",
+      "requirements": [
+        "CHECK-1",
+        "LAYOUT-1",
+        "MAN-1",
+        "MAN-3"
+      ],
+      "dataset": "datasets/sliced-digests",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "ok"
+      }
+    },
+    {
       "id": "open/annotation-physical-fallback-controls",
       "description": "Legal DECIMAL INT32(9), INT64(18), FLBA(1)(2); TIMESTAMP(MICROS) FLBA(12); unknown logical 99, converted 99 and timestamp unit 99 retain physical values.",
       "family": "open/valid-dataset",

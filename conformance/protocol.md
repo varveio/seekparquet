@@ -185,7 +185,7 @@ when the case expects one; lower levels keep their results and higher levels are
 makes `structural` failed with its refusal code; an unsupported feature makes it incomplete with a reason.
 Dependent levels are incomplete. Validator targets so include the open-stage faults. The `digest` level has no
 prerequisite and does not open the dataset: it hashes the bytes of the parts the manifest lists, so a part
-that is not valid Parquet can still complete it. It adds `checked`, the number of digests it compared.
+that is not valid Parquet can still complete it. It adds `checked`, the number of part files whose digest it compared: each once, however many entries name it (VAL-2).
 `status` is `ok` whenever validation ran, whatever it found.
 
 ## Responses

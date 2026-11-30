@@ -974,7 +974,19 @@ def sliced_faults():
                     set_member(["parts", i, member], value)(m, changes)
         return fn
 
+    def every_sha256(wrong_path=None):
+        """Every entry declares its file's sha256; the entries of wrong_path all declare the same wrong one."""
+        def fn(m, changes):
+            for i, p in enumerate(m["parts"]):
+                digest = "0" * 64 if p["path"] == wrong_path else sha256((DATASETS / S / p["path"]).read_bytes())
+                set_member(["parts", i, "sha256"], digest)(m, changes)
+        return fn
+
     out = [
+        derive("sliced-digests", S, "sliced-entries with every entry declaring its file's sha256: three files, "
+               "named by six entries.", manifest=every_sha256(), valid=True, out=DATASETS / "sliced-digests"),
+        derive("sliced-digest-mismatch", S, "Every entry declares its file's sha256, except that the three entries "
+               "of data/a.parquet agree on a wrong one (all zeros).", manifest=every_sha256(A)),
         derive("sliced-first-row-without-file-rows", S, "Part 4 (a sliced entry of data/a.parquet) has first_row "
                "but no file_rows.", manifest=del_member(["parts", 4, "file_rows"])),
         derive("sliced-file-rows-without-first-row", S, "Part 4 (a sliced entry of data/a.parquet) has file_rows "

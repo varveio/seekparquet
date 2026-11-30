@@ -911,6 +911,11 @@ DIGEST_CASES = [
     ("digest-mixed", {"result": "complete", "checked": 2}, "two of three parts declare sha256: exactly 2 checked"),
     ("invalid/digest-mismatch", {"result": "failed", "code": "digest_mismatch"},
      "a declared sha256 does not match the part's bytes"),
+    ("sliced-digests", {"result": "complete", "checked": 3},
+     "six entries name three files, each declaring its file's sha256: each file's digest is compared once, "
+     "3 checked"),
+    ("invalid/sliced-digest-mismatch", {"result": "failed", "code": "digest_mismatch"},
+     "the three entries naming one file agree on a sha256 that does not match the file's bytes"),
     ("invalid/digest-on-profile-invalid", {"result": "complete", "checked": 1},
      "the dataset has a profile fault (key_order) but its declared digest matches: digest validation is "
      "independent of the other levels and completes"),
@@ -1046,7 +1051,7 @@ def refusal_groups(lock):
                            {"status": "ok", "levels": levels}, request={"op": "validate", "level": higher},
                            requires=[f"validate:{higher}"], meta={"fault_id": fid},
                            desc=f"a {low} fault ({fid}) with validation requested at {higher}")
-    gv["digest"].fam("digest", "six distinct digest behaviours (VAL-2, PART-5)")
+    gv["digest"].fam("digest", "eight distinct digest behaviours (VAL-2, PART-5)")
     for name, level, desc in DIGEST_CASES:
         meta = {"fault_id": name.split("/", 1)[1]} if name.startswith("invalid/") else None
         gv["digest"].add(name.split("/")[-1], ["VAL-2", "PART-5"], f"datasets/{name}",

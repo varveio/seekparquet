@@ -38,8 +38,8 @@ func TestValidateCorpus(t *testing.T) {
 			}
 		})
 	}
-	if valid != 33 {
-		t.Errorf("%d valid datasets, want 33", valid)
+	if valid != 34 {
+		t.Errorf("%d valid datasets, want 34", valid)
 	}
 	raw, err := os.ReadFile(filepath.Join(corpus, "generators", "faults.json"))
 	must(t, err)
@@ -56,8 +56,8 @@ func TestValidateCorpus(t *testing.T) {
 		} `json:"faults"`
 	}
 	must(t, json.Unmarshal(raw, &faults))
-	if len(faults.Faults) != 181 {
-		t.Errorf("%d invalid datasets, want 181", len(faults.Faults))
+	if len(faults.Faults) != 182 {
+		t.Errorf("%d invalid datasets, want 182", len(faults.Faults))
 	}
 	for _, f := range faults.Faults {
 		t.Run("invalid/"+f.ID, func(t *testing.T) {
