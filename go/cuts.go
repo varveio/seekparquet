@@ -6,7 +6,6 @@ package seekparquet
 import (
 	"bytes"
 	"context"
-	"slices"
 	"sort"
 )
 
@@ -29,7 +28,7 @@ func (r *reader) checkCuts(ctx context.Context, p *part, st *ReadStats) error {
 	if g := p.groups[0]; p.firstRow > 0 && p.minKey != nil {
 		physical, row := g.physical, g.lo-1
 		if g.lo == 0 { // the last row of the row group before
-			physical = f.physicals[slices.Index(f.physicals, g.physical)-1]
+			physical = f.physicals[sort.SearchInts(f.physicals, g.physical)-1]
 			row = rowGroups[physical].NumRows - 1
 		}
 		index, err := f.keyIndex(ctx, physical, st)
@@ -51,7 +50,7 @@ func (r *reader) checkCuts(ctx context.Context, p *part, st *ReadStats) error {
 	if g := p.groups[len(p.groups)-1]; p.firstRow+p.rows < f.footer.NumRows() && p.maxKey != nil {
 		physical, row := g.physical, g.hi
 		if g.hi == rowGroups[physical].NumRows { // the first row of the row group after
-			physical, row = f.physicals[slices.Index(f.physicals, g.physical)+1], 0
+			physical, row = f.physicals[sort.SearchInts(f.physicals, g.physical)+1], 0
 		}
 		index, err := f.keyIndex(ctx, physical, st)
 		if err != nil {
