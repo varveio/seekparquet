@@ -164,8 +164,8 @@ Go writer:
   the bytes under the path are the bytes the manifest listed is the caller's and the storage's guarantee
   (COMMIT-2), and without digests a changed file of the same size and row count is not detected.
 - It reads each file's footer and the keys of its first and last rows, and finds the row at each cut by
-  reading the key page there; it fails at a cut that divides a group of equal keys (PART-8). It opens the
-  files one at a time. It removes entries that are wholly replaced, and joins adjacent row ranges of one file
+  reading the key page there; it fails at a cut that divides a group of equal keys (PART-8), and at keys of
+  one file read out of order (KEY-3). It opens the files one at a time. It removes entries that are wholly replaced, and joins adjacent row ranges of one file
   into one entry only when their extensions are equal.
 - The entries for each file carry its `Replacement.SHA256` as their `sha256` when it is set, unchecked
   against the file (PART-5). Entries kept from the dataset keep theirs.

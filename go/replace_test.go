@@ -486,14 +486,131 @@ func TestReplaceSpansSeveralFilesRefused(t *testing.T) {
 		})
 	}
 
-	// Files in order are accepted, the one after the group included. When
-	// the result keeps a file of the dataset, the narrow file is compared
-	// with that file instead, and refused too.
+	// Files in order are accepted, the one after the group included.
 	if _, err := d.ReplaceSpans(ctx, both, []Replacement{{Path: "patch/a"}, {Path: "patch/after"}, {Path: "patch/b"}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.ReplaceSpans(ctx, []Span{{End: []byte("k00060")}}, []Replacement{{Path: "patch/a"}, {Path: "patch/narrow"}}, nil); RefusalCodeOf(err) != CodeInconsistentColumn {
-		t.Fatalf("got %v, want %s against the kept file", err, CodeInconsistentColumn)
+	// When the result keeps a file of the dataset, the narrow file is
+	// compared with that file first: it is refused against it, though no
+	// other replacement file comes before it.
+	writePatch(t, dir, "patch/c", true, "", []string{"k00055"})
+	_, err := d.ReplaceSpans(ctx, []Span{keySpan(50, 60)}, []Replacement{{Path: "patch/narrow"}, {Path: "patch/c"}}, nil)
+	var refusal *RefusalError
+	if !errors.As(err, &refusal) || refusal.Code != CodeInconsistentColumn || refusal.Part != "patch/narrow" ||
+		!strings.Contains(err.Error(), "from part data/part-") {
+		t.Fatalf("got %v, want %s of patch/narrow against the kept file", err, CodeInconsistentColumn)
+	}
+}
+
+// TestReplaceSpansColumnsAcrossFiles: a column is compared across every
+// replacement file that has it, not only with the first file, which may
+// lack it.
+func TestReplaceSpansColumnsAcrossFiles(t *testing.T) {
+	dir, _ := writeReplaceDataset(t, false, evenKeys(0, 40))
+	without := replaceGeometry
+	without.Rows = []struct {
+		Key  []byte `parquet:"key"`
+		File string `parquet:"file"`
+	}{{Key: []byte("a"), File: "patch/without"}}
+	writePatchPart(t, dir, "patch/without", false, "", without)
+	narrow := replaceGeometry
+	narrow.Rows = []struct {
+		Key  []byte `parquet:"key"`
+		File string `parquet:"file"`
+		Row  int32  `parquet:"row"`
+	}{{Key: []byte("b"), File: "patch/narrow", Row: 0}}
+	writePatchPart(t, dir, "patch/narrow", false, "", narrow)
+	writePatch(t, dir, "patch/wide", false, "", []string{"c"})
+	d := open(t, dir, OpenOptions{})
+
+	reps := []Replacement{{Path: "patch/without"}, {Path: "patch/narrow"}, {Path: "patch/wide"}}
+	_, err := d.ReplaceSpans(ctx, []Span{{}}, reps, nil)
+	var refusal *RefusalError
+	if !errors.As(err, &refusal) || refusal.Code != CodeInconsistentColumn || refusal.Part != "patch/wide" ||
+		!strings.Contains(err.Error(), "column row differs") || !strings.Contains(err.Error(), "from part patch/narrow") {
+		t.Fatalf("got %v, want %s of patch/wide against patch/narrow", err, CodeInconsistentColumn)
+	}
+	// The file without the column beside either of the others is accepted.
+	for _, other := range []string{"patch/narrow", "patch/wide"} {
+		if _, err := d.ReplaceSpans(ctx, []Span{{}}, []Replacement{{Path: "patch/without"}, {Path: other}}, nil); err != nil {
+			t.Fatalf("%s: %v", other, err)
+		}
+	}
+}
+
+// TestReplaceSpansUnorderedFile: a replacement file whose keys are out of
+// order at the rows ReplaceSpans reads is refused with bounds_mismatch, as
+// a read refuses it, not returned as an entry whose first key is above its
+// last.
+func TestReplaceSpansUnorderedFile(t *testing.T) {
+	dir, _ := writeReplaceDataset(t, false, []string{"c"})
+	p := replaceGeometry
+	p.PageBytes, p.GroupRows = 1, 0 // a page per row, one row group
+	p.Rows = replaceRows("patch/unordered", []string{"b", "a", "d", "e"})
+	writePatchPart(t, dir, "patch/unordered", false, "", p)
+	d := open(t, dir, OpenOptions{})
+
+	spans := []Span{{End: []byte("c")}, {Start: []byte("d")}}
+	m, err := d.ReplaceSpans(ctx, spans, []Replacement{{Path: "patch/unordered"}}, nil)
+	var refusal *RefusalError
+	if !errors.As(err, &refusal) || refusal.Code != CodeBoundsMismatch || refusal.Part != "patch/unordered" {
+		t.Fatalf("got %v and entries %+v, want bounds_mismatch of patch/unordered", err, m.Parts)
+	}
+}
+
+// TestReplaceSpansFileInOneSpan: a file whose first and last keys lie in
+// one span is that span's piece whole: ReplaceSpans reads its footer and
+// the key pages of its first and last rows, and plans nothing on it.
+func TestReplaceSpansFileInOneSpan(t *testing.T) {
+	dir, _ := writeReplaceDataset(t, false, evenKeys(0, 40))
+	var keys []string
+	for n := range 2000 {
+		keys = append(keys, fmt.Sprintf("k00011-%04d", n))
+	}
+	writePatch(t, dir, "patch/p", false, "", keys)
+	d := open(t, dir, OpenOptions{})
+	spans := []Span{keySpan(10, 14)}
+
+	var without, with ReadStats
+	_, err := d.ReplaceSpans(ctx, spans, nil, &without)
+	must(t, err)
+	got, err := d.ReplaceSpans(ctx, spans, []Replacement{{Path: "patch/p"}}, &with)
+	must(t, err)
+	if n := len(got.Parts); n != 3 || got.Parts[1].File.Path != "patch/p" || got.Parts[1].Rows != 2000 {
+		t.Fatalf("parts: %+v", got.Parts)
+	}
+	if extra := with.KeyPagesDecoded - without.KeyPagesDecoded; extra > 2 {
+		t.Fatalf("the file cost %d key pages, want at most its first and last rows' 2", extra)
+	}
+}
+
+// TestReplaceSpansStampedKey: a replacement file stamped with another key
+// declaration is refused with stamp_mismatch, as a read refuses a part.
+func TestReplaceSpansStampedKey(t *testing.T) {
+	dir, _ := writeReplaceDataset(t, false, evenKeys(0, 40))
+	writePatch(t, dir, "patch/repeated", true, "", []string{"k00011", "k00011"})
+	d := open(t, dir, OpenOptions{})
+	_, err := d.ReplaceSpans(ctx, []Span{keySpan(10, 12)}, []Replacement{{Path: "patch/repeated"}}, nil)
+	if RefusalCodeOf(err) != CodeStampMismatch {
+		t.Fatalf("got %v, want %s", err, CodeStampMismatch)
+	}
+}
+
+// TestReplaceSpansRepeatedKeyReads: reading the key at a row of a long
+// group of equal keys does not walk back to the group's first row.
+func TestReplaceSpansRepeatedKeyReads(t *testing.T) {
+	var keys []string
+	for range 2000 {
+		keys = append(keys, "k00011")
+	}
+	dir, _ := writeReplaceDataset(t, true, append(evenKeys(0, 10), "k00011"))
+	writePatch(t, dir, "patch/p", true, "", keys)
+	d := open(t, dir, OpenOptions{})
+	var st ReadStats
+	_, err := d.ReplaceSpans(ctx, []Span{KeySpan([]byte("k00011"))}, []Replacement{{Path: "patch/p"}}, &st)
+	must(t, err)
+	if st.KeyPagesDecoded > 6 {
+		t.Fatalf("decoded %d key pages", st.KeyPagesDecoded)
 	}
 }
 

@@ -453,22 +453,22 @@ The reasons:
   refused when read.
 
 `ReplaceSpans` also reads the keys on both sides of each cut, in the dataset and in each file, and fails with
-`bounds_mismatch` if they are equal ([PART-8](../../spec/format-1.md#part-8)).
+`bounds_mismatch` if they are equal ([PART-8](../../spec/format-1.md#part-8)), or if the keys it reads of one
+file are out of order ([KEY-3](../../spec/format-1.md#key-3)).
 
 ## What it reads
 
 `ReplaceSpans` reads each file's footer and the keys of its first and last rows, opening the files one at a
-time. It finds each cut as a read seeking that key would, opening the dataset's files at the cuts and decoding
+time. A file whose first and last keys lie in one span costs nothing more. It finds each other cut as a read seeking that key would, opening the dataset's files at the cuts and decoding
 key pages of the dataset and of the files. It reads no value page. Its reads do not grow with the number of
 files the dataset names. Pass a `*ReadStats` to see what it read, as the first example does.
 
-The columns of each file with rows are compared with those of one file the result keeps: the first the
-dataset has already checked, such as the file at a cut, or else the first it keeps, checked as a first touch
-does. When the result keeps no file of the dataset, they are compared with the first file with rows instead.
-The files of a valid dataset agree with each other ([COL-5](../../spec/format-1.md#col-5)), so that file
-stands for the others in the columns it has. A column that only other files have is compared by the first
-read that touches two such files, which refuses the later of the two, as for any dataset whose files
-disagree.
+Each column of each file with rows is compared with the first file that has it: one file the result keeps,
+then the new files in order. The kept file is the first the dataset has already checked, such as the file at a
+cut, or else the first it keeps, checked as a first touch does. The files of a valid dataset agree with each
+other ([COL-5](../../spec/format-1.md#col-5)), so that file stands for the dataset's others in the columns it
+has. A column that only other files of the dataset have is compared by the first read that touches such a
+file and a new one, which refuses the later of the two, as for any dataset whose files disagree.
 
 ## What it does not do
 
