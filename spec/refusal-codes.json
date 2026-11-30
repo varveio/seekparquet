@@ -50,7 +50,7 @@
     },
     {
       "code": "part_mismatch",
-      "meaning": "A part's size in bytes, or its footer's row count, differs from its manifest entry.",
+      "meaning": "A part's size in bytes, or its footer's row count, differs from its manifest entry: the entry's rows, or its file_rows when the entry selects a row range of the file.",
       "requirements": [
         "CHECK-1"
       ],
@@ -150,10 +150,11 @@
     },
     {
       "code": "bounds_mismatch",
-      "meaning": "A part's actual first or last key differs from its manifest bounds.",
+      "meaning": "A part's actual first or last key differs from its manifest bounds; for an entry that selects a row range of its file, the keys of its first and last selected rows differ from its bounds, or the range divides a group of equal keys.",
       "requirements": [
         "PART-3",
-        "PART-4"
+        "PART-4",
+        "PART-8"
       ],
       "detect": "validate:profile",
       "notes": "Readers that decode a part's first and last key on open may report it then."

@@ -128,7 +128,7 @@ A part the manifest lists does not exist. Detected at the latest on first touch 
 
 ### `part_mismatch`
 
-A part's size in bytes, or its footer's row count, differs from its manifest entry. Detected at the latest on first touch of the part ([CHECK-1](../../spec/format-1.md#check-1)).
+A part's size in bytes, or its footer's row count, differs from its manifest entry: the entry's rows, or its file_rows when the entry selects a row range of the file. Detected at the latest on first touch of the part ([CHECK-1](../../spec/format-1.md#check-1)).
 
 - **Usual cause:** A part was replaced or rewritten after the manifest was committed, or the producer recorded the size or row count before the file was finished. For a sliced entry, the footer's row count is compared with file_rows, not rows.
 - **What to do:** Treat the dataset as damaged and rewrite it. Parts are immutable once committed (COMMIT-2); a producer records each part's size and rows from the sealed file.
@@ -205,7 +205,7 @@ Corruption in the Parquet data itself: a page that does not decompress or decode
 
 ### `bounds_mismatch`
 
-A part's actual first or last key differs from its manifest bounds. Detected at the latest on validation, profile level ([PART-3](../../spec/format-1.md#part-3), [PART-4](../../spec/format-1.md#part-4)).
+A part's actual first or last key differs from its manifest bounds; for an entry that selects a row range of its file, the keys of its first and last selected rows differ from its bounds, or the range divides a group of equal keys. Detected at the latest on validation, profile level ([PART-3](../../spec/format-1.md#part-3), [PART-4](../../spec/format-1.md#part-4), [PART-8](../../spec/format-1.md#part-8)).
 
 - **Usual cause:** The manifest's min_key or max_key was taken from intended bounds or from shortened page index bounds, not from the part's actual first and last keys. For a sliced entry: bounds not taken from its first and last selected rows, or a range that divides a key group (PART-8).
 - **What to do:** Write the manifest's bounds from the first and last keys actually written to each part (PART-3), or selected by each sliced entry. Cut a sliced entry only between different keys, as Go Dataset.ReplaceSpans does.
