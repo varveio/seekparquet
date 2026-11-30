@@ -50,10 +50,17 @@ func logEvents(size int64, keys ...string) []parquet.Row {
 	return rows
 }
 
-// writeLogs writes a new dataset of one part at dir, which must not exist,
-// with one event of size 1 per key, keys in order, and returns its root.
-func writeLogs(dir string, keys ...string) (*os.Root, error) {
-	rows := logEvents(1, keys...)
+// newLogs writes, in a new temporary directory, a dataset of one part,
+// data/part-00000.parquet, with one event of size 1 for each of four keys,
+// and returns its directory, its root and a function that closes the root
+// and removes the directory.
+func newLogs() (dir string, root *os.Root, remove func()) {
+	parent, err := os.MkdirTemp("", "seekparquet-example-")
+	if err != nil {
+		log.Fatal(err)
+	}
+	dir = filepath.Join(parent, "logs")
+	rows := logEvents(1, "logs/2026/02/a.gz", "logs/2026/03/a.gz", "logs/2026/03/b.gz", "logs/2026/04/a.gz")
 	reader := parquet.RowReaderFunc(func(buf []parquet.Row) (int, error) {
 		n := copy(buf, rows)
 		rows = rows[n:]
@@ -62,13 +69,20 @@ func writeLogs(dir string, keys ...string) (*os.Root, error) {
 		}
 		return n, nil
 	})
-	err := local.WriteDir(context.Background(), dir, parquet.SchemaOf(new(logEvent)), reader, local.DatasetOptions{
+	err = local.WriteDir(context.Background(), dir, parquet.SchemaOf(new(logEvent)), reader, local.DatasetOptions{
 		Part: write.PartOptions{Key: logKey, SchemaID: logSchemaID},
 	})
-	if err != nil {
-		return nil, err
+	if err == nil {
+		root, err = os.OpenRoot(dir)
 	}
-	return os.OpenRoot(dir)
+	if err != nil {
+		_ = os.RemoveAll(parent)
+		log.Fatal(err)
+	}
+	return dir, root, func() {
+		_ = root.Close()
+		_ = os.RemoveAll(parent)
+	}
 }
 
 // writeLogPart writes a part file at path under root with one event of
@@ -114,18 +128,9 @@ func printRows(d *seekparquet.Dataset) {
 // Replace the rows under one prefix with the rows of a new part file.
 func ExampleDataset_ReplaceSpans() {
 	ctx := context.Background()
-	parent, err := os.MkdirTemp("", "seekparquet-example-")
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer os.RemoveAll(parent)
-	dir := filepath.Join(parent, "logs")
 	// A dataset of one part, data/part-00000.parquet, with four rows of size 1.
-	root, err := writeLogs(dir, "logs/2026/02/a.gz", "logs/2026/03/a.gz", "logs/2026/03/b.gz", "logs/2026/04/a.gz")
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer root.Close()
+	dir, root, remove := newLogs()
+	defer remove()
 
 	// 1. Write the new rows of logs/2026/03/ as a part file under the root,
 	// with the dataset's key and schema id, and publish it durably.
@@ -184,17 +189,8 @@ func ExampleDataset_ReplaceSpans() {
 // earlier manifest still opens and returns its own rows.
 func ExampleOpenOptions_manifestPath() {
 	ctx := context.Background()
-	parent, err := os.MkdirTemp("", "seekparquet-example-")
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer os.RemoveAll(parent)
-	dir := filepath.Join(parent, "logs")
-	root, err := writeLogs(dir, "logs/2026/02/a.gz", "logs/2026/03/a.gz", "logs/2026/03/b.gz", "logs/2026/04/a.gz")
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer root.Close()
+	dir, root, remove := newLogs()
+	defer remove()
 	part, err := writeLogPart(root, "data/replace-00001.parquet", 2, "logs/2026/03/a.gz", "logs/2026/03/b.gz", "logs/2026/03/c.gz")
 	if err != nil {
 		log.Fatal(err)
@@ -271,17 +267,8 @@ func ExampleOpenOptions_manifestPath() {
 // zero Replacement.
 func ExampleDataset_ReplaceSpans_spans() {
 	ctx := context.Background()
-	parent, err := os.MkdirTemp("", "seekparquet-example-")
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer os.RemoveAll(parent)
-	dir := filepath.Join(parent, "logs")
-	root, err := writeLogs(dir, "logs/2026/02/a.gz", "logs/2026/03/a.gz", "logs/2026/03/b.gz", "logs/2026/04/a.gz")
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer root.Close()
+	dir, root, remove := newLogs()
+	defer remove()
 	d, err := seekparquet.OpenDir(ctx, dir, seekparquet.OpenOptions{})
 	if err != nil {
 		log.Fatal(err)
@@ -348,17 +335,8 @@ func ExampleDataset_ReplaceSpans_spans() {
 // files.
 func ExampleManifest_Files() {
 	ctx := context.Background()
-	parent, err := os.MkdirTemp("", "seekparquet-example-")
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer os.RemoveAll(parent)
-	dir := filepath.Join(parent, "logs")
-	root, err := writeLogs(dir, "logs/2026/02/a.gz", "logs/2026/03/a.gz", "logs/2026/03/b.gz", "logs/2026/04/a.gz")
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer root.Close()
+	dir, root, remove := newLogs()
+	defer remove()
 	part, err := writeLogPart(root, "data/replace-00001.parquet", 2, "logs/2026/03/a.gz", "logs/2026/03/b.gz", "logs/2026/03/c.gz")
 	if err != nil {
 		log.Fatal(err)
@@ -392,17 +370,8 @@ func ExampleManifest_Files() {
 // What ReplaceSpans refuses.
 func ExampleDataset_ReplaceSpans_refused() {
 	ctx := context.Background()
-	parent, err := os.MkdirTemp("", "seekparquet-example-")
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer os.RemoveAll(parent)
-	dir := filepath.Join(parent, "logs")
-	root, err := writeLogs(dir, "logs/2026/02/a.gz", "logs/2026/03/a.gz", "logs/2026/03/b.gz", "logs/2026/04/a.gz")
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer root.Close()
+	dir, root, remove := newLogs()
+	defer remove()
 	part, err := writeLogPart(root, "data/replace-00001.parquet", 2, "logs/2026/03/a.gz", "logs/2026/05/a.gz")
 	if err != nil {
 		log.Fatal(err)

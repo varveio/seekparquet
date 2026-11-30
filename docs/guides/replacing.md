@@ -30,18 +30,9 @@ Write the new rows with `write.NewPart`, publish the file, then pass a `PrefixSp
 <!-- snippet: go/example_rowrange_test.go#ExampleDataset_ReplaceSpans -->
 ```go
 ctx := context.Background()
-parent, err := os.MkdirTemp("", "seekparquet-example-")
-if err != nil {
-	log.Fatal(err)
-}
-defer os.RemoveAll(parent)
-dir := filepath.Join(parent, "logs")
 // A dataset of one part, data/part-00000.parquet, with four rows of size 1.
-root, err := writeLogs(dir, "logs/2026/02/a.gz", "logs/2026/03/a.gz", "logs/2026/03/b.gz", "logs/2026/04/a.gz")
-if err != nil {
-	log.Fatal(err)
-}
-defer root.Close()
+dir, root, remove := newLogs()
+defer remove()
 
 // 1. Write the new rows of logs/2026/03/ as a part file under the root,
 // with the dataset's key and schema id, and publish it durably.
@@ -99,10 +90,10 @@ fmt.Println("value pages read:", st.ValuePagesDecoded)
 
 **Java:** not available.
 
-Here `writeLogs` writes a dataset of one part with `local.WriteDir`, as in
-[producing datasets](producing.md#write-a-dataset-from-sorted-rows), and `logEvent` is a struct with a `[]byte`
-field tagged `parquet:"key"` and an `int64` field tagged `parquet:"size"`. `logKey` and `logSchemaID` are the
-dataset's key declaration and schema id ([source](../../go/example_rowrange_test.go)).
+Here `newLogs` writes a dataset of one part in a new temporary directory with `local.WriteDir`, as in
+[producing datasets](producing.md#write-a-dataset-from-sorted-rows), and `remove` deletes it; `logEvent` is a
+struct with a `[]byte` field tagged `parquet:"key"` and an `int64` field tagged `parquet:"size"`. `logKey` and
+`logSchemaID` are the dataset's key declaration and schema id ([source](../../go/example_rowrange_test.go)).
 
 The file must be a valid part file under the dataset root, opened through the dataset's `Source`. Its stamps
 give the dataset's schema id and key declaration ([STAMP-1](../../spec/format-1.md#stamp-1)). Every row of the
@@ -135,17 +126,8 @@ zero `Replacement` deletes the rows of the spans.
 <!-- snippet: go/example_rowrange_test.go#ExampleDataset_ReplaceSpans_spans -->
 ```go
 ctx := context.Background()
-parent, err := os.MkdirTemp("", "seekparquet-example-")
-if err != nil {
-	log.Fatal(err)
-}
-defer os.RemoveAll(parent)
-dir := filepath.Join(parent, "logs")
-root, err := writeLogs(dir, "logs/2026/02/a.gz", "logs/2026/03/a.gz", "logs/2026/03/b.gz", "logs/2026/04/a.gz")
-if err != nil {
-	log.Fatal(err)
-}
-defer root.Close()
+dir, root, remove := newLogs()
+defer remove()
 d, err := seekparquet.OpenDir(ctx, dir, seekparquet.OpenOptions{})
 if err != nil {
 	log.Fatal(err)
@@ -224,17 +206,8 @@ Marshal the result with `MarshalManifest`, store it atomically, and open it with
 <!-- snippet: go/example_rowrange_test.go#ExampleOpenOptions_manifestPath -->
 ```go
 ctx := context.Background()
-parent, err := os.MkdirTemp("", "seekparquet-example-")
-if err != nil {
-	log.Fatal(err)
-}
-defer os.RemoveAll(parent)
-dir := filepath.Join(parent, "logs")
-root, err := writeLogs(dir, "logs/2026/02/a.gz", "logs/2026/03/a.gz", "logs/2026/03/b.gz", "logs/2026/04/a.gz")
-if err != nil {
-	log.Fatal(err)
-}
-defer root.Close()
+dir, root, remove := newLogs()
+defer remove()
 part, err := writeLogPart(root, "data/replace-00001.parquet", 2, "logs/2026/03/a.gz", "logs/2026/03/b.gz", "logs/2026/03/c.gz")
 if err != nil {
 	log.Fatal(err)
@@ -336,17 +309,8 @@ stored bytes from the files.
 <!-- snippet: go/example_rowrange_test.go#ExampleManifest_Files -->
 ```go
 ctx := context.Background()
-parent, err := os.MkdirTemp("", "seekparquet-example-")
-if err != nil {
-	log.Fatal(err)
-}
-defer os.RemoveAll(parent)
-dir := filepath.Join(parent, "logs")
-root, err := writeLogs(dir, "logs/2026/02/a.gz", "logs/2026/03/a.gz", "logs/2026/03/b.gz", "logs/2026/04/a.gz")
-if err != nil {
-	log.Fatal(err)
-}
-defer root.Close()
+dir, root, remove := newLogs()
+defer remove()
 part, err := writeLogPart(root, "data/replace-00001.parquet", 2, "logs/2026/03/a.gz", "logs/2026/03/b.gz", "logs/2026/03/c.gz")
 if err != nil {
 	log.Fatal(err)
@@ -404,17 +368,8 @@ the file's size. Rows that no entry selects still occupy storage, as above: two 
 <!-- snippet: go/example_rowrange_test.go#ExampleDataset_ReplaceSpans_refused -->
 ```go
 ctx := context.Background()
-parent, err := os.MkdirTemp("", "seekparquet-example-")
-if err != nil {
-	log.Fatal(err)
-}
-defer os.RemoveAll(parent)
-dir := filepath.Join(parent, "logs")
-root, err := writeLogs(dir, "logs/2026/02/a.gz", "logs/2026/03/a.gz", "logs/2026/03/b.gz", "logs/2026/04/a.gz")
-if err != nil {
-	log.Fatal(err)
-}
-defer root.Close()
+dir, root, remove := newLogs()
+defer remove()
 part, err := writeLogPart(root, "data/replace-00001.parquet", 2, "logs/2026/03/a.gz", "logs/2026/05/a.gz")
 if err != nil {
 	log.Fatal(err)
