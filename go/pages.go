@@ -1410,23 +1410,31 @@ type openChunks struct {
 	physical int
 }
 
-// serve reports whether pages, opened for the row group c names, can serve
-// row of a physical row group of file: it is that row group, and every
-// page held begins at or before row, so a walk goes forward. Otherwise it
-// makes c name the row group, for the caller to open its chunks, and reports
+// serve reports whether the chunks opened for the row group c names can
+// serve a row of a physical row group of file: it is that row group, and
+// the row is one they reach going forward (reaches). Otherwise it makes c
+// name the row group, for the caller to open its chunks, and reports
 // false; a caller that fails to open them calls reset.
-func (c *openChunks) serve(file *dataFile, physical int, pages []*columnPages, row int64) bool {
-	if c.file == file && c.physical == physical {
-		forward := true
-		for _, cp := range pages {
-			forward = forward && (cp == nil || row >= cp.first)
-		}
-		if forward {
-			return true
-		}
+func (c *openChunks) serve(file *dataFile, physical int, forward bool) bool {
+	if c.file == file && c.physical == physical && forward {
+		return true
 	}
 	c.file, c.physical = file, physical
 	return false
+}
+
+// reaches reports whether the open chunk, nil for a column its part lacks,
+// reaches row going forward: the page it holds begins at or before it.
+func (cp *columnPages) reaches(row int64) bool { return cp == nil || row >= cp.first }
+
+// allReach reports whether every chunk of pages reaches row.
+func allReach(pages []*columnPages, row int64) bool {
+	for _, cp := range pages {
+		if !cp.reaches(row) {
+			return false
+		}
+	}
+	return true
 }
 
 // reset makes c name no row group.

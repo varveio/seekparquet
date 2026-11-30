@@ -278,7 +278,7 @@ func (w *batcher) walk(s *scan, n int64, fn func(*Batch) error) error {
 			physical := p.groups[w.g.index].physical
 			// The next part's rows of the row group the chunks are open
 			// on are read on from them; otherwise the chunks are opened.
-			if !w.open.serve(p.dataFile, physical, w.pages, s.row) {
+			if !w.open.serve(p.dataFile, physical, allReach(w.pages, s.row)) {
 				if err := w.openColumns(p, physical); err != nil {
 					w.open.reset()
 					return err

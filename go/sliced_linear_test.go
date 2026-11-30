@@ -305,3 +305,28 @@ func TestPlanEndAtRowGroupFirstKey(t *testing.T) {
 		t.Fatalf("the same plan again counts %d rows with %d key pages decoded, want %d and none", n, decoded, want)
 	}
 }
+
+// TestUnslicedScanHoldsNoPages: what a request holds for the parts of a
+// shared file is made only when it reads one. A scan of files of one part
+// each decodes into its one key scratch, as it always did, and holds no
+// key page and no scratch besides.
+func TestUnslicedScanHoldsNoPages(t *testing.T) {
+	keys := fixtureKeys(900)
+	d := open(t, write(t, parts(testutil.Part{GroupRows: 100, PageBytes: 400}, split(keys, 3)...)), OpenOptions{})
+	var scans []*scan
+	rows := 0
+	must(t, d.r.rangeBatches(ctx, Query{Columns: []string{"size"}}, nil, keyReuse{retire: func(s *scan) {
+		if len(scans) == 0 || scans[len(scans)-1] != s {
+			scans = append(scans, s)
+		}
+	}}, func(b *Batch) error {
+		rows += b.Len()
+		return nil
+	}))
+	if rows != len(keys) || len(scans) != 1 {
+		t.Fatalf("%d rows from %d scans", rows, len(scans))
+	}
+	if s := scans[0]; s.log.held != nil || s.sharedScratch != nil {
+		t.Fatalf("a scan of unsliced parts holds key pages (%v) or scratches for them (%v)", s.log.held != nil, s.sharedScratch != nil)
+	}
+}

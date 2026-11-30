@@ -605,14 +605,16 @@ func (s *scan) mayShortcut(g groupRef, from []byte) bool {
 // over each projected column, decoding only pages holding selected rows.
 // Sparse selections reuse the current page without retaining prior pages.
 func (r *reader) project(ctx context.Context, rows []*Row, at []position, columns []string, st *ReadStats) error {
-	scratch := make([]pageScratch, len(columns))
+	// Each column's scratch, and its chunk opened last, which the next
+	// part's rows of the same row group are read on from.
+	cols := make([]struct {
+		scratch pageScratch
+		pages   *columnPages
+	}, len(columns))
 	for _, row := range rows {
 		row.Columns, row.Values = columns, make([]Value, len(columns))
 	}
-	// The chunks opened last, which the next part's rows of the same row
-	// group are read on from.
 	var open openChunks
-	pages := make([]*columnPages, len(columns))
 	for i := 0; i < len(rows) && len(columns) > 0; {
 		j := i + 1
 		for j < len(rows) && at[j].g == at[i].g {
@@ -630,16 +632,20 @@ func (r *reader) project(ctx context.Context, rows []*Row, at []position, column
 			r.projectWindows(w, p, at[i:j], columns)
 		}
 		physical := p.groups[at[i].g.index].physical
-		reopen := !open.serve(p.dataFile, physical, pages, at[i].row)
+		forward := true
+		for c := range cols {
+			forward = forward && cols[c].pages.reaches(at[i].row)
+		}
+		reopen := !open.serve(p.dataFile, physical, forward)
 		for c, name := range columns {
 			if reopen {
-				cp, err := p.openColumn(ctx, physical, name, st, &scratch[c])
+				cp, err := p.openColumn(ctx, physical, name, st, &cols[c].scratch)
 				if err != nil {
 					return err
 				}
-				pages[c] = cp
+				cols[c].pages = cp
 			}
-			if err := projectColumn(rows[i:j], at[i:j], c, pages[c]); err != nil {
+			if err := projectColumn(rows[i:j], at[i:j], c, cols[c].pages); err != nil {
 				return err
 			}
 		}

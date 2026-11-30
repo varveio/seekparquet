@@ -181,7 +181,7 @@ func (v *valueScan) open(p *part, g groupRef, row int64) error {
 	if g == v.g {
 		return nil
 	}
-	if v.chunks.serve(p.dataFile, p.groups[g.index].physical, v.pages, row) {
+	if v.chunks.serve(p.dataFile, p.groups[g.index].physical, allReach(v.pages, row)) {
 		// The next part's rows of the row group the chunks are open on: a
 		// key page checked for the file's parts is checked for this one.
 		v.g, v.part = g, p
