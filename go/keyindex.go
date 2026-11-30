@@ -54,16 +54,29 @@ func (index *groupIndex) pageAt(row int64) int {
 	return sort.Search(len(index.pages), func(i int) bool { return index.pages[i].first > row }) - 1
 }
 
+// selected returns the pages of the index that hold the rows g selects of
+// its row group: pages first to end-1.
+func (index *groupIndex) selected(g *group) (first, end int) {
+	first, end = 0, len(index.pages)
+	if g.lo > 0 {
+		first = index.pageAt(g.lo)
+	}
+	if g.hi <= index.pages[end-1].first {
+		end = index.pageAt(g.hi-1) + 1
+	}
+	return first, end
+}
+
 // keyIndex returns the checked key page index of a non-empty physical row
 // group, loading it on first use (RG-2 to RG-4), within the limits on page
 // indexes and on the memory the Dataset retains for them. Concurrent first
 // uses may both load it; one result is kept.
-func (p *part) keyIndex(ctx context.Context, physical int, st *ReadStats) (*groupIndex, error) {
+func (p *dataFile) keyIndex(ctx context.Context, physical int, st *ReadStats) (*groupIndex, error) {
 	return p.loadKeyIndex(ctx, physical, st, true)
 }
 
 // Build-only loads reuse existing entries but never charge or publish new ones.
-func (p *part) loadKeyIndex(ctx context.Context, physical int, st *ReadStats, retain bool) (*groupIndex, error) {
+func (p *dataFile) loadKeyIndex(ctx context.Context, physical int, st *ReadStats, retain bool) (*groupIndex, error) {
 	if index := p.index[physical].Load(); index != nil {
 		return index, nil
 	}
@@ -114,7 +127,7 @@ func (p *part) loadKeyIndex(ctx context.Context, physical int, st *ReadStats, re
 }
 
 // indexError classifies an error loading a key page index.
-func (p *part) indexError(ctx context.Context, physical int, which string, err error) error {
+func (p *dataFile) indexError(ctx context.Context, physical int, which string, err error) error {
 	var refusal *RefusalError
 	if isEnvironment(ctx, err) || errors.As(err, &refusal) {
 		return err
@@ -157,7 +170,9 @@ func checkKeyIndex(columns *format.ColumnIndex, offsets *format.OffsetIndex, row
 	return index, nil
 }
 
-// pageSpan is one key page a request decoded, at its dataset position.
+// pageSpan is the rows its part selects of one key page a request decoded,
+// at its dataset position: first and last are the keys of the first and
+// last of those rows, at firstRow of the row group.
 type pageSpan struct {
 	g           groupRef
 	page        int
@@ -177,10 +192,104 @@ type pageLog struct {
 	// memo holds the raw key pages the request read, so that it reads
 	// none twice.
 	memo pageMemo
+	// held are the key pages the request holds for later parts of shared
+	// files, nil until it holds one (heldPages).
+	held *heldPages
 }
 
-// requestMemoBytes bounds the raw key pages one request keeps (pageMemo).
+// heldPages are the decoded and checked key pages (chunk.checkKeyPage,
+// dataFile.checkPageEnds) that a request holds for the later parts of
+// files several parts name: for each such file, the page it decoded last
+// on which a later part of the file begins (part.usedAfter). The walker
+// of that part takes the page from here instead of decoding and checking
+// it again, and clips it to its own rows, whatever files the request read
+// in between: a page is decoded once however many parts select rows of it,
+// and however many files' parts alternate.
+//
+// A page is held from its decoding until the walker of the last part that
+// begins on it takes it, or a later page of its file is held, or the
+// request ends, within the allowance of holdFits: a page that does not fit
+// is decoded again by the parts after it. Only the request's goroutine
+// uses it.
+type heldPages struct {
+	pages map[*dataFile]heldPage
+	bytes int64
+}
+
+// heldPage is one held key page: page of a physical row group of its file,
+// whose keys have storage of their own, of size bytes.
+type heldPage struct {
+	physical, page int
+	keys           pageKeys
+	size           int64
+}
+
+// heldKeys returns key page i of a physical row group of f when the log
+// holds it.
+func (l *pageLog) heldKeys(f *dataFile, physical, i int) (pageKeys, bool) {
+	if l == nil || l.held == nil {
+		return pageKeys{}, false
+	}
+	if h, ok := l.held.pages[f]; ok && h.physical == physical && h.page == i {
+		return h.keys, true
+	}
+	return pageKeys{}, false
+}
+
+// hold keeps keys, the decoded and checked key page i of a physical row
+// group of f, which own their storage, in place of the page of f held
+// before, when the allowance has room for it or holds nothing else.
+func (l *pageLog) hold(f *dataFile, physical, i int, keys pageKeys) {
+	if l == nil {
+		return
+	}
+	if l.held == nil {
+		l.held = &heldPages{pages: map[*dataFile]heldPage{}}
+	}
+	l.release(f)
+	h := l.held
+	size := int64(len(keys.data)) + 4*int64(len(keys.offsets)+len(keys.indexes))
+	if !holdFits(size, h.bytes, len(h.pages)) {
+		return
+	}
+	h.pages[f] = heldPage{physical: physical, page: i, keys: keys, size: size}
+	h.bytes += size
+}
+
+// release drops the page held of f.
+func (l *pageLog) release(f *dataFile) {
+	if l == nil || l.held == nil {
+		return
+	}
+	if h, ok := l.held.pages[f]; ok {
+		l.held.bytes -= h.size
+		delete(l.held.pages, f)
+	}
+}
+
+// requestMemoBytes bounds the raw key pages one request keeps (pageMemo),
+// and each of the three things a request or a build holds for the later
+// parts of files that several parts name (holdFits).
 const requestMemoBytes = 4 << 20
+
+// holdFits is the one rule of what is held for the later parts of a file
+// that several parts name, so that a page, an index or a chunk they share
+// is decoded, loaded or opened once and not once a part:
+//
+//   - the decoded key pages of a request (heldPages),
+//   - the key page indexes of a build of the list index (listBuild),
+//   - the open projected chunks of a read (openChunks).
+//
+// Each is held for a file from its first use to the last part that can use
+// it (part.usedAfter), and each has an allowance of its own of
+// requestMemoBytes: size more bytes fit when the n things held, of held
+// bytes, leave room for them, or when nothing is held, so that one thing
+// is always kept, whatever its size. What does not fit is not held, and
+// the part after it decodes, loads or opens it again: slower, with the
+// same result. A file of one part holds nothing.
+func holdFits(size, held int64, n int) bool {
+	return size <= requestMemoBytes-held || n == 0
+}
 
 // pageMemo holds the raw extents of key pages one request read, by part
 // and extent: a page read again by the same request is taken from it, then
@@ -201,13 +310,13 @@ type pageMemo struct {
 }
 
 type memoKey struct {
-	p         *part
+	p         *dataFile
 	off, size int64
 }
 
 // memoPage is a page held inline: raw is the len(raw) bytes at off of p.
 type memoPage struct {
-	p   *part
+	p   *dataFile
 	off int64
 	raw []byte
 }
@@ -220,7 +329,7 @@ func (e *memoPage) is(key memoKey) bool {
 func (l *pageLog) pageMemo() *pageMemo { return &l.memo }
 
 // get returns the size bytes at off of p the request read, or nil.
-func (m *pageMemo) get(p *part, off, size int64) []byte {
+func (m *pageMemo) get(p *dataFile, off, size int64) []byte {
 	if m == nil {
 		return nil
 	}
@@ -238,7 +347,7 @@ func (m *pageMemo) get(p *part, off, size int64) []byte {
 
 // put keeps raw, the size bytes at off of p, when there is room, or as the
 // recent page when walk is set. raw must not change afterwards.
-func (m *pageMemo) put(p *part, off int64, raw []byte, walk bool) {
+func (m *pageMemo) put(p *dataFile, off int64, raw []byte, walk bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if walk {
@@ -272,10 +381,13 @@ func (m *pageMemo) adopt(from *pageMemo) {
 
 // ordered reports whether page before may precede page after: after begins
 // above before's last key, or at it when keys may repeat and both pages
-// are in one part, since a group never crosses parts (PART-4, KEY-7).
+// are in one part, since a group never crosses parts (PART-4, KEY-7). The
+// keys are those of the rows each part selects, so a page that two parts
+// of one file share, with rows of another file between them, is ordered
+// with each by the rows it gives that part.
 func (l *pageLog) ordered(before, after *pageSpan) bool {
 	cmp := bytes.Compare(before.last, after.first)
-	return cmp < 0 || cmp == 0 && !l.unique && before.part == after.part
+	return cmp < 0 || cmp == 0 && !l.unique && before.g.part == after.g.part
 }
 
 // add checks a decoded page, whose own keys are in the declared order,
@@ -309,7 +421,7 @@ func (l *pageLog) add(s pageSpan) error {
 // Errors keep the order of reading them in turn: the ColumnIndex's (err)
 // first; the OffsetIndex's (offsetsErr) is the caller's to report after
 // decoding the ColumnIndex.
-func (p *part) readIndexPair(ctx context.Context, physical int, meta *format.ColumnChunk, st *ReadStats) (columns, offsets []byte, offsetsErr, err error) {
+func (p *dataFile) readIndexPair(ctx context.Context, physical int, meta *format.ColumnChunk, st *ReadStats) (columns, offsets []byte, offsetsErr, err error) {
 	ci, oi := [2]int64{meta.ColumnIndexOffset, int64(meta.ColumnIndexLength)}, [2]int64{meta.OffsetIndexOffset, int64(meta.OffsetIndexLength)}
 	together := !p.r.local && p.checkIndexExtent(physical, ci[0], int32(ci[1])) == nil && p.checkIndexExtent(physical, oi[0], int32(oi[1])) == nil &&
 		!p.retained(ci[0], ci[1]) && !p.retained(oi[0], oi[1]) &&
@@ -334,7 +446,7 @@ func (p *part) readIndexPair(ctx context.Context, physical int, meta *format.Col
 
 // retained reports whether some of the length bytes at off are in the
 // part's retained metadata.
-func (p *part) retained(off, length int64) bool {
+func (p *dataFile) retained(off, length int64) bool {
 	if p.retainedBytes(off, length) != nil {
 		return true
 	}

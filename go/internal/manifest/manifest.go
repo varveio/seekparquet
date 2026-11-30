@@ -35,7 +35,7 @@ type Version struct {
 }
 
 // Supported lists the version pairs this implementation reads.
-var Supported = []Version{{FormatVersion: 0, DraftRevision: 1}}
+var Supported = []Version{{FormatVersion: 0, DraftRevision: 1}, {FormatVersion: 0, DraftRevision: 2}}
 
 // ErrTooManyParts reports a manifest listing more parts than its reader
 // allows: a limit of the reader, not a fault of the manifest.
@@ -98,18 +98,34 @@ type Manifest struct {
 	Extensions json.RawMessage
 }
 
-// Part is one part entry.
-type Part struct {
-	Path   string
-	Rows   int64
-	Bytes  int64
-	MinKey []byte
-	MaxKey []byte
+// File is one Parquet file a manifest names: the facts every entry that
+// names it gives alike (PART-7).
+type File struct {
+	Path string
+	// Rows is the file's row count: file_rows on a sliced entry, rows on
+	// an entry that is not.
+	Rows  int64
+	Bytes int64
 	// SHA256 is the lowercase hex digest, "" when absent.
 	SHA256 string
+}
+
+// Part is one part entry: the file's rows FirstRow to FirstRow+Rows. An
+// entry without first_row and file_rows has FirstRow 0 and Rows equal to
+// File.Rows.
+type Part struct {
+	File     File
+	FirstRow int64
+	Rows     int64
+	MinKey   []byte
+	MaxKey   []byte
 	// Extensions is the part's extensions object exactly as written, nil
 	// when the part has none (EXT-2).
 	Extensions json.RawMessage
+	// Ranged reports that the entry is written with first_row and
+	// file_rows: a sliced entry as the specification counts them (PART-1),
+	// even when it selects every row of its file.
+	Ranged bool
 }
 
 // Parse parses and validates raw. It checks, in this order: that raw is
@@ -117,8 +133,9 @@ type Part struct {
 // member names in any object (MAN-1, MAN-2); the format name (MAN-4); the
 // version pair (MAN-4, VER-1), before any other member, so that a manifest
 // of a later revision is refused as unsupported rather than invalid; then
-// every member (MAN-3, PART-1 to PART-3); and last the order of the bounds
-// (PART-4).
+// every member (MAN-3, PART-1 to PART-3, PART-6), each part's in manifest
+// order followed by its path against the earlier parts' (PART-1, PART-7);
+// and last the order of the bounds (PART-4).
 func Parse(raw []byte, maxParts int) (*Manifest, error) {
 	if bytes.HasPrefix(raw, []byte("\xef\xbb\xbf")) {
 		return nil, invalid("the manifest begins with a byte order mark")
@@ -197,25 +214,62 @@ func Parse(raw []byte, maxParts int) (*Manifest, error) {
 	m.Parts = make([]Part, 0, len(parts))
 	paths := make(map[string]int, len(parts))
 	for i, rawPart := range parts {
-		part, err := parsePart(rawPart)
+		part, err := parsePart(rawPart, slicing(version))
 		if err != nil {
 			return nil, prefix(err, "part %d: ", i)
 		}
-		if j, dup := paths[part.Path]; dup {
-			return nil, invalid("parts %d and %d have the same path %q", j, i, part.Path)
+		if j, dup := paths[part.File.Path]; dup {
+			if err := checkSamePath(m.Parts[j], part); err != nil {
+				return nil, prefix(err, "parts %d and %d (%s): ", j, i, part.File.Path)
+			}
 		}
-		paths[part.Path] = i
+		paths[part.File.Path] = i
 		m.Parts = append(m.Parts, part)
 	}
 	for i, part := range m.Parts {
 		if bytes.Compare(part.MinKey, part.MaxKey) > 0 {
-			return nil, invalid("part %d (%s): min_key is above max_key", i, part.Path)
+			return nil, invalid("part %d (%s): min_key is above max_key", i, part.File.Path)
 		}
 		if i > 0 && bytes.Compare(m.Parts[i-1].MaxKey, part.MinKey) >= 0 {
-			return nil, invalid("part %d (%s) does not start after part %d ends", i, part.Path, i-1)
+			return nil, invalid("part %d (%s) does not start after part %d ends", i, part.File.Path, i-1)
 		}
 	}
 	return m, nil
+}
+
+// slicing reports whether version defines first_row and file_rows: draft
+// revision 2 does, draft revision 1 does not.
+func slicing(version Version) bool {
+	return version.FormatVersion == 0 && version.DraftRevision >= 2
+}
+
+// checkSamePath checks a part against the previous part with the same
+// path. Paths are unique among entries that are not sliced, and a path is
+// never named by both kinds (PART-1). Entries that name one file agree on
+// its size, row count and digest, and select row ranges in ascending order
+// without overlap (PART-7). Comparing with the previous entry is enough:
+// agreement and order are transitive.
+func checkSamePath(prev, part Part) error {
+	if !prev.Ranged || !part.Ranged {
+		return invalid("the same path on two entries that are not both sliced")
+	}
+
+	switch {
+	case prev.File.Bytes != part.File.Bytes:
+		return invalid("bytes differ, %d and %d", prev.File.Bytes, part.File.Bytes)
+	case prev.File.Rows != part.File.Rows:
+		return invalid("file_rows differ, %d and %d", prev.File.Rows, part.File.Rows)
+	case prev.File.SHA256 != part.File.SHA256:
+		return invalid("sha256 differs or is not on both")
+	}
+
+	// One comparison refuses both a descending and an overlapping range.
+	// PART-6 bounds prev.FirstRow + prev.Rows by prev.File.Rows, so the
+	// sum does not overflow.
+	if end := prev.FirstRow + prev.Rows; part.FirstRow < end {
+		return invalid("first_row %d is not after the earlier entry's rows, which end at row %d", part.FirstRow, end)
+	}
+	return nil
 }
 
 func prefix(err error, format string, args ...any) error {
@@ -262,7 +316,10 @@ func parseVersion(top map[string]json.RawMessage) (Version, error) {
 	return Version{}, refuse(CodeUnsupportedVersion, "format_version %d, draft_revision %d is not supported", v.FormatVersion, v.DraftRevision)
 }
 
-func parsePart(raw json.RawMessage) (Part, error) {
+// parsePart parses one part entry. first_row and file_rows are members
+// only when sliced is true (draft revision 2); otherwise they are
+// undefined members (MAN-3).
+func parsePart(raw json.RawMessage, sliced bool) (Part, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
 		return Part{}, invalid("not an object")
@@ -270,21 +327,25 @@ func parsePart(raw json.RawMessage) (Part, error) {
 	for name := range fields {
 		switch name {
 		case "path", "rows", "bytes", "min_key_base64", "max_key_base64", "sha256", "extensions":
+		case "first_row", "file_rows":
+			if !sliced {
+				return Part{}, invalid("undefined member %q (draft revision 2 defines it)", name)
+			}
 		default:
 			return Part{}, invalid("undefined member %q", name)
 		}
 	}
 	var p Part
-	if err := member(fields, "path", &p.Path, true); err != nil {
+	if err := member(fields, "path", &p.File.Path, true); err != nil {
 		return Part{}, err
 	}
-	if err := CheckPath(p.Path); err != nil {
-		return Part{}, invalid("path %q: %v", p.Path, err)
+	if err := CheckPath(p.File.Path); err != nil {
+		return Part{}, invalid("path %q: %v", p.File.Path, err)
 	}
 	for _, f := range []struct {
 		name string
 		into *int64
-	}{{"rows", &p.Rows}, {"bytes", &p.Bytes}} {
+	}{{"rows", &p.Rows}, {"bytes", &p.File.Bytes}} {
 		rawN, ok := fields[f.name]
 		if !ok {
 			return Part{}, invalid("%s is missing", f.name)
@@ -294,6 +355,9 @@ func parsePart(raw json.RawMessage) (Part, error) {
 			return Part{}, invalid("%s is not an integer of at least 1", f.name)
 		}
 		*f.into = n
+	}
+	if err := parseRange(fields, &p); err != nil {
+		return Part{}, err
 	}
 	for _, f := range []struct {
 		name string
@@ -310,10 +374,10 @@ func parsePart(raw json.RawMessage) (Part, error) {
 		*f.into = key
 	}
 	if _, ok := fields["sha256"]; ok {
-		if err := member(fields, "sha256", &p.SHA256, true); err != nil {
+		if err := member(fields, "sha256", &p.File.SHA256, true); err != nil {
 			return Part{}, err
 		}
-		if !isLowerHex(p.SHA256, 64) {
+		if !isLowerHex(p.File.SHA256, 64) {
 			return Part{}, invalid("sha256 is not 64 lowercase hexadecimal digits")
 		}
 	}
@@ -324,6 +388,35 @@ func parsePart(raw json.RawMessage) (Part, error) {
 		p.Extensions = bytes.Clone(ext)
 	}
 	return p, nil
+}
+
+// parseRange reads first_row and file_rows into p, which already holds
+// rows (PART-6): both members or neither, and first_row + rows at most
+// file_rows. Without them the entry is the whole file, of rows rows. Rows
+// and file_rows are at least 1, so file_rows - rows does not overflow.
+func parseRange(fields map[string]json.RawMessage, p *Part) error {
+	rawFirst, first := fields["first_row"]
+	rawTotal, total := fields["file_rows"]
+	if first != total {
+		return invalid("first_row and file_rows appear together")
+	}
+	if !first {
+		p.File.Rows = p.Rows
+		return nil
+	}
+
+	var err error
+	p.Ranged = true
+	if p.FirstRow, err = Integer(rawFirst); err != nil {
+		return invalid("first_row is not an integer of at least 0")
+	}
+	if p.File.Rows, err = Integer(rawTotal); err != nil || p.File.Rows < 1 {
+		return invalid("file_rows is not an integer of at least 1")
+	}
+	if p.FirstRow > p.File.Rows-p.Rows {
+		return invalid("first_row %d + rows %d is above file_rows %d", p.FirstRow, p.Rows, p.File.Rows)
+	}
+	return nil
 }
 
 // member decodes the string member name of fields into s.
@@ -430,6 +523,12 @@ func hasControl(s string) bool {
 		}
 	}
 	return false
+}
+
+// IsSHA256 reports whether s is written as a part's sha256 must be: 64
+// lowercase hexadecimal digits.
+func IsSHA256(s string) bool {
+	return isLowerHex(s, 64)
 }
 
 func isLowerHex(s string, n int) bool {

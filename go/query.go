@@ -272,7 +272,7 @@ func (r *reader) checkProjection(columns []string) error {
 
 // checkProjection rejects projecting a column the part holds as a nested
 // or repeated column (COL-3).
-func (p *part) checkProjection(columns []string) error {
+func (p *dataFile) checkProjection(columns []string) error {
 	for _, name := range columns {
 		if p.unsupported[name] {
 			return &UnsupportedError{Code: UnsupportedProjection,
@@ -573,7 +573,7 @@ func (s *scan) seekList(from []byte, req ListQuery, l *listing) error {
 		if s.end == nil || bytes.Compare(from, s.end) <= 0 {
 			l.close(start)
 		}
-		l.prefix(whole, bytes.Equal(first, whole), 0, position{g, 0}, start)
+		l.prefix(whole, bytes.Equal(first, whole), 0, position{g, s.r.group(g).lo}, start)
 		next, ok := successor(whole)
 		if !ok {
 			l.last(s.end)
@@ -609,6 +609,11 @@ func (r *reader) project(ctx context.Context, rows []*Row, at []position, column
 	for _, row := range rows {
 		row.Columns, row.Values = columns, make([]Value, len(columns))
 	}
+	// The chunks of the files several parts name, which the later parts of
+	// a row group read on from (openChunks); pages are those the read is
+	// on, made when it first reaches such a file.
+	var open openChunks
+	var pages []*columnPages
 	for i := 0; i < len(rows) && len(columns) > 0; {
 		j := i + 1
 		for j < len(rows) && at[j].g == at[i].g {
@@ -625,13 +630,40 @@ func (r *reader) project(ctx context.Context, rows []*Row, at []position, column
 			w.release(math.MaxInt64)
 			r.projectWindows(w, p, at[i:j], columns)
 		}
-		for c, name := range columns {
-			cp, err := p.openColumn(ctx, p.groups[at[i].g.index].physical, name, st, &scratch[c])
-			if err != nil {
-				return err
+		physical := p.groups[at[i].g.index].physical
+		if len(p.entries) < 2 {
+			for c, name := range columns {
+				cp, err := p.openColumn(ctx, physical, name, st, &scratch[c])
+				if err != nil {
+					return err
+				}
+				if err := projectColumn(rows[i:j], at[i:j], c, cp); err != nil {
+					return err
+				}
 			}
-			if err := projectColumn(rows[i:j], at[i:j], c, cp); err != nil {
-				return err
+		} else {
+			if pages == nil {
+				pages = make([]*columnPages, len(columns))
+			}
+			reopen, owned := open.enter(p, physical, at[i].row, pages)
+			for c, name := range columns {
+				if reopen {
+					columnScratch := &scratch[c]
+					if owned {
+						columnScratch = nil
+					}
+					cp, err := p.openColumn(ctx, physical, name, st, columnScratch)
+					if err != nil {
+						return err
+					}
+					if cp != nil {
+						cp.owned = owned
+					}
+					pages[c] = cp
+				}
+				if err := projectColumn(rows[i:j], at[i:j], c, pages[c]); err != nil {
+					return err
+				}
 			}
 		}
 		w.release(math.MaxInt64)
@@ -646,7 +678,7 @@ func (r *reader) project(ctx context.Context, rows []*Row, at []position, column
 // when their locations are not already resident.
 func (r *reader) projectWindows(w *windows, p *part, at []position, columns []string) {
 	phys := p.groups[at[0].g.index].physical
-	endRow := p.groups[at[0].g.index].start + p.groups[at[0].g.index].rows
+	endRow := p.groups[at[0].g.index].end()
 	var indexes []extent
 	for _, name := range columns {
 		col, ok := p.leaves[name]
@@ -656,7 +688,7 @@ func (r *reader) projectWindows(w *windows, p *part, at []position, columns []st
 		meta := &p.footer.Metadata().RowGroups[phys].Columns[col.index]
 		if p.checkIndexExtent(phys, meta.OffsetIndexOffset, meta.OffsetIndexLength) == nil &&
 			p.retainedBytes(meta.OffsetIndexOffset, int64(meta.OffsetIndexLength)) == nil {
-			indexes = append(indexes, extent{p, meta.OffsetIndexOffset, int64(meta.OffsetIndexLength), endRow})
+			indexes = append(indexes, extent{p.dataFile, meta.OffsetIndexOffset, int64(meta.OffsetIndexLength), endRow})
 			if len(indexes) == MaxReadRanges {
 				break
 			}
@@ -679,11 +711,11 @@ func (r *reader) projectWindows(w *windows, p *part, at []position, columns []st
 			continue
 		}
 		locs := p.planLocs(phys, col, start, end)
-		if locs == nil && meta.OffsetIndexLength > 0 && w.holds(p, meta.OffsetIndexOffset, int64(meta.OffsetIndexLength)) {
+		if locs == nil && meta.OffsetIndexLength > 0 && w.holds(p.dataFile, meta.OffsetIndexOffset, int64(meta.OffsetIndexLength)) {
 			raw := make([]byte, meta.OffsetIndexLength)
-			if hit, err := w.copy(p, raw, meta.OffsetIndexOffset); hit && err == nil {
+			if hit, err := w.copy(p.dataFile, raw, meta.OffsetIndexOffset); hit && err == nil {
 				if oi, err := p.decodeOffsetIndex(raw); err == nil {
-					locs, _ = checkLocations(oi, p.groups[at[0].g.index].rows, start, end)
+					locs, _ = checkLocations(oi, p.footer.Metadata().RowGroups[phys].NumRows, start, end)
 				}
 			}
 		}
@@ -703,7 +735,7 @@ func (r *reader) projectWindows(w *windows, p *part, at []position, columns []st
 			if locs[0].offset-start > r.limits.PageBytes {
 				goto fetch // leave a possible page-limit failure to demand
 			}
-			exts = append(exts, extent{p, start, locs[0].offset - start, endRow})
+			exts = append(exts, extent{p.dataFile, start, locs[0].offset - start, endRow})
 		}
 		previous := -1
 		for _, pos := range at {
@@ -715,7 +747,7 @@ func (r *reader) projectWindows(w *windows, p *part, at []position, columns []st
 			if loc.size > r.limits.PageBytes {
 				goto fetch // do not fetch later columns past a possible limit error
 			}
-			exts = append(exts, extent{p, loc.offset, loc.size, endRow})
+			exts = append(exts, extent{p.dataFile, loc.offset, loc.size, endRow})
 			previous = pg
 			if len(exts) >= MaxReadRanges {
 				break

@@ -173,16 +173,16 @@
       }
     },
     {
-      "id": "refusals-open/unsupported-version-draft-2",
-      "description": "Manifest and stamps say format_version 0, draft_revision 2.",
+      "id": "refusals-open/unsupported-version-draft-3",
+      "description": "Manifest and stamps say format_version 0, draft_revision 3.",
       "family": "refusals-open/fault",
-      "fault_id": "unsupported-version-draft-2",
+      "fault_id": "unsupported-version-draft-3",
       "requirements": [
         "MAN-4",
         "MAN-5",
         "VER-1"
       ],
-      "dataset": "datasets/invalid/unsupported-version-draft-2",
+      "dataset": "datasets/invalid/unsupported-version-draft-3",
       "detect": "open",
       "request": {
         "op": "open"
@@ -1259,6 +1259,369 @@
       "expect": {
         "status": "refused",
         "code": "invalid_key_column"
+      }
+    },
+    {
+      "id": "refusals-open/sliced-first-row-without-file-rows",
+      "description": "Part 4 (a sliced entry of data/a.parquet) has first_row but no file_rows.",
+      "family": "refusals-open/fault",
+      "fault_id": "sliced-first-row-without-file-rows",
+      "requirements": [
+        "PART-6",
+        "CHECK-1"
+      ],
+      "dataset": "datasets/invalid/sliced-first-row-without-file-rows",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "code": "invalid_manifest"
+      }
+    },
+    {
+      "id": "refusals-open/sliced-file-rows-without-first-row",
+      "description": "Part 4 (a sliced entry of data/a.parquet) has file_rows but no first_row.",
+      "family": "refusals-open/fault",
+      "fault_id": "sliced-file-rows-without-first-row",
+      "requirements": [
+        "PART-6",
+        "CHECK-1"
+      ],
+      "dataset": "datasets/invalid/sliced-file-rows-without-first-row",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "code": "invalid_manifest"
+      }
+    },
+    {
+      "id": "refusals-open/sliced-range-past-file-rows",
+      "description": "Part 5 selects rows 0-3 of data/c.parquet, whose file_rows is 3: first_row + rows is 4.",
+      "family": "refusals-open/fault",
+      "fault_id": "sliced-range-past-file-rows",
+      "requirements": [
+        "PART-6",
+        "CHECK-1"
+      ],
+      "dataset": "datasets/invalid/sliced-range-past-file-rows",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "code": "invalid_manifest"
+      }
+    },
+    {
+      "id": "refusals-open/sliced-range-overflow",
+      "description": "Part 5's first_row is 2^63-1 with rows 3 and file_rows 3: first_row + rows overflows a signed 64-bit integer and exceeds file_rows.",
+      "family": "refusals-open/fault",
+      "fault_id": "sliced-range-overflow",
+      "requirements": [
+        "PART-6",
+        "CHECK-1"
+      ],
+      "dataset": "datasets/invalid/sliced-range-overflow",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "code": "invalid_manifest"
+      }
+    },
+    {
+      "id": "refusals-open/sliced-bytes-differ",
+      "description": "Part 2 says data/a.parquet has one byte more than parts 0 and 4 say. Secondary fault: part_mismatch: The edited entry no longer agrees with the file; a reader that checks part files on open (CHECK-1 allows it) may meet that first.",
+      "family": "refusals-open/fault",
+      "fault_id": "sliced-bytes-differ",
+      "requirements": [
+        "PART-7",
+        "CHECK-1"
+      ],
+      "dataset": "datasets/invalid/sliced-bytes-differ",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "codes": [
+          "invalid_manifest",
+          "part_mismatch"
+        ]
+      }
+    },
+    {
+      "id": "refusals-open/sliced-file-rows-differ",
+      "description": "Part 2 says data/a.parquet has 31 rows; parts 0 and 4 say 30. Secondary fault: part_mismatch: The edited entry no longer agrees with the file; a reader that checks part files on open (CHECK-1 allows it) may meet that first.",
+      "family": "refusals-open/fault",
+      "fault_id": "sliced-file-rows-differ",
+      "requirements": [
+        "PART-7",
+        "CHECK-1"
+      ],
+      "dataset": "datasets/invalid/sliced-file-rows-differ",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "codes": [
+          "invalid_manifest",
+          "part_mismatch"
+        ]
+      }
+    },
+    {
+      "id": "refusals-open/sliced-sha256-partial",
+      "description": "Part 0 declares data/a.parquet's (correct) sha256; parts 2 and 4, which name the same file, declare none.",
+      "family": "refusals-open/fault",
+      "fault_id": "sliced-sha256-partial",
+      "requirements": [
+        "PART-7",
+        "CHECK-1"
+      ],
+      "dataset": "datasets/invalid/sliced-sha256-partial",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "code": "invalid_manifest"
+      }
+    },
+    {
+      "id": "refusals-open/sliced-sha256-differ",
+      "description": "Parts 0 and 4 declare data/a.parquet's correct sha256; part 2 declares another value (all zeros). Secondary fault: digest_mismatch: Two values cannot both be the file's digest: part 2's is wrong, which only validation at the digest level reads.",
+      "family": "refusals-open/fault",
+      "fault_id": "sliced-sha256-differ",
+      "requirements": [
+        "PART-7",
+        "CHECK-1"
+      ],
+      "dataset": "datasets/invalid/sliced-sha256-differ",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "codes": [
+          "invalid_manifest",
+          "digest_mismatch"
+        ]
+      }
+    },
+    {
+      "id": "refusals-open/sliced-ranges-overlap",
+      "description": "Part 2's first_row is 10, so its rows 10-18 of data/a.parquet overlap part 0's rows 2-10; the bounds are unchanged. Secondary fault: bounds_mismatch: The bounds are left as they were, so the entry's declared rows no longer start and end at them; a reader that checks part files on open may meet that first.",
+      "family": "refusals-open/fault",
+      "fault_id": "sliced-ranges-overlap",
+      "requirements": [
+        "PART-7",
+        "CHECK-1"
+      ],
+      "dataset": "datasets/invalid/sliced-ranges-overlap",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "codes": [
+          "invalid_manifest",
+          "bounds_mismatch"
+        ]
+      }
+    },
+    {
+      "id": "refusals-open/sliced-ranges-descending",
+      "description": "Parts 0 and 2 exchange first_row (12 and 2): the row ranges of data/a.parquet descend in manifest order; the bounds are unchanged. Secondary fault: bounds_mismatch: The bounds are left as they were, so the entry's declared rows no longer start and end at them; a reader that checks part files on open may meet that first.",
+      "family": "refusals-open/fault",
+      "fault_id": "sliced-ranges-descending",
+      "requirements": [
+        "PART-7",
+        "CHECK-1"
+      ],
+      "dataset": "datasets/invalid/sliced-ranges-descending",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "codes": [
+          "invalid_manifest",
+          "bounds_mismatch"
+        ]
+      }
+    },
+    {
+      "id": "refusals-open/sliced-and-unsliced-path",
+      "description": "Part 4 loses first_row and file_rows: data/a.parquet is named by sliced entries (parts 0 and 2) and by an entry that is not sliced. Secondary fault: part_mismatch: An entry that is not sliced selects the whole file, whose 30 rows differ from the entry's rows 6; a reader that checks part files on open may meet that first.; bounds_mismatch: The whole file's first and last keys differ from the entry's bounds; a reader that checks part files on open may meet that first.",
+      "family": "refusals-open/fault",
+      "fault_id": "sliced-and-unsliced-path",
+      "requirements": [
+        "PART-1",
+        "PART-7",
+        "CHECK-1"
+      ],
+      "dataset": "datasets/invalid/sliced-and-unsliced-path",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "codes": [
+          "invalid_manifest",
+          "part_mismatch",
+          "bounds_mismatch"
+        ]
+      }
+    },
+    {
+      "id": "refusals-open/sliced-bounds-out-of-order",
+      "description": "Parts 0 and 1 exchange places: data/b.parquet's first entry (logs/03/f1x .. logs/03/g) comes before data/a.parquet's (logs/00/f2 .. logs/03/f1). Each file's entries still ascend by first_row.",
+      "family": "refusals-open/fault",
+      "fault_id": "sliced-bounds-out-of-order",
+      "requirements": [
+        "PART-4",
+        "CHECK-1"
+      ],
+      "dataset": "datasets/invalid/sliced-bounds-out-of-order",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "code": "invalid_manifest"
+      }
+    },
+    {
+      "id": "refusals-open/sliced-file-rows-footer-differs",
+      "description": "Every entry of data/a.parquet says file_rows 31; its footer holds 30 rows.",
+      "family": "refusals-open/fault",
+      "fault_id": "sliced-file-rows-footer-differs",
+      "requirements": [
+        "CHECK-1"
+      ],
+      "dataset": "datasets/invalid/sliced-file-rows-footer-differs",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "detect": "touch",
+      "request": {
+        "op": "range",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "refused",
+        "code": "part_mismatch"
+      }
+    },
+    {
+      "id": "refusals-open/sliced-stamp-revision-3",
+      "description": "data/c.parquet is stamped seekparquet.draft_revision 3 under a draft revision 2 manifest, which accepts 1 or 2.",
+      "family": "refusals-open/fault",
+      "fault_id": "sliced-stamp-revision-3",
+      "requirements": [
+        "STAMP-1",
+        "STAMP-2",
+        "CHECK-1"
+      ],
+      "dataset": "datasets/invalid/sliced-stamp-revision-3",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "detect": "touch",
+      "request": {
+        "op": "range",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "refused",
+        "code": "stamp_mismatch"
+      }
+    },
+    {
+      "id": "refusals-open/sliced-entries-revision-1",
+      "description": "The manifest of sliced-entries says draft_revision 1, in which first_row and file_rows are not members.",
+      "family": "refusals-open/fault",
+      "fault_id": "sliced-entries-revision-1",
+      "requirements": [
+        "MAN-3",
+        "CHECK-1"
+      ],
+      "dataset": "datasets/invalid/sliced-entries-revision-1",
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "code": "invalid_manifest"
       }
     }
   ]

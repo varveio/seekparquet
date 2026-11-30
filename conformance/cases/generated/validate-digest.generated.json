@@ -5,7 +5,7 @@
   "generator": "generators/make_cases.py",
   "description": "Validation at the digest level (section 8). validate always answers status ok with levels; an invalid dataset shows the level failed with the refusal code. An open-stage refusal makes structural failed with its refusal code; an unsupported feature makes structural incomplete with its unsupported code and a non-empty reason. Dependent levels are incomplete.",
   "families": {
-    "validate-digest/digest": "six distinct digest behaviours (VAL-2, PART-5)"
+    "validate-digest/digest": "eight distinct digest behaviours (VAL-2, PART-5)"
   },
   "cases": [
     {
@@ -56,6 +56,68 @@
           "digest": {
             "result": "complete",
             "checked": 3
+          }
+        }
+      }
+    },
+    {
+      "id": "validate-digest/sliced-digests",
+      "description": "six entries name three files, each declaring its file's sha256: each file's digest is compared once, 3 checked",
+      "family": "validate-digest/digest",
+      "requirements": [
+        "VAL-2",
+        "PART-5"
+      ],
+      "requires": [
+        "validate:digest"
+      ],
+      "dataset": "datasets/sliced-digests",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "validate",
+        "level": "digest"
+      },
+      "expect": {
+        "status": "ok",
+        "levels": {
+          "digest": {
+            "result": "complete",
+            "checked": 3
+          }
+        }
+      }
+    },
+    {
+      "id": "validate-digest/sliced-digest-mismatch",
+      "description": "the three entries naming one file agree on a sha256 that does not match the file's bytes; it is the first file, and its comparison counts: 1 compared",
+      "family": "validate-digest/digest",
+      "fault_id": "sliced-digest-mismatch",
+      "requirements": [
+        "VAL-2",
+        "PART-5"
+      ],
+      "requires": [
+        "validate:digest"
+      ],
+      "dataset": "datasets/invalid/sliced-digest-mismatch",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "validate",
+        "level": "digest"
+      },
+      "expect": {
+        "status": "ok",
+        "levels": {
+          "digest": {
+            "result": "failed",
+            "code": "digest_mismatch",
+            "checked": 1
           }
         }
       }

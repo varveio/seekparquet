@@ -86,7 +86,10 @@ func (s FoldStatus) String() string {
 type FoldOptions struct {
 	// ValueBudgetBytes bounds the compressed page and dictionary extents
 	// of the projected columns that the fold reads, each counted once
-	// however many spans share it. Spans are considered in ascending order
+	// however many spans share it, and once for each manifest entry that
+	// selects rows of it (Plan.ProjectedBytes): an extent that several
+	// sliced entries of one file share is charged for each, though the
+	// fold may read it once. Spans are considered in ascending order
 	// of their starts, and each is admitted whole when its value work fits
 	// with that of the spans admitted before it; a span that does not fit
 	// is FoldBudgetExceeded, or FoldUnpriced when its extents are not

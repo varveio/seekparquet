@@ -951,8 +951,112 @@ def build():
                     "below the page's keys (the all-0xFF truncation fault RG-5 forbids).",
                     None, parts={P1: set_bound(rg, pg, "max", lambda b: b"\xff" * TRUNC,
                                                          "16 bytes of 0xFF: below the page's last key")}))
+    R += sliced_faults()
     import rulings
     return R + rulings.build()
+
+
+def bound_on_decoded_page(m, changes):
+    x, y = m["parts"][0], m["parts"][1]
+    first = dict(x, first_row=0, rows=1, min_key_base64=b64e(b"k/00"), max_key_base64=b64e(b"k/00"))
+    second = dict(x, first_row=1, rows=1, min_key_base64=b64e(b"k/01x"), max_key_base64=b64e(b"k/01x"))
+    m["parts"] = [first, second, y]
+    changes.append("manifest: parts replaced by data/x.parquet rows 0-0 (bounds k/00 .. k/00), data/x.parquet rows "
+                   "1-1 (bounds k/01x .. k/01x; the row's key is k/01), and data/y.parquet")
+
+
+def sliced_faults():
+    """Invalid draft revision 2 manifests (proposal 0002), derived from sliced-entries and sliced-repeated.
+
+    sliced-entries lists data/a.parquet (30 rows) as parts 0, 2 and 4 (rows 2-10, 12-20, 21-26), data/b.parquet
+    as parts 1 and 3, and data/c.parquet (3 rows) as part 5, a sliced entry that selects its whole file.
+    sliced-repeated lists data/r.parquet (keys a a b b | b c d d | d e e f f, two-row pages) as parts 0, 2 and 3
+    (rows 0-1, 5 and 6-10) and the unsliced data/s.parquet as part 1.
+    """
+    S, RP, A = "sliced-entries", "sliced-repeated", "data/a.parquet"
+    a_sha = sha256((DATASETS / S / A).read_bytes())
+
+    def each_a(member, value):
+        def fn(m, changes):
+            for i, p in enumerate(m["parts"]):
+                if p["path"] == A:
+                    set_member(["parts", i, member], value)(m, changes)
+        return fn
+
+    def every_sha256(wrong_path=None):
+        """Every entry declares its file's sha256; the entries of wrong_path all declare the same wrong one."""
+        def fn(m, changes):
+            for i, p in enumerate(m["parts"]):
+                digest = "0" * 64 if p["path"] == wrong_path else sha256((DATASETS / S / p["path"]).read_bytes())
+                set_member(["parts", i, "sha256"], digest)(m, changes)
+        return fn
+
+    out = [
+        derive("sliced-digests", S, "sliced-entries with every entry declaring its file's sha256: three files, "
+               "named by six entries.", manifest=every_sha256(), valid=True, out=DATASETS / "sliced-digests"),
+        derive("sliced-digest-mismatch", S, "Every entry declares its file's sha256, except that the three entries "
+               "of data/a.parquet agree on a wrong one (all zeros).", manifest=every_sha256(A)),
+        derive("sliced-first-row-without-file-rows", S, "Part 4 (a sliced entry of data/a.parquet) has first_row "
+               "but no file_rows.", manifest=del_member(["parts", 4, "file_rows"])),
+        derive("sliced-file-rows-without-first-row", S, "Part 4 (a sliced entry of data/a.parquet) has file_rows "
+               "but no first_row.", manifest=del_member(["parts", 4, "first_row"])),
+        derive("sliced-range-past-file-rows", S, "Part 5 selects rows 0-3 of data/c.parquet, whose file_rows is 3: "
+               "first_row + rows is 4.", manifest=set_member(["parts", 5, "rows"], 4)),
+        derive("sliced-range-overflow", S, "Part 5's first_row is 2^63-1 with rows 3 and file_rows 3: first_row + "
+               "rows overflows a signed 64-bit integer and exceeds file_rows.",
+               manifest=set_member(["parts", 5, "first_row"], (1 << 63) - 1)),
+        derive("sliced-bytes-differ", S, "Part 2 says data/a.parquet has one byte more than parts 0 and 4 say.",
+               manifest=lambda m, ch: set_member(["parts", 2, "bytes"], m["parts"][2]["bytes"] + 1)(m, ch)),
+        derive("sliced-file-rows-differ", S, "Part 2 says data/a.parquet has 31 rows; parts 0 and 4 say 30.",
+               manifest=set_member(["parts", 2, "file_rows"], 31)),
+        derive("sliced-sha256-partial", S, "Part 0 declares data/a.parquet's (correct) sha256; parts 2 and 4, "
+               "which name the same file, declare none.", manifest=set_member(["parts", 0, "sha256"], a_sha)),
+        derive("sliced-sha256-differ", S, "Parts 0 and 4 declare data/a.parquet's correct sha256; part 2 declares "
+               "another value (all zeros).",
+               manifest=lambda m, ch: (set_member(["parts", 0, "sha256"], a_sha)(m, ch),
+                                       set_member(["parts", 2, "sha256"], "0" * 64)(m, ch),
+                                       set_member(["parts", 4, "sha256"], a_sha)(m, ch))),
+        derive("sliced-ranges-overlap", S, "Part 2's first_row is 10, so its rows 10-18 of data/a.parquet overlap "
+               "part 0's rows 2-10; the bounds are unchanged.", manifest=set_member(["parts", 2, "first_row"], 10)),
+        derive("sliced-ranges-descending", S, "Parts 0 and 2 exchange first_row (12 and 2): the row ranges of "
+               "data/a.parquet descend in manifest order; the bounds are unchanged.",
+               manifest=lambda m, ch: (set_member(["parts", 0, "first_row"], 12)(m, ch),
+                                       set_member(["parts", 2, "first_row"], 2)(m, ch))),
+        derive("sliced-and-unsliced-path", S, "Part 4 loses first_row and file_rows: data/a.parquet is named by "
+               "sliced entries (parts 0 and 2) and by an entry that is not sliced.",
+               manifest=lambda m, ch: (del_member(["parts", 4, "first_row"])(m, ch),
+                                       del_member(["parts", 4, "file_rows"])(m, ch))),
+        derive("sliced-bounds-out-of-order", S, "Parts 0 and 1 exchange places: data/b.parquet's first entry "
+               "(logs/03/f1x .. logs/03/g) comes before data/a.parquet's (logs/00/f2 .. logs/03/f1). Each file's "
+               "entries still ascend by first_row.",
+               manifest=lambda m, ch: (m["parts"].insert(0, m["parts"].pop(1)),
+                                       ch.append("manifest: parts[1] moved to parts[0]"))),
+        derive("sliced-min-key-differs", S, "Part 2's min key is logs/04/, below its first selected key logs/04/f0 "
+               "(and above part 1's max key and data/a.parquet's unselected row 11, logs/03/f2).",
+               manifest=set_member(["parts", 2, "min_key_base64"], b64e(b"logs/04/"))),
+        derive("sliced-max-key-differs", S, "Part 0's max key is logs/03/f0x, below its last selected key "
+               "logs/03/f1 (and above its first key, and below data/a.parquet's unselected row 11, logs/03/f2).",
+               manifest=set_member(["parts", 0, "max_key_base64"], b64e(b"logs/03/f0x"))),
+        derive("sliced-file-rows-footer-differs", S, "Every entry of data/a.parquet says file_rows 31; its footer "
+               "holds 30 rows.", manifest=each_a("file_rows", 31)),
+        derive("sliced-stamp-revision-3", S, "data/c.parquet is stamped seekparquet.draft_revision 3 under a draft "
+               "revision 2 manifest, which accepts 1 or 2.",
+               parts={"data/c.parquet": set_stamp(b"seekparquet.draft_revision", b"3")}),
+        derive("sliced-entries-revision-1", S, "The manifest of sliced-entries says draft_revision 1, in which "
+               "first_row and file_rows are not members.", manifest=set_member(["draft_revision"], 1)),
+        derive("sliced-bound-on-decoded-page", "sliced-stamped-2", "data/x.parquet (two-row key pages) is named "
+               "by two one-row entries: row 0 (k/00, bounds k/00) and row 1 (k/01, declared bounds k/01x), then "
+               "data/y.parquet. A read of [k/00, k/01) routes to the first entry only, but decodes the key page that "
+               "holds the second entry's row, and so its bound.", manifest=bound_on_decoded_page),
+        derive("sliced-cut-in-group-start", RP, "Part 3 selects rows 7-10 of data/r.parquet (d d e e): row 6, "
+               "also d, is outside it, in the same two-row key page as row 7. Bounds are exact.",
+               manifest=lambda m, ch: (set_member(["parts", 3, "first_row"], 7)(m, ch),
+                                       set_member(["parts", 3, "rows"], 4)(m, ch))),
+        derive("sliced-cut-in-group-end", RP, "Part 3 selects rows 6-9 of data/r.parquet (d d d e): row 10, also "
+               "e, is outside it, on the next key page (rows 8-9 and 10-11 are separate pages). Bounds are exact.",
+               manifest=set_member(["parts", 3, "rows"], 4)),
+    ]
+    return out
 
 
 def _ff_footer(d):

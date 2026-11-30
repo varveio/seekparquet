@@ -550,15 +550,15 @@ func (w *PartWriter) flushGroup() error {
 func (w *PartWriter) EstimatedSize() int64 { return w.w.Size() }
 
 // Seal ends the part: it encodes the last page and row group, writes the
-// footer, syncs and closes the file, and returns the part's rows, size,
-// exact first and last keys (PART-3) and the SHA-256 of every byte written
-// (PART-5), computed as they were written. Path is left for the caller,
-// who names the part. A part holds at least one row (PART-2): sealing an
+// footer, syncs and closes the file, and returns the entry of the whole
+// part: its rows, size, exact first and last keys (PART-3) and the SHA-256
+// of every byte written (PART-5), computed as they were written. File.Path
+// is left for the caller, who names the part. A part holds at least one row (PART-2): sealing an
 // empty one fails. The file is closed whatever the result; the part is
 // valid only when Seal returns no error.
-func (w *PartWriter) Seal() (seekparquet.PartInfo, error) {
+func (w *PartWriter) Seal() (seekparquet.PartEntry, error) {
 	if w.done {
-		return seekparquet.PartInfo{}, errors.New("seekparquet/write: the part is sealed or aborted")
+		return seekparquet.PartEntry{}, errors.New("seekparquet/write: the part is sealed or aborted")
 	}
 	w.done = true
 	err := w.err
@@ -578,10 +578,10 @@ func (w *PartWriter) Seal() (seekparquet.PartInfo, error) {
 		err = w.file.Sync()
 	}
 	if err = errors.Join(err, w.file.Close()); err != nil {
-		return seekparquet.PartInfo{}, err
+		return seekparquet.PartEntry{}, err
 	}
-	return seekparquet.PartInfo{Rows: w.rows, Bytes: w.out.n, MinKey: w.minKey, MaxKey: bytes.Clone(w.lastKey),
-		SHA256: hex.EncodeToString(w.out.digest.Sum(nil))}, nil
+	file := seekparquet.PartFile{Rows: w.rows, Bytes: w.out.n, SHA256: hex.EncodeToString(w.out.digest.Sum(nil))}
+	return seekparquet.PartEntry{File: file, Rows: w.rows, MinKey: w.minKey, MaxKey: bytes.Clone(w.lastKey)}, nil
 }
 
 // Abort ends the part without a footer and closes the file, whose

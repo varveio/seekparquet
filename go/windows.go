@@ -21,7 +21,7 @@ const (
 // rows below the dataset ordinal rowEnd, once the operation has passed
 // which a window holding it may be dropped.
 type extent struct {
-	p         *part
+	p         *dataFile
 	off, size int64
 	rowEnd    int64
 }
@@ -30,7 +30,7 @@ type extent struct {
 // holding bytes of rows below rowEnd. err is set before done is closed.
 // dropped is guarded by windows.mu.
 type window struct {
-	p       *part
+	p       *dataFile
 	off     int64
 	buf     []byte
 	rowEnd  int64
@@ -216,7 +216,7 @@ func (w *windows) read(wave []*window) {
 
 // coverLocked returns the windows not dropped that hold, or are reading,
 // all of the size bytes at off of p, in order, or nil, with mu held.
-func (w *windows) coverLocked(p *part, off, size int64) []*window {
+func (w *windows) coverLocked(p *dataFile, off, size int64) []*window {
 	var out []*window
 	for pos, end := off, off+size; pos < end; {
 		var next *window
@@ -237,7 +237,7 @@ func (w *windows) coverLocked(p *part, off, size int64) []*window {
 
 // holds reports whether the windows hold, or are reading, the size bytes
 // at off of p.
-func (w *windows) holds(p *part, off, size int64) bool {
+func (w *windows) holds(p *dataFile, off, size int64) bool {
 	if w == nil {
 		return false
 	}
@@ -250,7 +250,7 @@ func (w *windows) holds(p *part, off, size int64) bool {
 // them, waiting for the windows still reading, and reports whether it did.
 // A window the operation needed that failed is the read's error; one read
 // speculatively that failed is not, and the read goes to storage.
-func (w *windows) copy(p *part, buf []byte, off int64) (bool, error) {
+func (w *windows) copy(p *dataFile, buf []byte, off int64) (bool, error) {
 	if w == nil || len(buf) == 0 || w.ctx.Err() != nil {
 		return false, nil
 	}

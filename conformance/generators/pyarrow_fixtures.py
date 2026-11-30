@@ -532,8 +532,8 @@ BASIC_VARIANTS = [
     ("sorting-columns-descending", "sorting_columns declares key descending.", {"sorting": "descending"}),
     ("sorting-columns-other-first", "sorting_columns names column size first, then key.",
      {"sorting": "other_first"}),
-    ("unsupported-version-draft-2", "Manifest and stamps say format_version 0, draft_revision 2.",
-     {"version": (0, 2)}),
+    ("unsupported-version-draft-3", "Manifest and stamps say format_version 0, draft_revision 3.",
+     {"version": (0, 3)}),
     ("unsupported-version-1", "Manifest and stamps say format_version 1 (reserved until format 1 is final).",
      {"version": (1, None)}),
 ]
@@ -718,10 +718,18 @@ def physical_values(tname, arr):
     return out
 
 
+def part_version(part, fault):
+    """The version a part is stamped with: a part's own stamp_revision (a draft revision 2 manifest accepts parts
+    stamped 1 or 2, STAMP-2), else the fault's version, else draft revision 1."""
+    if "stamp_revision" in part:
+        return (FORMAT_VERSION, part["stamp_revision"])
+    return fault.get("version", (FORMAT_VERSION, DRAFT_REVISION))
+
+
 def write_part(doc, part, fault=None) -> bytes:
     fault = fault or {}
     fields, arrays = build_table(doc, part, fault)
-    st = stamps_for(doc, fault.get("version", (FORMAT_VERSION, DRAFT_REVISION)), fault.get("stamps"))
+    st = stamps_for(doc, part_version(part, fault), fault.get("stamps"))
     schema = pa.schema(fields, metadata=st or None)
     table = pa.Table.from_arrays(arrays, schema=schema)
     w = part["writer"]
@@ -765,7 +773,7 @@ def assert_structure(data, doc, part, fault=None):
     assert len(rgs) == len(part["row_groups"]), "row group count"
     assert pf.meta.get(pm.FMD_NUM_ROWS) == len(part["rows"])
     kv = pf.kv()
-    want = stamps_for(doc, fault.get("version", (FORMAT_VERSION, DRAFT_REVISION)), fault.get("stamps"))
+    want = stamps_for(doc, part_version(part, fault), fault.get("stamps"))
     got = {k: v for k, v in kv.items() if k.startswith("seekparquet.")}
     assert got == want, f"stamps in footer {got} != {want}"
     leaves = pf.leaf_columns()
@@ -836,7 +844,32 @@ def assert_structure(data, doc, part, fault=None):
             assert exp == got_v, (n, exp, got_v)
 
 
+def sliced_manifest_for(doc, datas):
+    """The draft revision 2 manifest of a document with entries: each entry names a part (file) and, when
+    sliced, its first row and row count; an entry without them is the whole file, unsliced."""
+    mopt = doc.get("manifest", {})
+    parts = []
+    for e in doc["entries"]:
+        part, data = doc["parts"][e["part"]], datas[e["part"]]
+        rows = part["rows"]
+        if "first_row" in e:
+            rows = rows[e["first_row"]:e["first_row"] + e["rows"]]
+        keys = [b64d(r["key_base64"]) for r in rows]
+        entry = part_entry(part["path"], len(rows), data, keys[0], keys[-1], mopt.get("sha256", False))
+        if "first_row" in e:
+            sha = entry.pop("sha256", None)
+            entry["first_row"] = e["first_row"]
+            entry["file_rows"] = len(part["rows"])
+            if sha is not None:
+                entry["sha256"] = sha
+        parts.append(entry)
+    return manifest(parts, doc["schema_id"], doc["key"], format_version=FORMAT_VERSION, draft_revision=2,
+                    extensions=mopt.get("extensions"))
+
+
 def manifest_for(doc, datas, version=(FORMAT_VERSION, DRAFT_REVISION)):
+    if doc.get("entries"):
+        return sliced_manifest_for(doc, datas)
     mopt = doc.get("manifest", {})
     over = mopt.get("override_bounds", {})
     parts = []
@@ -935,8 +968,104 @@ def new_invalid_docs():
     return [d, split]
 
 
+def def_sliced():
+    """Row-range entries (proposal 0002): one file in three entries with rows no entry selects at its start,
+    middle and end, a second file whose ranges interleave with the first's, and a sliced entry that selects
+    its whole file. Cuts fall inside key pages and row groups. The parts are stamped draft revision 1 under a
+    draft revision 2 manifest (STAMP-2)."""
+    a = [b"logs/%02d/f%d" % (day, f) for day in range(10) for f in range(3)]
+    b = [b"logs/03/f1x", b"logs/03/g", b"logs/07/", b"logs/07/a"]
+    c = [b"zz/0", b"zz/1", b"zz/2"]
+    n = iter(range(1000))
+
+    def rows(keys):
+        return [{"key_base64": b64e(k), "values": {"size": I(next(n))}} for k in keys]
+    return {"dataset": "sliced-entries",
+            "description": ("Draft revision 2 sliced entries: data/a.parquet in three entries (rows 2-10, 12-20, "
+                            "21-26 of 30; rows 0-1, 11 and 27-29 are no row of the dataset), data/b.parquet in two "
+                            "entries interleaved with them, and data/c.parquet in one sliced entry that selects "
+                            "every row. Cuts fall inside key pages and row groups; parts are stamped revision 1."),
+            "schema_id": "conformance/sliced/v1", "key_type": "binary",
+            "columns": [{"name": "size", "type": "int64", "nullable": False}],
+            "parts": [{"path": "data/a.parquet", "row_groups": [7, 7, 7, 9], "writer": W(3), "rows": rows(a)},
+                      {"path": "data/b.parquet", "row_groups": [4], "writer": W(2), "rows": rows(b)},
+                      {"path": "data/c.parquet", "row_groups": [3], "writer": W(2), "rows": rows(c)}],
+            "entries": [{"part": 0, "first_row": 2, "rows": 9}, {"part": 1, "first_row": 0, "rows": 2},
+                        {"part": 0, "first_row": 12, "rows": 9}, {"part": 1, "first_row": 2, "rows": 2},
+                        {"part": 0, "first_row": 21, "rows": 6}, {"part": 2, "first_row": 0, "rows": 3}]}
+
+
+def def_sliced_repeated():
+    """Sliced entries over repeated keys, cut on group boundaries (PART-8), with an unsliced entry between."""
+    keys = [b"a"] * 2 + [b"b"] * 3 + [b"c"] + [b"d"] * 3 + [b"e"] * 2 + [b"f"] * 2
+    return {"dataset": "sliced-repeated",
+            "description": ("Draft revision 2 sliced entries over repeated keys: data/r.parquet groups a×2 b×3 c "
+                            "d×3 e×2 f×2 in entries of rows 0-1, 5 and 6-10 (b and f are no rows of the "
+                            "dataset), cut on group boundaries inside pages and row groups, and the unsliced "
+                            "data/s.parquet (b/x×2) between the first two."),
+            "schema_id": "conformance/sliced/v1", "key_type": "binary", "key": {"column": "key", "unique": False},
+            "columns": [{"name": "size", "type": "int64", "nullable": False}],
+            "parts": [{"path": "data/r.parquet", "row_groups": [4, 4, 5], "writer": W(2),
+                       "rows": [{"key_base64": b64e(k), "values": {"size": I(i)}} for i, k in enumerate(keys)]},
+                      {"path": "data/s.parquet", "row_groups": [2], "writer": W(2),
+                       "rows": [{"key_base64": b64e(b"b/x"), "values": {"size": I(100 + i)}} for i in range(2)]}],
+            "entries": [{"part": 0, "first_row": 0, "rows": 2}, {"part": 1}, {"part": 0, "first_row": 5, "rows": 1},
+                        {"part": 0, "first_row": 6, "rows": 5}]}
+
+
+def def_sliced_stamped_2():
+    """A draft revision 2 manifest whose sliced file is stamped draft revision 2 and whose unsliced file is
+    stamped 1 (STAMP-2); the cuts fall inside key pages of one row group."""
+    keys = [b"k/%02d" % i for i in range(10)]
+    return {"dataset": "sliced-stamped-2",
+            "description": ("Draft revision 2 manifest with parts stamped 2 and 1: data/x.parquet (stamped 2) in "
+                            "entries of rows 1-3 and 6-8 of 10 (rows 0, 4-5 and 9 are no rows of the dataset), "
+                            "cut inside two-row pages of one row group, and the unsliced data/y.parquet (stamped 1) "
+                            "between them."),
+            "schema_id": "conformance/sliced/v1", "key_type": "binary",
+            "columns": [{"name": "size", "type": "int64", "nullable": False}],
+            "parts": [{"path": "data/x.parquet", "row_groups": [10], "writer": W(2), "stamp_revision": 2,
+                       "rows": [{"key_base64": b64e(k), "values": {"size": I(i)}} for i, k in enumerate(keys)]},
+                      {"path": "data/y.parquet", "row_groups": [2], "writer": W(2), "stamp_revision": 1,
+                       "rows": [{"key_base64": b64e(b"k/04x%d" % i), "values": {"size": I(100 + i)}}
+                                for i in range(2)]}],
+            "entries": [{"part": 0, "first_row": 1, "rows": 3}, {"part": 1}, {"part": 0, "first_row": 6, "rows": 3}]}
+
+
+def def_sliced_shared_page():
+    """Two consecutive sliced entries of one file whose rows share a key page and a value page: planned bytes are
+    counted per entry (proposal 0002)."""
+    keys = [b"s/%d" % i for i in range(6)]
+    return {"dataset": "sliced-shared-page",
+            "description": ("Draft revision 2 manifest: data/z.parquet (one row group, three-row pages) in two "
+                            "consecutive entries, rows 0-1 and 2-4, which share the first page of every column; "
+                            "row 5 is no row of the dataset."),
+            "schema_id": "conformance/sliced/v1", "key_type": "binary",
+            "columns": [{"name": "size", "type": "int64", "nullable": False}],
+            "parts": [{"path": "data/z.parquet", "row_groups": [6], "writer": W(3),
+                       "rows": [{"key_base64": b64e(k), "values": {"size": I(i)}} for i, k in enumerate(keys)]}],
+            "entries": [{"part": 0, "first_row": 0, "rows": 2}, {"part": 0, "first_row": 2, "rows": 3}]}
+
+
+def def_revision_2_unsliced():
+    """A draft revision 2 manifest with no sliced entry, its parts stamped 2 and 1 (VER-3: valid as revision 2,
+    and refused by a reader of revision 1 only)."""
+    return {"dataset": "revision-2-unsliced",
+            "description": ("Draft revision 2 manifest without a sliced entry: data/p.parquet stamped 2, then "
+                            "data/q.parquet stamped 1, each selected whole."),
+            "schema_id": "conformance/sliced/v1", "key_type": "binary",
+            "columns": [{"name": "size", "type": "int64", "nullable": False}],
+            "parts": [{"path": "data/p.parquet", "row_groups": [3], "writer": W(2), "stamp_revision": 2,
+                       "rows": [{"key_base64": b64e(b"p/%d" % i), "values": {"size": I(i)}} for i in range(3)]},
+                      {"path": "data/q.parquet", "row_groups": [2], "writer": W(2), "stamp_revision": 1,
+                       "rows": [{"key_base64": b64e(b"q/%d" % i), "values": {"size": I(10 + i)}} for i in range(2)]}],
+            "entries": [{"part": 0}, {"part": 1}]}
+
+
 VALID = [def_repeated, def_large_group, def_named_key, def_empty, def_basic, def_multipart, def_binary_keys, def_projection, def_delimiter, def_list_bounds,
-         def_non_utf8_keys, def_annotated, def_encodings, def_optional_codecs, def_lz4_raw, def_brotli_key]
+         def_non_utf8_keys, def_annotated, def_encodings, def_optional_codecs, def_lz4_raw, def_brotli_key,
+         def_sliced, def_sliced_repeated, def_sliced_stamped_2, def_revision_2_unsliced,
+         def_sliced_shared_page]
 
 
 def def_inconsistent_all():

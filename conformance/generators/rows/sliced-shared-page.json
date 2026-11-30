@@ -1,0 +1,93 @@
+{
+  "dataset": "sliced-shared-page",
+  "description": "Draft revision 2 manifest: data/z.parquet (one row group, three-row pages) in two consecutive entries, rows 0-1 and 2-4, which share the first page of every column; row 5 is no row of the dataset.",
+  "schema_id": "conformance/sliced/v1",
+  "key_type": "binary",
+  "columns": [
+    {
+      "name": "size",
+      "type": "int64",
+      "nullable": false
+    }
+  ],
+  "parts": [
+    {
+      "path": "data/z.parquet",
+      "row_groups": [
+        6
+      ],
+      "writer": {
+        "max_rows_per_page": 3,
+        "compression": "none",
+        "use_dictionary": false,
+        "data_page_version": "1.0"
+      },
+      "rows": [
+        {
+          "key_base64": "cy8w",
+          "values": {
+            "size": {
+              "int": "0"
+            }
+          }
+        },
+        {
+          "key_base64": "cy8x",
+          "values": {
+            "size": {
+              "int": "1"
+            }
+          }
+        },
+        {
+          "key_base64": "cy8y",
+          "values": {
+            "size": {
+              "int": "2"
+            }
+          }
+        },
+        {
+          "key_base64": "cy8z",
+          "values": {
+            "size": {
+              "int": "3"
+            }
+          }
+        },
+        {
+          "key_base64": "cy80",
+          "values": {
+            "size": {
+              "int": "4"
+            }
+          }
+        },
+        {
+          "key_base64": "cy81",
+          "values": {
+            "size": {
+              "int": "5"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "entries": [
+    {
+      "part": 0,
+      "first_row": 0,
+      "rows": 2
+    },
+    {
+      "part": 0,
+      "first_row": 2,
+      "rows": 3
+    }
+  ],
+  "key": {
+    "column": "key",
+    "unique": true
+  }
+}

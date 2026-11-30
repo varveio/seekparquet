@@ -215,7 +215,7 @@ func writeIOFixture(t testing.TB, parent string, spec ioFixtureSpec) *ioFixture 
 	// Windows cannot sync a directory; the tests only read what they wrote.
 	ops := local.Ops{Root: root, AllowUnsynced: runtime.GOOS == "windows"}
 	key := seekparquet.Key{Column: "key", Unique: f.unique}
-	var infos []seekparquet.PartInfo
+	var infos []seekparquet.PartEntry
 	for p, start := range f.starts {
 		end := len(rows)
 		if p+1 < len(f.starts) {
@@ -232,7 +232,7 @@ func writeIOFixture(t testing.TB, parent string, spec ioFixtureSpec) *ioFixture 
 		info, err := w.Seal()
 		must(t, err)
 		must(t, local.PublishPart(ops, tmp, final))
-		info.Path = final
+		info.File.Path = final
 		infos = append(infos, info)
 	}
 	_, err = local.Commit(ops, seekparquet.Manifest{Key: key, SchemaID: "test/iobudget/object/v1", Parts: infos,
@@ -316,10 +316,10 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-func partPaths(infos []seekparquet.PartInfo) []string {
+func partPaths(infos []seekparquet.PartEntry) []string {
 	var out []string
 	for _, p := range infos {
-		out = append(out, p.Path)
+		out = append(out, p.File.Path)
 	}
 	return out
 }

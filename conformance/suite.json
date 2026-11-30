@@ -1,10 +1,10 @@
 {
   "suite": "seekparquet-conformance-semantic",
-  "revision": "0.1.0-draft.5",
+  "revision": "0.1.0-draft.6",
   "status": "draft",
   "specification": "spec/format-1.md",
   "format_version": 0,
-  "draft_revision": 1,
+  "draft_revision": 2,
   "mandatory_targets": [
     "reader"
   ],
@@ -65,25 +65,25 @@
     "cases/core/validate-profile.json": 4,
     "cases/core/validate-structural.json": 10,
     "cases/generated/repeated.generated.json": 451,
-    "cases/generated/open.generated.json": 25,
-    "cases/generated/range.generated.json": 588,
+    "cases/generated/open.generated.json": 31,
+    "cases/generated/range.generated.json": 704,
     "cases/generated/prefix.generated.json": 43,
-    "cases/generated/list.generated.json": 41,
-    "cases/generated/pagination.generated.json": 81,
+    "cases/generated/list.generated.json": 52,
+    "cases/generated/pagination.generated.json": 121,
     "cases/generated/projection.generated.json": 41,
-    "cases/generated/planning.generated.json": 35,
+    "cases/generated/planning.generated.json": 40,
     "cases/generated/requests.generated.json": 8,
-    "cases/generated/refusals-open.generated.json": 64,
-    "cases/generated/refusals-read.generated.json": 21,
-    "cases/generated/validate-structural.generated.json": 150,
-    "cases/generated/validate-profile.generated.json": 51,
-    "cases/generated/validate-full.generated.json": 44,
-    "cases/generated/validate-digest.generated.json": 2,
+    "cases/generated/refusals-open.generated.json": 79,
+    "cases/generated/refusals-read.generated.json": 25,
+    "cases/generated/validate-structural.generated.json": 171,
+    "cases/generated/validate-profile.generated.json": 62,
+    "cases/generated/validate-full.generated.json": 50,
+    "cases/generated/validate-digest.generated.json": 4,
     "cases/generated/rulings.generated.json": 16
   },
   "totals": {
     "core": 185,
-    "generated": 1661
+    "generated": 1898
   },
   "renamed_datasets": {
     "datasets/truncated-bounds": "datasets/binary-bounds-truncated-16-byte",
@@ -193,7 +193,15 @@
     {
       "id": "validate-full/unknown-codec-99-projected",
       "reason": "renamed to validate-full/unknown-codec-99; validation has no projection"
+    },
+    {
+      "id": "refusals-open/unsupported-version-draft-2",
+      "reason": "draft revision 2 is defined (proposal 0002); renamed to refusals-open/unsupported-version-draft-3"
+    },
+    {
+      "id": "validate-structural/unsupported-version-draft-2",
+      "reason": "draft revision 2 is defined (proposal 0002); renamed to validate-structural/unsupported-version-draft-3"
     }
   ],
-  "content_sha256": "b8d210aad764558ea12c8f874794d0ce6892298f014cd8b9cc96132a24313d49"
+  "content_sha256": "b0eb83b88063394cd0d5eba5c81aa6051f2696b3a92f1618fc28cefc1a8b3110"
 }

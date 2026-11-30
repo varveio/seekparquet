@@ -9,7 +9,7 @@ fault (generators/faults.json): manifest-draft-revision-zero: invalid_manifest; 
 changes:
   - manifest: draft_revision 1 -> 0
 
-manifest: format_version 0, 1 parts
+manifest: format_version 0, draft_revision 0, 1 parts
   part 0: 'data/part-00000.parquet', rows 12, bytes 2828, keys 'a/1.txt' .. 'foxtrot'
 
 file data/part-00000.parquet: 2828 bytes, footer 1593 bytes

@@ -76,8 +76,8 @@ func TestOpenRefusals(t *testing.T) {
 		{"path escape", CodeInvalidManifest, twoParts(), func(t *testing.T, dir string) {
 			editManifest(t, dir, func(m map[string]any) { testutil.ManifestPart(m, 0)["path"] = "../x.parquet" })
 		}},
-		{"draft revision 2", CodeUnsupportedVersion, twoParts(), func(t *testing.T, dir string) {
-			editManifest(t, dir, func(m map[string]any) { m["draft_revision"] = 2 })
+		{"draft revision 3", CodeUnsupportedVersion, twoParts(), func(t *testing.T, dir string) {
+			editManifest(t, dir, func(m map[string]any) { m["draft_revision"] = 3 })
 		}},
 		{"missing part", CodeMissingPart, twoParts(), func(t *testing.T, dir string) {
 			must(t, os.Remove(partFile(dir, 1)))

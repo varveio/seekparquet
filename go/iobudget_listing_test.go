@@ -50,7 +50,7 @@ func folderFixture(t *testing.T, per, groups int, enc string) *ioFixture {
 	defer root.Close()
 	ops := local.Ops{Root: root, AllowUnsynced: true}
 	key := seekparquet.Key{Column: "key", Unique: true}
-	var infos []seekparquet.PartInfo
+	var infos []seekparquet.PartEntry
 	for p := range 2 {
 		begin, end := p*len(keys)/2, (p+1)*len(keys)/2
 		tmp, final := fmt.Sprintf("data/.part-%05d.tmp", p), fmt.Sprintf("data/part-%05d.parquet", p)
@@ -68,7 +68,7 @@ func folderFixture(t *testing.T, per, groups int, enc string) *ioFixture {
 		info, err := w.Seal()
 		must(t, err)
 		must(t, local.PublishPart(ops, tmp, final))
-		info.Path = final
+		info.File.Path = final
 		infos = append(infos, info)
 	}
 	_, err = local.Commit(ops, seekparquet.Manifest{Key: key, SchemaID: "test/folders/v1", Parts: infos,

@@ -2,12 +2,12 @@
 
 The Go module reads, writes and validates [SeekParquet](../README.md) datasets: sorted Parquet parts committed
 by a `manifest.json`. It is the complete implementation: everything the [Java reader](../java/README.md) does,
-plus writing, validation, counting by row position and folds.
+plus writing, replacing key ranges, validation, counting by row position and folds.
 
 | | |
 |---|---|
 | Module | `github.com/varveio/seekparquet/go` (v0: the API may change in any minor version) |
-| Format | format 1, draft revision 1 (on disk `format_version` 0, `draft_revision` 1); every other version pair is refused with `unsupported_version` |
+| Format | format 1, draft revisions 1 and 2 (on disk `format_version` 0, `draft_revision` 1 or 2): it reads both, writes draft revision 1, and `Dataset.ReplaceSpans` returns draft revision 2 when an entry selects a row range of its file; every other version pair is refused with `unsupported_version` |
 | Go | 1.26 or later |
 | Dependencies | the standard library, `github.com/parquet-go/parquet-go` and the decompressors it uses |
 | Conformance | the `reader` target and the four validator targets |

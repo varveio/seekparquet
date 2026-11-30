@@ -448,6 +448,12 @@ func TestNegativeLimitsRefused(t *testing.T) {
 	if report, err := ValidateDir(ctx, missing, ValidateOptions{Level: "other"}); !errors.Is(err, ErrInvalidRequest) || report != nil {
 		t.Fatalf("unknown level, missing directory: %v, %v", report, err)
 	}
+	if report, err := Validate(ctx, src, ValidateOptions{ManifestPath: "../m"}); !errors.Is(err, ErrInvalidRequest) || report != nil || src.reads.Load() != 0 {
+		t.Fatalf("escaping manifest path: %v, %v, %d reads", report, err, src.reads.Load())
+	}
+	if report, err := ValidateDir(ctx, missing, ValidateOptions{ManifestPath: "../m"}); !errors.Is(err, ErrInvalidRequest) || report != nil {
+		t.Fatalf("escaping manifest path, missing directory: %v, %v", report, err)
+	}
 	if _, err := ParseManifest(raw, Limits{}); err != nil {
 		t.Fatalf("zero limits: %v", err)
 	}

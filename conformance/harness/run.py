@@ -402,6 +402,15 @@ class Runner:
         else:
             self.compare_levels(resp, {level: {"result": "failed", "codes": ok_codes}})
 
+    def version_refusal(self, case):
+        """VER-1: an adapter refuses a dataset of a version pair it does not declare, on open."""
+        resp = self.a.call(self.full(case, {"op": "open"}))
+        if resp["status"] != "refused" or resp.get("code") != "unsupported_version":
+            v = case["version"]
+            raise CaseFail(f"the adapter does not declare format_version {v['format_version']} draft_revision "
+                           f"{v['draft_revision']}: open must be refused with unsupported_version, got status "
+                           f"{resp['status']}{' code ' + resp['code'] if resp.get('code') else ''}")
+
     def run_case(self, case):
         exp = case["expect"]
         if exp["status"] == "refused" or exp["status"] == "unsupported" and case.get("detect"):
@@ -481,9 +490,12 @@ def main(argv=None):
                 missing = [c for c in known_targets[t] if c not in caps]
                 if missing:
                     run_errors.append(f"hello: target {t!r} claimed without capabilities {missing}")
-        if {"format_version": suite["format_version"], "draft_revision": suite["draft_revision"]} not in supports:
-            run_errors.append(f"hello: the adapter does not support format_version {suite['format_version']} "
-                              f"draft_revision {suite['draft_revision']}")
+        required = caps_doc.get("versions", {}).get(
+            "required", [{"format_version": suite["format_version"], "draft_revision": suite["draft_revision"]}])
+        for v in required:
+            if v not in supports:
+                run_errors.append(f"hello: the adapter does not support format_version {v['format_version']} "
+                                  f"draft_revision {v['draft_revision']}")
         for t in closure(t for t in targets if t in known_targets):
             missing = [c for c in known_targets[t] if c not in caps]
             if missing and t not in targets:
@@ -528,7 +540,12 @@ def main(argv=None):
                                                           f"{lacking} not reported")
                     else:
                         try:
-                            runner.run_case(case)
+                            if case.get("version") is not None and case["version"] not in supports:
+                                # An optional version the adapter does not declare: it must refuse the dataset.
+                                rec["version_refusal"] = True
+                                runner.version_refusal(case)
+                            else:
+                                runner.run_case(case)
                             rec.update(result="pass")
                         except CaseFail as e:
                             rec.update(result="fail", message=str(e))
@@ -552,6 +569,7 @@ def main(argv=None):
         for table, key in ((by_group, r["group"]), (by_family, r["family"]),
                            (by_part, "generated" if r["generated"] else "core")):
             table.setdefault(key, {"pass": 0, "fail": 0, "skip": 0})[r["result"]] += 1
+    version_refusals = sum(1 for r in results if r.get("version_refusal"))
     ok = counts["fail"] == 0 and not run_errors and counts["pass"] > 0
     # Qualification: complete runs only; a target needs cases of its own, and every case of itself and its
     # dependencies must pass.
@@ -572,7 +590,8 @@ def main(argv=None):
                           "adapter": {k: hello.get(k) for k in
                                       ("implementation", "version", "targets", "capabilities", "supports")},
                           "selection": selection, "selected_cases_passed": ok, "qualified_targets": qualified,
-                          "targets": tstats, "counts": counts, "parts": by_part, "groups": by_group,
+                          "targets": tstats, "counts": counts, "version_refusals": version_refusals,
+                          "parts": by_part, "groups": by_group,
                           "families": by_family, "errors": run_errors,
                           "results": results}, indent=2))
     else:
@@ -596,6 +615,9 @@ def main(argv=None):
             print(f"ERROR {e}")
         print(f"{'PASSED' if ok else 'FAILED'}: {counts['pass']} passed, {counts['fail']} failed, "
               f"{counts['skip']} skipped")
+        if version_refusals:
+            print(f"VERSION: {version_refusals} cases on a version the adapter does not declare ran as "
+                  "unsupported_version refusals on open")
         if partial:
             print(f"PARTIAL RUN (filter={args.filter!r}, subset={args.subset!r}, targets={args.targets!r}): "
                   "no target qualification")

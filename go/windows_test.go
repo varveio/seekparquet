@@ -55,12 +55,12 @@ func (f *windowFile) ReadRanges(ctx context.Context, ranges []ReadRange) error {
 	}
 	return nil
 }
-func testWindows(t *testing.T, f io.ReaderAt) (*operation, *windows, *part) {
+func testWindows(t *testing.T, f io.ReaderAt) (*operation, *windows, *dataFile) {
 	t.Helper()
 	op := newOperation(context.Background(), 2)
 	op.r = &reader{concurrency: 2}
 	w := op.windows()
-	p := &part{r: op.r, name: "p", file: f}
+	p := &dataFile{r: op.r, name: "p", file: f}
 	t.Cleanup(func() { w.close(nil) })
 	return op, w, p
 }
@@ -136,7 +136,7 @@ func TestWindowsCompleteCoverage(t *testing.T) {
 		if hit, err := w.copy(p, buf, 0); hit || err != nil || !bytes.Equal(buf, bytes.Repeat([]byte{0xff}, 10)) {
 			t.Fatal("served a gap")
 		}
-		other := &part{r: p.r, name: p.name, file: bytes.NewReader([]byte("xxxxxxxxxx"))}
+		other := &dataFile{r: p.r, name: p.name, file: bytes.NewReader([]byte("xxxxxxxxxx"))}
 		if hit, _ := w.copy(other, make([]byte, 4), 0); hit {
 			t.Fatal("served another handle")
 		}
@@ -209,7 +209,7 @@ func TestWindowsHeaderAndDictionary(t *testing.T) {
 	}
 	// Install independently completed, one-byte reads of the encoded chunk.
 	for off := start; off < end; off++ {
-		x := &window{p: p, off: off, buf: make([]byte, 1), rowEnd: 3, done: make(chan struct{})}
+		x := &window{p: p.dataFile, off: off, buf: make([]byte, 1), rowEnd: 3, done: make(chan struct{})}
 		must(t, p.at(op, &st).readFull(x.buf, off))
 		close(x.done)
 		w.list = append(w.list, x)
@@ -274,7 +274,7 @@ func TestWindowsCloseJoinsWave(t *testing.T) {
 		var completed ReadStats
 		go func() {
 			st, spare := takeStats(nil)
-			w.fetch([]extent{{p, 4, 3, 3}}, true)
+			w.fetch([]extent{{p.dataFile, 4, 3, 3}}, true)
 			op.end(st)
 			completed = *st
 			dropStats(spare)

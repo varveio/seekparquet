@@ -119,6 +119,14 @@ type valueScan struct {
 	scratch []pageScratch
 	pages   []*columnPages
 	g       groupRef // the row group pages belong to
+	// part is the part of row group g. keySlot is the projection slot of
+	// the key column when the part is sliced and the scan projects it, -1
+	// otherwise, and keyPage the first row of the key page checked last,
+	// -1 for none (checkKeyPage).
+	part    *part
+	keySlot int
+	keyPage int64
+	chunks  openChunks
 }
 
 // span hands fn the rows [start, end) in batches.
@@ -132,20 +140,20 @@ func (v *valueScan) span(start, end int64, fn func(*ValueBatch) error) error {
 		if err != nil {
 			return err
 		}
-		j := sort.Search(len(p.groups), func(j int) bool { return p.groups[j].start+p.groups[j].rows > start })
+		j := sort.Search(len(p.groups), func(j int) bool { return p.groups[j].end() > start })
 		for ; j < len(p.groups) && p.groups[j].start < end; j++ {
 			grp := p.groups[j]
-			if err := v.open(p, groupRef{i, j}); err != nil {
+			from, to := grp.row(max(start, grp.start)), grp.row(min(end, grp.end()))
+			if err := v.open(p, groupRef{i, j}, from); err != nil {
 				return err
 			}
-			from, to := max(start, grp.start)-grp.start, min(end, grp.start+grp.rows)-grp.start
 			for row := from; row < to; {
 				k, err := v.load(row, to)
 				if err != nil {
 					return err
 				}
 				b := &v.b
-				b.start, b.n = grp.start+row, int(k)
+				b.start, b.n = grp.ordinal(row), int(k)
 				for c, cp := range v.pages {
 					if cp != nil {
 						at := row - cp.first
@@ -169,12 +177,34 @@ func (v *valueScan) span(start, end int64, fn func(*ValueBatch) error) error {
 
 // open opens the projected chunks of row group g of part p, unless they
 // are open.
-func (v *valueScan) open(p *part, g groupRef) error {
+func (v *valueScan) open(p *part, g groupRef, row int64) error {
 	if g == v.g {
 		return nil
 	}
+	open, owned := v.chunks.enter(p, p.groups[g.index].physical, row, v.pages)
 	v.g = g
+	v.part, v.keySlot, v.keyPage = p, -1, -1
+	if !open {
+		// Chunks open for an earlier part of the file, to read on from.
+		// The key page one holds was checked for the file's parts when it
+		// was loaded (load), so for this part too.
+		for c, name := range v.columns {
+			cp := v.pages[c]
+			v.b.kinds[c] = KindNone
+			if cp != nil {
+				v.b.kinds[c] = kindOf(cp.c.col.typ.Kind())
+			}
+			if p.sliced && name == v.r.key.Column && v.keySlot < 0 {
+				if v.keySlot = c; cp != nil && len(cp.values) > 0 {
+					v.keyPage = cp.first
+				}
+			}
+		}
+		return nil
+	}
 	if err := p.checkProjection(v.columns); err != nil {
+		v.g = groupRef{-1, 0}
+		v.chunks.reset()
 		return err
 	}
 	for c, name := range v.columns {
@@ -182,14 +212,22 @@ func (v *valueScan) open(p *part, g groupRef) error {
 			v.pages[c], v.b.kinds[c] = v.pages[first], v.b.kinds[first]
 			continue
 		}
-		cp, err := p.openColumn(v.ctx, p.groups[g.index].physical, name, v.st, &v.scratch[c])
+		if p.sliced && name == v.r.key.Column {
+			v.keySlot = c
+		}
+		scratch := &v.scratch[c]
+		if owned {
+			scratch = nil
+		}
+		cp, err := p.openColumn(v.ctx, p.groups[g.index].physical, name, v.st, scratch)
 		if err != nil {
 			v.g = groupRef{-1, 0}
+			v.chunks.reset()
 			return err
 		}
 		v.b.kinds[c] = KindNone
 		if cp != nil {
-			cp.planned = true
+			cp.planned, cp.owned = true, owned
 			v.b.kinds[c] = kindOf(cp.c.col.typ.Kind())
 		}
 		v.pages[c] = cp
@@ -202,7 +240,7 @@ func (v *valueScan) open(p *part, g groupRef) error {
 // they all hold.
 func (v *valueScan) load(row, to int64) (int64, error) {
 	if v.plan != nil {
-		v.plan.w.release(v.r.group(v.g).start + row)
+		v.plan.w.release(v.r.group(v.g).ordinal(row))
 		for _, cp := range v.pages {
 			if cp == nil || row >= cp.first && row < cp.first+int64(len(cp.values)) {
 				continue
@@ -232,16 +270,38 @@ func (v *valueScan) load(row, to int64) (int64, error) {
 	if len(v.pages) == 0 || slices.Contains(v.pages, nil) {
 		k = min(k, int64(maxValueBatch))
 	}
-	for _, cp := range v.pages {
+	for c, cp := range v.pages {
 		if cp == nil {
 			continue
 		}
 		if err := cp.load(row); err != nil {
 			return 0, err
 		}
+		if c == v.keySlot && cp.first != v.keyPage {
+			if err := v.checkKeyPage(cp); err != nil {
+				return 0, err
+			}
+			v.keyPage = cp.first
+		}
 		k = min(k, cp.first+int64(len(cp.values))-row)
 	}
 	return k, nil
+}
+
+// checkKeyPage checks the ends of the file's sliced parts on the key page
+// cp holds, which the scan decoded as a projected column of a sliced part
+// (dataFile.checkPageEnds). The scan reads no key page to check keys, but a
+// key page it decodes for its values shows a part's first and last keys
+// and the rows around them as any decoded key page does (PART-8). The keys
+// between them are not checked here: without FoldOptions.CheckKeys a fold
+// does not certify the keys of its rows, of a sliced part as of any other.
+func (v *valueScan) checkKeyPage(cp *columnPages) error {
+	i := -1 // the page's number, known when the chunk has an OffsetIndex
+	if cp.locs != nil {
+		i = pageAt(cp.locs, cp.first)
+	}
+	key := func(j int) []byte { return cp.values[j].ByteArray() }
+	return v.part.checkPageEnds(cp.c.physical, i, cp.first, len(cp.values), key)
 }
 
 // wave reads a bounded wave of projected pages from row on. It uses the
@@ -250,7 +310,7 @@ func (v *valueScan) load(row, to int64) (int64, error) {
 func (v *valueScan) wave(row int64) {
 	rp := v.plan
 	g := v.g
-	from := v.r.group(g).start + row
+	from := v.r.group(g).ordinal(row)
 	var exts []extent
 	var total int64
 	for g.part < len(v.r.parts) {

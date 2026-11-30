@@ -121,18 +121,27 @@ const minValuePageBytes = 16
 // budgetValues is swath budgetSums: discover candidates part by part, abandon
 // unaffordable candidates before opening later parts, and price the trial plan
 // before selectRows can discard transient locations. Metadata is uncharged.
+//
+// The trial is the rows accepted so far and the candidate's, up to the
+// part reached. Its price is the sum of its parts' prices, since a page is
+// counted once within a part and for each part that selects rows of it, so
+// each step plans and prices the rows of the part it reaches only: those
+// accepted there before and the candidate's piece. A span over many parts
+// is then priced in proportion to them, not to their square.
 func (d *Dataset) budgetValues(ctx context.Context, spans []RowSpan, candidates []int, columns []string, budget int64, st *ReadStats) (*Plan, []int, []FoldStatus, error) {
 	parts := d.r.parts
 	ends := make([]int64, len(parts))
 	for i, p := range parts {
 		ends[i] = p.start + p.rows
 	}
-	charged := make([]bool, len(parts))
 	status := make([]FoldStatus, len(spans))
 	var selected []int
 	var rows []RowSpan
-	var accepted *Plan
+	// accepted are the plans of the accepted rows, part by part, nil for a
+	// part that holds none, and used their price.
+	accepted := make([]*Plan, len(parts))
 	var used int64
+	var staged []*Plan
 	for _, i := range candidates {
 		t := spans[i]
 		start, end := t.Start.ordinal, t.End.ordinal
@@ -141,15 +150,14 @@ func (d *Dataset) budgetValues(ctx context.Context, spans []RowSpan, candidates 
 		floor := int64(0)
 		partFloors := make([]int64, last-first+1)
 		for j := first; j <= last; j++ {
-			if !charged[j] {
+			if accepted[j] == nil {
 				partFloors[j-first] = partValueFloor(parts[j], columns)
 				floor += partFloors[j-first]
 			}
 		}
-		trial := slices.Clone(rows)
+		staged = staged[:0]
 		from := t.Start
 		cost := used
-		var universe *Plan
 		fits := true
 		status[i] = FoldBudgetExceeded
 		for j := first; j <= last; j++ {
@@ -161,26 +169,33 @@ func (d *Dataset) budgetValues(ctx context.Context, spans []RowSpan, candidates 
 			if j < last {
 				to = d.r.pos(ends[j])
 			}
-			trial = append(trial, RowSpan{from, to})
+			// The rows of part j in the trial: those accepted before, and
+			// the candidate's.
+			trial := []RowSpan{{from, to}}
+			if before := accepted[j]; before != nil {
+				cost -= before.bytes
+				for _, sp := range before.spans {
+					trial = append(trial, d.r.rowSpan(sp.start, sp.end))
+				}
+			}
 			var planned ReadStats
 			p, err := d.PlanRows(ctx, trial, columns, &planned)
 			st.Add(planned)
 			if err != nil {
 				return nil, nil, nil, err
 			}
-			universe = p
-			var exact bool
-			cost, exact = p.ProjectedBytes()
+			staged = append(staged, p)
+			n, exact := p.ProjectedBytes()
 			if !exact {
 				status[i] = FoldUnpriced
 				fits = false
 				break
 			}
-			if cost > budget {
+			if cost += n; cost > budget {
 				fits = false
 				break
 			}
-			if !charged[j] {
+			if accepted[j] == nil {
 				// Opening a part may reveal that every projected column is absent.
 				// Remove its original floor, before that metadata was known.
 				floor -= partFloors[j-first]
@@ -189,17 +204,27 @@ func (d *Dataset) budgetValues(ctx context.Context, spans []RowSpan, candidates 
 		}
 		if fits {
 			selected, rows = append(selected, i), append(rows, t)
-			accepted, used = universe, cost
+			copy(accepted[first:], staged)
+			used = cost
 			status[i] = FoldExact
-			for j := first; j <= last; j++ {
-				charged[j] = true
-			}
 		}
 	}
-	if accepted == nil {
+	if len(selected) == 0 {
 		return nil, nil, status, nil
 	}
-	plan, err := accepted.selectRows(rows)
+	// The plan of every accepted row, of the parts' plans: their rows, and
+	// their row groups with the locations that priced them.
+	universe := &Plan{r: d.r, columns: slices.Clone(columns)}
+	var all []span
+	for _, p := range accepted {
+		if p == nil {
+			continue
+		}
+		all = append(all, p.spans...)
+		universe.groups = append(universe.groups, p.groups...)
+	}
+	universe.union(all)
+	plan, err := universe.selectRows(rows)
 	return plan, selected, status, err
 }
 

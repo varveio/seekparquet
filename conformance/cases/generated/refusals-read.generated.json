@@ -3,7 +3,7 @@
   "target": "reader",
   "generated": true,
   "generator": "generators/make_cases.py",
-  "description": "Faults a reader must detect no later than decoding the faulty data. Each request is an unbounded range whose limit covers every row (projecting the faulty column where the fault is in values), so it decodes the faulty page under any correct access path.",
+  "description": "Faults a reader must detect no later than decoding the faulty data. Each request is an unbounded range whose limit covers every row (projecting the faulty column where the fault is in values), so it decodes the faulty page under any correct access path, unless the fault names a narrower read_request that must decode it too.",
   "families": {
     "refusals-read/fault": "one case per fault that a reader must refuse no later than the read that decodes it"
   },
@@ -453,6 +453,104 @@
       "expect": {
         "status": "refused",
         "code": "key_order"
+      }
+    },
+    {
+      "id": "refusals-read/sliced-min-key-differs",
+      "description": "Part 2's min key is logs/04/, below its first selected key logs/04/f0 (and above part 1's max key and data/a.parquet's unselected row 11, logs/03/f2).",
+      "family": "refusals-read/fault",
+      "fault_id": "sliced-min-key-differs",
+      "requirements": [
+        "PART-3",
+        "CHECK-2"
+      ],
+      "dataset": "datasets/invalid/sliced-min-key-differs",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "detect": "read",
+      "request": {
+        "op": "range",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "refused",
+        "code": "bounds_mismatch"
+      }
+    },
+    {
+      "id": "refusals-read/sliced-max-key-differs",
+      "description": "Part 0's max key is logs/03/f0x, below its last selected key logs/03/f1 (and above its first key, and below data/a.parquet's unselected row 11, logs/03/f2).",
+      "family": "refusals-read/fault",
+      "fault_id": "sliced-max-key-differs",
+      "requirements": [
+        "PART-3",
+        "CHECK-2"
+      ],
+      "dataset": "datasets/invalid/sliced-max-key-differs",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "detect": "read",
+      "request": {
+        "op": "range",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "refused",
+        "code": "bounds_mismatch"
+      }
+    },
+    {
+      "id": "refusals-read/sliced-cut-in-group-start",
+      "description": "Part 3 selects rows 7-10 of data/r.parquet (d d e e): row 6, also d, is outside it, in the same two-row key page as row 7. Bounds are exact.",
+      "family": "refusals-read/fault",
+      "fault_id": "sliced-cut-in-group-start",
+      "requirements": [
+        "PART-8",
+        "CHECK-2"
+      ],
+      "dataset": "datasets/invalid/sliced-cut-in-group-start",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "detect": "read",
+      "request": {
+        "op": "range",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "refused",
+        "code": "bounds_mismatch"
+      }
+    },
+    {
+      "id": "refusals-read/sliced-bound-on-decoded-page",
+      "description": "data/x.parquet (two-row key pages) is named by two one-row entries: row 0 (k/00, bounds k/00) and row 1 (k/01, declared bounds k/01x), then data/y.parquet. A read of [k/00, k/01) routes to the first entry only, but decodes the key page that holds the second entry's row, and so its bound.",
+      "family": "refusals-read/fault",
+      "fault_id": "sliced-bound-on-decoded-page",
+      "requirements": [
+        "PART-3",
+        "CHECK-2"
+      ],
+      "dataset": "datasets/invalid/sliced-bound-on-decoded-page",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "detect": "read",
+      "request": {
+        "op": "range",
+        "limit": 100000,
+        "start_base64": "ay8wMA==",
+        "end_base64": "ay8wMQ=="
+      },
+      "expect": {
+        "status": "refused",
+        "code": "bounds_mismatch"
       }
     }
   ]

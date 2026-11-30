@@ -132,6 +132,35 @@ func PublishPart(ops Ops, temporary, final string) error {
 	return nil
 }
 
+// checkInstalled requires the file of each entry, once per file, to be a
+// regular file of the size its entry gives it. The entries are valid
+// (MarshalManifest): a file that is not sliced is named by its one entry,
+// and only the paths of sliced files are kept to check each once.
+func checkInstalled(root *os.Root, entries []seekparquet.PartEntry) error {
+	var checked map[string]bool
+	for _, e := range entries {
+		p := e.File
+		if e.Sliced() {
+			if checked[p.Path] {
+				continue
+			}
+			if checked == nil {
+				checked = map[string]bool{}
+			}
+			checked[p.Path] = true
+		}
+
+		fi, err := root.Lstat(filepath.FromSlash(p.Path))
+		if err != nil {
+			return fmt.Errorf("commit: part %s: %w", p.Path, err)
+		}
+		if !fi.Mode().IsRegular() || fi.Size() != p.Bytes {
+			return fmt.Errorf("commit: part %s is not a regular file of %d bytes", p.Path, p.Bytes)
+		}
+	}
+	return nil
+}
+
 // Commit publishes the manifest of parts already installed under the root
 // (by PublishPart) and never changed afterwards (COMMIT-2). It marshals m
 // (MarshalManifest, which refuses a manifest this module would not read),
@@ -157,14 +186,8 @@ func Commit(ops Ops, m seekparquet.Manifest) (installed bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	for _, p := range m.Parts {
-		fi, err := ops.Root.Lstat(filepath.FromSlash(p.Path))
-		if err != nil {
-			return false, fmt.Errorf("commit: part %s: %w", p.Path, err)
-		}
-		if !fi.Mode().IsRegular() || fi.Size() != p.Bytes {
-			return false, fmt.Errorf("commit: part %s is not a regular file of %d bytes", p.Path, p.Bytes)
-		}
+	if err := checkInstalled(ops.Root, m.Parts); err != nil {
+		return false, err
 	}
 	var nonce [8]byte
 	_, _ = rand.Read(nonce[:])

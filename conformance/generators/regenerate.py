@@ -85,14 +85,19 @@ def structure(rec):
         try:
             m = json.loads(mpath.read_text(encoding="utf-8"))
             parts = m.get("parts", []) if isinstance(m, dict) else []
-            L.append(f"manifest: format_version {m.get('format_version') if isinstance(m, dict) else '?'}, "
+            revision = ""  # shown for manifests other than draft revision 1, so revision 1 summaries stay as they were
+            if isinstance(m, dict) and m.get("draft_revision", 1) != 1:
+                revision = f", draft_revision {m.get('draft_revision')!r}"
+            L.append(f"manifest: format_version {m.get('format_version') if isinstance(m, dict) else '?'}{revision}, "
                      f"{len(parts)} parts")
             for i, p in enumerate(parts):
                 try:
                     bounds = f"{fmt_key(p['min_key_base64'])} .. {fmt_key(p['max_key_base64'])}"
                 except Exception:  # noqa: BLE001 - invalid on purpose
                     bounds = f"{p.get('min_key_base64')!r} .. {p.get('max_key_base64')!r} (not decodable)"
-                L.append(f"  part {i}: {p.get('path')!r}, rows {p.get('rows')}, bytes {p.get('bytes')}, keys {bounds}")
+                sliced = "".join(f", {k} {p[k]!r}" for k in ("first_row", "file_rows") if k in p)
+                L.append(f"  part {i}: {p.get('path')!r}, rows {p.get('rows')}{sliced}, bytes {p.get('bytes')}, "
+                         f"keys {bounds}")
         except Exception as e:  # noqa: BLE001
             L.append(f"manifest: not parseable as intended ({type(e).__name__})")
     else:

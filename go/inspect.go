@@ -129,7 +129,7 @@ func InspectKeyPages(r io.ReaderAt, size int64, keyColumn string) ([]KeyPage, er
 			return nil, err
 		}
 		for _, page := range index.pages {
-			pages = append(pages, KeyPage{RowGroup: g.physical, FirstRow: g.start + page.first, Rows: page.rows, Min: page.lo, Max: page.hi})
+			pages = append(pages, KeyPage{RowGroup: g.physical, FirstRow: g.ordinal(page.first), Rows: page.rows, Min: page.lo, Max: page.hi})
 		}
 	}
 	return pages, nil

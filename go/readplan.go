@@ -61,13 +61,13 @@ func (r *reader) newReadPlan(ctx context.Context, columns []string, spans []span
 // from the page when no window holds it, or the next wave when the scan
 // has reached the latest one.
 func (rp *readPlan) page(s *scan, k *keyPages, i int) {
-	ordinal := s.r.group(k.g).start + k.index.pages[i].first
+	ordinal := s.r.group(k.g).bound(k.index.pages[i].first)
 	// The rows before the page decoded before this one are passed: a seek
 	// may decode a page and then return to the one before it (resume).
 	rp.w.release(min(rp.prev, ordinal))
 	rp.prev = ordinal
 	loc := k.index.pages[i].pageLoc
-	if !rp.w.holds(k.part, loc.offset, loc.size) {
+	if !rp.w.holds(k.part.dataFile, loc.offset, loc.size) {
 		rp.wave(s, k.g, ordinal)
 	}
 }
@@ -133,7 +133,7 @@ func (rp *readPlan) wave(s *scan, g groupRef, from int64) {
 // ordinal lo on, the scan reads, as dataset ordinals, and reports whether
 // no later group holds any.
 func (rp *readPlan) rows(grp *group, lo int64) (ranges [][2]int64, done bool) {
-	ge := grp.start + grp.rows
+	ge := grp.end()
 	if rp.spans == nil {
 		hi := ge
 		if rp.end >= 0 {
@@ -251,15 +251,15 @@ func (rp *readPlan) pageUnits(p *part, g groupRef, ranges [][2]int64, cols []uni
 	keys := cols[0].locs
 	var units []unit
 	totalBytes, descriptors := int64(0), 0
-	groupEnd := grp.start + grp.rows
+	groupEnd := grp.end()
 	// Extents include headers: conservatively leave anything larger than
 	// PageBytes to demand, which checks the header before reading further.
 	// In particular, do not fetch later pages past a possible limit error.
 	maxExtent := rp.r.limits.PageBytes
 	for _, rg := range ranges {
-		a, b := rg[0]-grp.start, rg[1]-grp.start
+		a, b := grp.row(rg[0]), grp.row(rg[1])
 		for a < b {
-			u := unit{from: grp.start + a}
+			u := unit{from: grp.ordinal(a)}
 			hi := b
 			if keys != nil {
 				kp := pageAt(keys, a)
@@ -283,7 +283,7 @@ func (rp *readPlan) pageUnits(p *part, g groupRef, ranges [][2]int64, cols []uni
 						size = min(readWindowBytes, maxExtent)
 					}
 					if size <= maxExtent {
-						u.exts = append(u.exts, extent{p, col.start, size, groupEnd})
+						u.exts = append(u.exts, extent{p.dataFile, col.start, size, groupEnd})
 					}
 					continue
 				}
@@ -291,14 +291,14 @@ func (rp *readPlan) pageUnits(p *part, g groupRef, ranges [][2]int64, cols []uni
 					if col.locs[0].offset-col.start > maxExtent {
 						return append(units, unit{stop: true})
 					}
-					u.exts = append(u.exts, extent{p, col.start, col.locs[0].offset - col.start, groupEnd})
+					u.exts = append(u.exts, extent{p.dataFile, col.start, col.locs[0].offset - col.start, groupEnd})
 				}
 				for j := max(col.next, pageAt(col.locs, a)); j < len(col.locs) && col.locs[j].first < hi; j++ {
 					loc := col.locs[j]
 					if loc.size > maxExtent {
 						return append(units, unit{stop: true})
 					}
-					u.exts = append(u.exts, extent{p, loc.offset, loc.size, grp.start + loc.first + loc.rows})
+					u.exts = append(u.exts, extent{p.dataFile, loc.offset, loc.size, grp.bound(loc.first + loc.rows)})
 					col.next = j + 1
 					if descriptors+len(u.exts) >= MaxReadRanges {
 						return append(units, u, unit{stop: true})
@@ -324,7 +324,7 @@ func (rp *readPlan) pageUnits(p *part, g groupRef, ranges [][2]int64, cols []uni
 // page locations the Dataset keeps, or else those of the OffsetIndex held
 // in the part's retained metadata, decoded and checked only as locations;
 // nil when none are at hand.
-func (p *part) planLocs(phys int, col leaf, start, end int64) []pageLoc {
+func (p *dataFile) planLocs(phys int, col leaf, start, end int64) []pageLoc {
 	if col.index == p.key.index {
 		if index := p.index[phys].Load(); index != nil {
 			locs := make([]pageLoc, len(index.pages))

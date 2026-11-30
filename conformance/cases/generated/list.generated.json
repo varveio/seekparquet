@@ -8,7 +8,8 @@
     "list/delimiter-semantics": "rollups, rows, delimiters and prefixes on the folder-like delimiter dataset",
     "list/bounds-and-after": "end, row cursors and prefix cursors applied to candidate keys",
     "list/other-datasets": "listings over the multipart, binary-keys, shortened-bounds and empty datasets",
-    "list/part-extensions": "listings of a manifest whose parts carry extensions answer as without them"
+    "list/part-extensions": "listings of a manifest whose parts carry extensions answer as without them",
+    "list/sliced": "delimited listings over draft revision 2 sliced entries; rows no entry selects make no entry and no common prefix"
   },
   "cases": [
     {
@@ -3530,6 +3531,717 @@
           {
             "kind": "prefix",
             "key_base64": "bG9ncy8yMDI2LzAyLw=="
+          }
+        ]
+      }
+    },
+    {
+      "id": "list/sliced-entries/root-2f",
+      "family": "list/sliced",
+      "requirements": [
+        "LIST-2",
+        "LIST-3",
+        "LIST-4",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-entries",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "list",
+        "delimiter_base64": "Lw==",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "prefix",
+            "key_base64": "bG9ncy8="
+          },
+          {
+            "kind": "prefix",
+            "key_base64": "enov"
+          }
+        ]
+      }
+    },
+    {
+      "id": "list/sliced-entries/logs/-2f",
+      "family": "list/sliced",
+      "requirements": [
+        "LIST-2",
+        "LIST-3",
+        "LIST-4",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1",
+        "LIST-8"
+      ],
+      "dataset": "datasets/sliced-entries",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "list",
+        "prefix_base64": "bG9ncy8=",
+        "delimiter_base64": "Lw==",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "prefix",
+            "key_base64": "bG9ncy8wMC8="
+          },
+          {
+            "kind": "prefix",
+            "key_base64": "bG9ncy8wMS8="
+          },
+          {
+            "kind": "prefix",
+            "key_base64": "bG9ncy8wMi8="
+          },
+          {
+            "kind": "prefix",
+            "key_base64": "bG9ncy8wMy8="
+          },
+          {
+            "kind": "prefix",
+            "key_base64": "bG9ncy8wNC8="
+          },
+          {
+            "kind": "prefix",
+            "key_base64": "bG9ncy8wNS8="
+          },
+          {
+            "kind": "prefix",
+            "key_base64": "bG9ncy8wNi8="
+          },
+          {
+            "kind": "prefix",
+            "key_base64": "bG9ncy8wNy8=",
+            "exact": {
+              "offset": 0,
+              "values": [
+                {
+                  "int": "32"
+                }
+              ]
+            }
+          },
+          {
+            "kind": "prefix",
+            "key_base64": "bG9ncy8wOC8="
+          }
+        ]
+      }
+    },
+    {
+      "id": "list/sliced-entries/logs/03/-2f",
+      "family": "list/sliced",
+      "requirements": [
+        "LIST-2",
+        "LIST-3",
+        "LIST-4",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-entries",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "list",
+        "prefix_base64": "bG9ncy8wMy8=",
+        "delimiter_base64": "Lw==",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9mMA==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "9"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9mMQ==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "10"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9mMXg=",
+            "offset": 0,
+            "values": [
+              {
+                "int": "30"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9n",
+            "offset": 0,
+            "values": [
+              {
+                "int": "31"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "list/sliced-entries/logs/07-2f",
+      "family": "list/sliced",
+      "requirements": [
+        "LIST-2",
+        "LIST-3",
+        "LIST-4",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1",
+        "LIST-8"
+      ],
+      "dataset": "datasets/sliced-entries",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "list",
+        "prefix_base64": "bG9ncy8wNw==",
+        "delimiter_base64": "Lw==",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "prefix",
+            "key_base64": "bG9ncy8wNy8=",
+            "exact": {
+              "offset": 0,
+              "values": [
+                {
+                  "int": "32"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "list/sliced-entries/logs/-2f-end-logs/03/g",
+      "family": "list/sliced",
+      "requirements": [
+        "LIST-2",
+        "LIST-3",
+        "LIST-4",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-entries",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "list",
+        "prefix_base64": "bG9ncy8=",
+        "delimiter_base64": "Lw==",
+        "end_base64": "bG9ncy8wMy9n",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "prefix",
+            "key_base64": "bG9ncy8wMC8="
+          },
+          {
+            "kind": "prefix",
+            "key_base64": "bG9ncy8wMS8="
+          },
+          {
+            "kind": "prefix",
+            "key_base64": "bG9ncy8wMi8="
+          },
+          {
+            "kind": "prefix",
+            "key_base64": "bG9ncy8wMy8="
+          }
+        ]
+      }
+    },
+    {
+      "id": "list/sliced-entries/logs/09/-2f",
+      "family": "list/sliced",
+      "requirements": [
+        "LIST-2",
+        "LIST-3",
+        "LIST-4",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-entries",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "list",
+        "prefix_base64": "bG9ncy8wOS8=",
+        "delimiter_base64": "Lw==",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": []
+      }
+    },
+    {
+      "id": "list/sliced-repeated/root-2f",
+      "family": "list/sliced",
+      "requirements": [
+        "LIST-2",
+        "LIST-3",
+        "LIST-4",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-repeated",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "list",
+        "delimiter_base64": "Lw==",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "YQ==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "0"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "YQ==",
+            "offset": 1,
+            "values": [
+              {
+                "int": "1"
+              }
+            ]
+          },
+          {
+            "kind": "prefix",
+            "key_base64": "Yi8="
+          },
+          {
+            "kind": "row",
+            "key_base64": "Yw==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "5"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ZA==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "6"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ZA==",
+            "offset": 1,
+            "values": [
+              {
+                "int": "7"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ZA==",
+            "offset": 2,
+            "values": [
+              {
+                "int": "8"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ZQ==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "9"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ZQ==",
+            "offset": 1,
+            "values": [
+              {
+                "int": "10"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "list/sliced-repeated/root-78",
+      "family": "list/sliced",
+      "requirements": [
+        "LIST-2",
+        "LIST-3",
+        "LIST-4",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1",
+        "LIST-8"
+      ],
+      "dataset": "datasets/sliced-repeated",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "list",
+        "delimiter_base64": "eA==",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "YQ==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "0"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "YQ==",
+            "offset": 1,
+            "values": [
+              {
+                "int": "1"
+              }
+            ]
+          },
+          {
+            "kind": "prefix",
+            "key_base64": "Yi94",
+            "exact": {
+              "offset": 0,
+              "values": [
+                {
+                  "int": "100"
+                }
+              ]
+            }
+          },
+          {
+            "kind": "row",
+            "key_base64": "Yw==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "5"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ZA==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "6"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ZA==",
+            "offset": 1,
+            "values": [
+              {
+                "int": "7"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ZA==",
+            "offset": 2,
+            "values": [
+              {
+                "int": "8"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ZQ==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "9"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ZQ==",
+            "offset": 1,
+            "values": [
+              {
+                "int": "10"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "list/sliced-stamped-2/root-2f",
+      "family": "list/sliced",
+      "requirements": [
+        "LIST-2",
+        "LIST-3",
+        "LIST-4",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "list",
+        "delimiter_base64": "Lw==",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "prefix",
+            "key_base64": "ay8="
+          }
+        ]
+      }
+    },
+    {
+      "id": "list/sliced-stamped-2/k/0-78",
+      "family": "list/sliced",
+      "requirements": [
+        "LIST-2",
+        "LIST-3",
+        "LIST-4",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "list",
+        "prefix_base64": "ay8w",
+        "delimiter_base64": "eA==",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "ay8wMQ==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "1"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wMg==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "2"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wMw==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "3"
+              }
+            ]
+          },
+          {
+            "kind": "prefix",
+            "key_base64": "ay8wNHg="
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wNg==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "6"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wNw==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "7"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wOA==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "8"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "list/revision-2-unsliced/root-2f",
+      "family": "list/sliced",
+      "requirements": [
+        "LIST-2",
+        "LIST-3",
+        "LIST-4",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/revision-2-unsliced",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "list",
+        "delimiter_base64": "Lw==",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "prefix",
+            "key_base64": "cC8="
+          },
+          {
+            "kind": "prefix",
+            "key_base64": "cS8="
           }
         ]
       }

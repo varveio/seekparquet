@@ -99,7 +99,7 @@ func verified(t testing.TB, dir string, opt OpenOptions) *Dataset {
 // with their manifest bounds when bounded.
 func openPartsOf(t testing.TB, dir string, n int, key Key, bounded bool, opt OpenOptions) (*reader, error) {
 	t.Helper()
-	var bounds []PartInfo
+	var bounds []PartEntry
 	if bounded {
 		d := open(t, dir, OpenOptions{})
 		bounds = d.Metadata().Parts

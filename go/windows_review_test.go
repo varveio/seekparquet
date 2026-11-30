@@ -383,7 +383,7 @@ func TestProjectedWindowsKeepEarlierColumns(t *testing.T) {
 			d.r.projectWindows(w, p, []position{{groupRef{}, 0}}, cols)
 			for _, name := range cols {
 				loc := (*p.locs[0][p.leaves[name].index].Load())[0]
-				held := w.holds(p, loc.offset, loc.size)
+				held := w.holds(p.dataFile, loc.offset, loc.size)
 				want := name == "a" || name == "b"
 				if held != want {
 					t.Fatalf("%s held %v, want %v; batches %v", name, held, want, src.batches)

@@ -60,7 +60,7 @@ func (r *reader) newScan(ctx context.Context, end []byte, st *ReadStats) *scan {
 // offset returns the current row's offset in its group.
 func (s *scan) offset() int64 { return s.ordinal() - s.groupStart }
 
-func (s *scan) ordinal() int64 { return s.r.group(s.g).start + s.row }
+func (s *scan) ordinal() int64 { return s.r.group(s.g).ordinal(s.row) }
 
 // at returns the current row's position, for reading its values.
 func (s *scan) at() position { return position{s.g, s.row} }
@@ -91,13 +91,11 @@ func (s *scan) seek(from []byte, inclusive bool) error {
 		if err := s.syntheticPages(); err != nil {
 			return err
 		}
-		s.kp.page = pageKeys{}
-		s.kp.at = s.kp.index.pageAt(s.row) - 1
-		s.kp.next = 0
+		s.kp.before(s.kp.index.pageAt(s.row))
 		s.synthetic = false
 	}
 	g, ok := s.forward(from, inclusive)
-	if ok && g != s.g && s.kp.at+1 < len(s.kp.index.pages) {
+	if ok && g != s.g && s.kp.at+1 < s.kp.end {
 		// Leaving the scan's group skips the rest of its pages by its
 		// index, as the seek that found none there would.
 		s.stats.PageIndexSeeks++
@@ -156,7 +154,7 @@ func (s *scan) forward(from []byte, inclusive bool) (groupRef, bool) {
 	}
 	g, index := s.g, s.kp.index
 	for hops := 0; ; hops++ {
-		if reaches(index.pages[len(index.pages)-1].hi, from, inclusive) {
+		if _, end := index.selected(s.r.group(g)); reaches(index.pages[end-1].hi, from, inclusive) {
 			return g, s.lands(g, index, from, inclusive)
 		}
 		if g = g.next(); hops == indexAhead || g.index >= len(s.r.parts[g.part].groups) || s.end != nil && s.r.startsAtOrAfter(g, s.end) {
@@ -186,7 +184,7 @@ var testRouteOnly bool
 // (shortened, conservative or not monotone) report false.
 func (s *scan) lands(g groupRef, index *groupIndex, from []byte, inclusive bool) bool {
 	above := func(key []byte) bool { return s.r.above(key, from, inclusive) }
-	if above(index.pages[len(index.pages)-1].lo) {
+	if _, end := index.selected(s.r.group(g)); above(index.pages[end-1].lo) {
 		return true
 	}
 	p := s.r.parts[g.part]
@@ -198,7 +196,8 @@ func (s *scan) lands(g groupRef, index *groupIndex, from []byte, inclusive bool)
 		return above(*first)
 	}
 	if index = s.indexAtHand(next); index != nil {
-		return above(index.pages[0].lo)
+		first, _ := index.selected(s.r.group(next))
+		return above(index.pages[first].lo)
 	}
 	return false
 }
@@ -272,7 +271,7 @@ func (s *scan) seekOrdinal(ordinal int64) error {
 	if ok, err := s.open(g); !ok || err != nil {
 		return err
 	}
-	row := ordinal - s.r.group(s.g).start
+	row := s.r.group(s.g).row(ordinal)
 	key, err := s.kp.seekRow(row)
 	if err != nil {
 		return err

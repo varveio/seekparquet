@@ -15,6 +15,11 @@ checks in parquet_rules.py. Full validation also decodes all value columns.
 These scans may detect faults earlier than an indexed reader must, which the
 protocol allows.
 
+Draft revision 2 sliced entries are read as the rows first_row to
+first_row + rows - 1 of their part file; each file is checked once however many
+entries name it. --draft-revisions 1 makes it a draft revision 1 reader, to
+check how the suite treats an adapter without draft revision 2.
+
 It shares no query code with oracle.py, so agreement between the two is a check
 on the expected answers. It needs pyarrow and jsonschema
 (generators/requirements.txt).
@@ -22,6 +27,7 @@ on the expected answers. It needs pyarrow and jsonschema
 
 from __future__ import annotations
 
+import argparse
 import base64
 import binascii
 import hashlib
@@ -44,7 +50,7 @@ sys.path.insert(0, str(CONF))
 import parquet_rules as rules  # noqa: E402
 
 SCHEMA = json.loads((CONF.parent / "spec" / "manifest.schema.json").read_text(encoding="utf-8"))
-SUPPORTED = [(0, 1)]
+SUPPORTED = [(0, 1), (0, 2)]
 MAX_INT = (1 << 63) - 1
 LEVELS = ["structural", "profile", "full"]
 
@@ -158,12 +164,18 @@ def load_manifest(root: Path):
     errs = list(jsonschema.Draft202012Validator(SCHEMA).iter_errors(m))
     if errs:
         raise Refusal("invalid_manifest", errs[0].message)
-    paths = set()
+    if dr == 1 and any("first_row" in p or "file_rows" in p for p in m["parts"]):
+        raise Refusal("invalid_manifest", "first_row and file_rows are members of draft revision 2 only (MAN-3)")
+    by_path = {}
     bounds = []
     for p in m["parts"]:
-        if not path_ok(p["path"]) or p["path"] in paths:
+        if not path_ok(p["path"]):
             raise Refusal("invalid_manifest", f"path {p['path']!r}")
-        paths.add(p["path"])
+        if ("first_row" in p) != ("file_rows" in p):
+            raise Refusal("invalid_manifest", "first_row and file_rows appear together (PART-6)")
+        if "first_row" in p and p["first_row"] + p["rows"] > p["file_rows"]:
+            raise Refusal("invalid_manifest", "first_row + rows exceeds file_rows (PART-6)")
+        by_path.setdefault(p["path"], []).append(p)
         try:
             lo, hi = canonical_b64(p["min_key_base64"]), canonical_b64(p["max_key_base64"])
         except (ValueError, binascii.Error):
@@ -171,10 +183,32 @@ def load_manifest(root: Path):
         if not lo or not hi:
             raise Refusal("invalid_manifest", "empty key")
         bounds.append((lo, hi))
+    for path, entries in by_path.items():
+        check_file_entries(path, entries)
     for i, (lo, hi) in enumerate(bounds):
         if lo > hi or (i and bounds[i - 1][1] >= lo):
             raise Refusal("invalid_manifest", f"part bounds not ascending and disjoint at part {i} (PART-4)")
     return m, bounds
+
+
+def is_sliced(entry):
+    return "first_row" in entry
+
+
+def check_file_entries(path, entries):
+    """PART-1 and PART-7 for the entries that name one path, in manifest order."""
+    if len(entries) == 1:
+        return
+    if not all(is_sliced(e) for e in entries):
+        raise Refusal("invalid_manifest", f"path {path!r} is named twice, and not only by sliced entries (PART-1)")
+    first = entries[0]
+    for e in entries[1:]:
+        for member in ("bytes", "file_rows", "sha256"):
+            if e.get(member) != first.get(member):
+                raise Refusal("invalid_manifest", f"entries of {path!r} disagree on {member} (PART-7)")
+    for a, b in zip(entries, entries[1:]):
+        if a["first_row"] + a["rows"] > b["first_row"]:
+            raise Refusal("invalid_manifest", f"row ranges of {path!r} overlap or descend (PART-7)")
 
 
 # --------------------------------------------------------------------------
@@ -237,8 +271,13 @@ def decoding():
 
 
 class Part:
+    """A part file, checked once however many entries name it (CHECK-1)."""
+
     def __init__(self, root, entry, manifest):
-        self.entry = entry
+        # Every entry that names the file agrees on bytes and file_rows (PART-7), so any of them describes it.
+        self.rows = entry["file_rows"] if is_sliced(entry) else entry["rows"]
+        self.keys = None  # every key of the file, once the read-time checks of all its row groups passed
+        self.entries = []  # the manifest entries that name the file
         self.key_name = manifest["key"]["column"]
         self.unique = manifest["key"]["unique"]
         rel = entry["path"]
@@ -269,8 +308,8 @@ class Part:
         num_rows = self.pf.meta.get(pm.FMD_NUM_ROWS)
         if rows != num_rows:
             raise Refusal("invalid_footer", f"{rel}: row groups hold {rows} rows, footer says {num_rows}")
-        if num_rows != entry["rows"]:
-            raise Refusal("part_mismatch", f"{rel}: rows {num_rows} != {entry['rows']}")
+        if num_rows != self.rows:
+            raise Refusal("part_mismatch", f"{rel}: rows {num_rows} != {self.rows} (file_rows of a sliced entry)")
         self.check_stamps(manifest)
         self.check_key()
         for ri, rg in enumerate(self.pf.row_groups):
@@ -284,8 +323,10 @@ class Part:
     def check_stamps(self, m):
         want = {"seekparquet.format_version": str(m["format_version"]), "seekparquet.schema_id": m["schema_id"],
                 "seekparquet.key_column": m["key"]["column"], "seekparquet.key_unique": str(m["key"]["unique"]).lower()}
+        revisions = None
         if m["format_version"] == 0:
-            want["seekparquet.draft_revision"] = str(m["draft_revision"])
+            # STAMP-2: a draft revision 2 manifest accepts parts stamped 1 or 2.
+            revisions = ["1", "2"] if m["draft_revision"] == 2 else [str(m["draft_revision"])]
         got = {}
         for e in self.pf.meta.items_of(pm.FMD_KV):
             k = e.get(pm.KV_KEY, b"")
@@ -298,6 +339,9 @@ class Part:
         for k, v in want.items():
             if got.get(k) != v:
                 raise Refusal("stamp_mismatch", f"{k}: {got.get(k)!r} != {v!r}")
+        if revisions is not None and got.get("seekparquet.draft_revision") not in revisions:
+            raise Refusal("stamp_mismatch", f"seekparquet.draft_revision: {got.get('seekparquet.draft_revision')!r} "
+                                            f"not in {revisions}")
         if m["format_version"] != 0 and "seekparquet.draft_revision" in got:
             raise Refusal("stamp_mismatch", "draft_revision on a non-draft file")
 
@@ -407,6 +451,48 @@ class Part:
                 raise Refusal("invalid_page_index", "keys outside page bounds (RG-5)")
         return prev, keys
 
+    def checked_keys(self):
+        """Every key of the file in file order, after the read-time checks (CHECK-2) of every row group, which
+        hold for the whole file whichever of its rows are selected (section 5)."""
+        if self.keys is None:
+            prev, keys = None, []
+            for ri, rg in enumerate(self.pf.row_groups):
+                if not rg.get(pm.RG_NUM_ROWS):
+                    continue
+                intervals, mins, maxs = self.index_checks(ri)
+                prev, group_keys = self.key_checks(ri, intervals, mins, maxs, prev)
+                keys += group_keys
+            self.keys = keys
+        return self.keys
+
+
+class Entry:
+    """A manifest entry: rows first_row to first_row + rows - 1 of a part file."""
+
+    def __init__(self, part, manifest_entry, bounds):
+        self.part = part
+        self.first_row = manifest_entry.get("first_row", 0)
+        self.rows = manifest_entry["rows"]
+        self.sliced = is_sliced(manifest_entry)
+        self.lo, self.hi = bounds
+
+    def keys(self):
+        return self.part.checked_keys()[self.first_row:self.first_row + self.rows]
+
+    def check_bounds(self):
+        """PART-3 (the exact first and last selected keys) and, for a sliced entry, PART-8 (no group of equal keys
+        divided at either cut): bounds_mismatch."""
+        keys = self.keys()
+        if keys[0] != self.lo or keys[-1] != self.hi:
+            raise Refusal("bounds_mismatch", "manifest bounds differ from the entry's first and last keys")
+        if self.sliced:
+            file_keys = self.part.checked_keys()
+            end = self.first_row + self.rows
+            if self.first_row > 0 and not file_keys[self.first_row - 1] < self.lo:
+                raise Refusal("bounds_mismatch", "the entry's first row continues a group of equal keys (PART-8)")
+            if end < len(file_keys) and not file_keys[end] > self.hi:
+                raise Refusal("bounds_mismatch", "the entry's last row's group continues after it (PART-8)")
+
 
 class Dataset:
     def __init__(self, root):
@@ -416,7 +502,15 @@ class Dataset:
         self.rows = {}
         self.colcache = {}
         self.manifest, self.bounds = load_manifest(self.root)
-        self.parts = [Part(self.root, e, self.manifest) for e in self.manifest["parts"]]
+        self.unique = self.manifest["key"]["unique"]
+        files = {}  # path -> Part: one per file, however many entries name it
+        self.entries = []
+        for e, bounds in zip(self.manifest["parts"], self.bounds):
+            if e["path"] not in files:
+                files[e["path"]] = Part(self.root, e, self.manifest)
+            self.entries.append(Entry(files[e["path"]], e, bounds))
+            files[e["path"]].entries.append(self.entries[-1])
+        self.parts = list(files.values())
         sigs = {}
         for p in self.parts:
             for name, _el, sig, _l in p.fields:
@@ -434,27 +528,30 @@ class Dataset:
                 if rg.get(pm.RG_NUM_ROWS):
                     p.index_checks(ri)
 
-    def profile(self, selected=None):
-        """Read every key page in dataset order (also used to serve queries)."""
+    def entry_keys(self, selected):
+        """[(entry index, its selected keys)] for the entries in selected, in manifest order, after the read-time
+        checks: every row group of their files, key order from one entry's last selected key to the next one's
+        first (KEY-3), and the bounds and PART-8 of every sliced entry of those files, selected or not: this
+        adapter decodes every key page of a file it reads, so every sliced end lies on a decoded page (CHECK-2)."""
+        out = []
         prev = None
-        all_rows = []
-        for pi, p in enumerate(self.parts):
-            if selected is not None and pi not in selected:
-                continue
-            part_keys = []
-            for ri, rg in enumerate(p.pf.row_groups):
-                if not rg.get(pm.RG_NUM_ROWS):
-                    continue
-                intervals, mins, maxs = p.index_checks(ri)
-                prev, keys = p.key_checks(ri, intervals, mins, maxs, prev)
-                part_keys += keys
-            all_rows.append(part_keys)
-        return all_rows
+        for ei in selected:
+            entry = self.entries[ei]
+            keys = entry.keys()
+            if prev is not None and (keys[0] < prev or self.unique and keys[0] == prev):
+                raise Refusal("key_order", f"entry {ei} starts at {keys[0]!r} after {prev!r}")
+            for sibling in entry.part.entries:
+                if sibling.sliced:
+                    sibling.check_bounds()
+            prev = keys[-1]
+            out.append((ei, keys))
+        return out
 
-    def first_last(self, all_rows):
-        for (lo, hi), keys in zip(self.bounds, all_rows):
-            if keys[0] != lo or keys[-1] != hi:
-                raise Refusal("bounds_mismatch", "manifest bounds differ from the part's keys")
+    def profile(self):
+        """Validation at the profile level: every key of every file, and every entry's bounds (PART-3, PART-8)."""
+        self.entry_keys(range(len(self.entries)))
+        for entry in self.entries:
+            entry.check_bounds()
 
     def full(self):
         tables = []
@@ -467,12 +564,12 @@ class Dataset:
                 t = pq.read_table(pa.BufferReader(rules.arrow_bytes(p.pf, selected)), use_threads=False)
                 for c in t.columns:
                     c.combine_chunks()
-            if any(len(c) != p.entry["rows"] for c in t.columns):
+            if any(len(c) != p.rows for c in t.columns):
                 raise Refusal("invalid_parquet", "column row count")
             tables.append(t)
         return tables
 
-    def needed_parts(self, req):
+    def needed_entries(self, req):
         """Use manifest bounds to avoid decoding keys a request cannot need."""
         prefix = b64arg(req, "prefix_base64")
         start = b64arg(req, "start_base64")
@@ -489,7 +586,7 @@ class Dataset:
         if upper_bounds and lower >= min(upper_bounds):
             return ()
         selected = []
-        for pi, (lo, hi) in enumerate(self.bounds):
+        for ei, (lo, hi) in enumerate(self.bounds):
             if start is not None and (hi < start or req.get("start_exclusive", False) and hi == start):
                 continue
             if end is not None and lo >= end or prefix is not None and hi < prefix or upper is not None and lo >= upper:
@@ -499,34 +596,27 @@ class Dataset:
                     continue
                 if cursor[0] == "prefix" and lo.startswith(cursor[1]) and hi.startswith(cursor[1]):
                     continue
-            selected.append(pi)
+            selected.append(ei)
         return tuple(selected)
 
     def load(self, req):
-        """Read keys of candidate parts; value decoding is projection-dependent."""
-        selected = self.needed_parts(req)
+        """Read keys of candidate entries; value decoding is projection-dependent. A row's position is its part
+        file and its index in the file."""
+        selected = self.needed_entries(req)
         if selected in self.read_state:
             raise self.read_state[selected]
         if selected in self.rows:
             return self.rows[selected]
         try:
-            self.profile(selected)
-            tables = {}
-            for pi in selected:
-                p = self.parts[pi]
-                with decoding():
-                    tables[pi] = pq.read_table(pa.BufferReader(rules.arrow_bytes(p.pf, {p.key_leaf})),
-                                               columns=[p.key_name], use_threads=False)
+            selected_keys = self.entry_keys(selected)
         except (Refusal, rules.RuleError, NotSupported) as r:
             self.read_state[selected] = r
             raise
         rows = []
-        for pi, t in tables.items():
-            keys = t.column(self.manifest["key"]["column"]).combine_chunks()
-            if pa.types.is_string(keys.type) or pa.types.is_large_string(keys.type):
-                keys = keys.view(pa.binary() if pa.types.is_string(keys.type) else pa.large_binary())
-            for ri, k in enumerate(keys.to_pylist()):
-                rows.append((k, (pi, ri)))
+        for ei, keys in selected_keys:
+            entry = self.entries[ei]
+            for i, k in enumerate(keys):
+                rows.append((k, (entry.part, entry.first_row + i)))
         previous, offset = None, 0
         positioned = []
         for key, pos in rows:
@@ -537,15 +627,14 @@ class Dataset:
         return positioned
 
     def value(self, key, pos, col):
-        """The protocol value of one projected column, converted lazily per (part, column)."""
-        pi, ri = pos
+        """The protocol value of one projected column, converted lazily per (part file, column)."""
+        p, ri = pos
         if col == self.manifest["key"]["column"]:
             return {"bytes_base64": base64.b64encode(key).decode("ascii")}
-        p = self.parts[pi]
         field = next((f for f in p.fields if f[0] == col), None)
         if field is None:
             return {"absent": True}  # COL-2 / COL-7
-        vals = self.colcache.get((pi, col))
+        vals = self.colcache.get((p, col))
         if vals is None:
             el = field[1]
             selected = set(field[3])
@@ -555,7 +644,7 @@ class Dataset:
             with decoding():
                 table = pq.read_table(pa.BufferReader(rules.arrow_bytes(p.pf, selected)), columns=[col], use_threads=False)
                 vals = to_protocol(table.column(col).combine_chunks(), el.get(pm.SE_TYPE), el.get(pm.SE_TYPE_LENGTH))
-            self.colcache[(pi, col)] = vals
+            self.colcache[(p, col)] = vals
         return vals[ri]
 
 
@@ -744,14 +833,16 @@ def do_list(ds, req):
 
 
 def do_digest(path):
-    """VAL-2: hash the manifest-listed bytes of each part that declares sha256, without opening any part as
-    Parquet (digest has no prerequisite level)."""
+    """VAL-2: hash the manifest-listed bytes of each part file that declares sha256, once however many entries
+    name it (they agree on it, PART-7), without opening any part as Parquet (digest has no prerequisite level)."""
     root = Path(path)
     checked = 0
     try:
         manifest, _bounds = load_manifest(root)
+        hashed = set()
         for e in manifest["parts"]:
-            if "sha256" in e:
+            if "sha256" in e and e["path"] not in hashed:
+                hashed.add(e["path"])
                 checked += 1
                 if hashlib.sha256(part_path(root, e["path"]).read_bytes()).hexdigest() != e["sha256"]:
                     return {"digest": {"result": "failed", "code": "digest_mismatch", "checked": checked}}
@@ -776,7 +867,7 @@ def do_validate(path, level):
                 ds = get_dataset(path)
                 ds.structural()
             elif lvl == "profile":
-                ds.first_last(ds.profile())
+                ds.profile()
             else:
                 ds.full()
             out[lvl] = {"result": "complete"}
@@ -837,7 +928,14 @@ def handle(req):
         return {"status": "unsupported", "code": u.code, "message": str(u)}
 
 
-def main():
+def main(argv=None):
+    global SUPPORTED
+    ap = argparse.ArgumentParser(description="Full-scan semantic reference adapter (runner protocol on stdin/stdout).")
+    ap.add_argument("--draft-revisions", default=",".join(str(d) for _f, d in SUPPORTED),
+                    help="comma-separated format 0 draft revisions to support, for example 1 to act as a reader of "
+                         "draft revision 1 only, which refuses every other revision (unsupported_version, VER-1)")
+    args = ap.parse_args(argv)
+    SUPPORTED = [(0, int(d)) for d in args.draft_revisions.split(",")]
     for line in sys.stdin.buffer:
         try:
             req = parse_request(line)

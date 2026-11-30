@@ -119,7 +119,8 @@ directory.
 - retry.
 
 A producer that needs any of these, or its own part boundaries and recovery, drives `write` and `local`
-itself.
+itself. To replace the rows of some key ranges in a new version that reuses the existing files, see
+[replacing a key range](replacing.md).
 
 ## Write parts and commit them yourself
 
@@ -183,8 +184,8 @@ if err != nil {
 }
 
 // 2. Publish it under its final name: sync, rename, sync the directory.
-part.Path = "data/part-00000.parquet"
-if err := local.PublishPart(ops, "data/part-00000.parquet.tmp", part.Path); err != nil {
+part.File.Path = "data/part-00000.parquet"
+if err := local.PublishPart(ops, "data/part-00000.parquet.tmp", part.File.Path); err != nil {
 	log.Fatal(err)
 }
 
@@ -193,12 +194,12 @@ m := seekparquet.Manifest{
 	Key:      key,
 	Version:  seekparquet.Version{FormatVersion: seekparquet.FormatVersion, DraftRevision: seekparquet.DraftRevision},
 	SchemaID: "example/objects/v1",
-	Parts:    []seekparquet.PartInfo{part},
+	Parts:    []seekparquet.PartEntry{part},
 }
 if _, err := local.Commit(ops, m); err != nil {
 	log.Fatal(err)
 }
-fmt.Printf("%s: %d rows, %s to %s\n", part.Path, part.Rows, part.MinKey, part.MaxKey)
+fmt.Printf("%s: %d rows, %s to %s\n", part.File.Path, part.Rows, part.MinKey, part.MaxKey)
 // Output:
 // data/part-00000.parquet: 3 rows, logs/a.gz to photos/cat.jpg
 ```
@@ -214,7 +215,7 @@ fmt.Printf("%s: %d rows, %s to %s\n", part.Path, part.Rows, part.MinKey, part.Ma
 | 2 to 5 | `local.WriteDir` |
 | inspect a written part | `seekparquet.InspectFooter`, `seekparquet.InspectKeyPages` |
 
-`ParseManifest` keeps the top-level `Extensions` and each `PartInfo.Extensions` as written, and
+`ParseManifest` keeps the top-level `Extensions` and each `PartEntry.Extensions` as written, and
 `MarshalManifest` (so `local.Commit` too) writes them compacted; set a part's extensions before you commit.
 `InspectFooter` and `InspectKeyPages` check a written part's footer and key page index against its own stamps
 without reading its data pages.

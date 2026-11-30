@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -75,7 +76,7 @@ func TestManifestRefusals(t *testing.T) {
 		"url-safe base64":      {head + `"parts":[` + strings.Replace(part, `"YQ==","max`, `"-_8=","max`, 1) + `]}`, CodeInvalidManifest},
 		"unpadded base64":      {head + `"parts":[` + strings.Replace(part, `"max_key_base64":"YQ=="`, `"max_key_base64":"YQ"`, 1) + `]}`, CodeInvalidManifest},
 		"overlapping parts":    {head + `"parts":[` + part + `,` + strings.Replace(part, "data/a", "data/b", 1) + `]}`, CodeInvalidManifest},
-		"later draft revision": {strings.Replace(head, `"draft_revision":1`, `"draft_revision":2`, 1) + `"parts":[]}`, CodeUnsupportedVersion},
+		"later draft revision": {strings.Replace(head, `"draft_revision":1`, `"draft_revision":3`, 1) + `"parts":[]}`, CodeUnsupportedVersion},
 		"final format":         {strings.Replace(head, `"format_version":0,"draft_revision":1`, `"format_version":1`, 1) + `"parts":[]}`, CodeUnsupportedVersion},
 	} {
 		if _, err := ParseManifest([]byte(c.raw), Limits{}); RefusalCodeOf(err) != c.code {
@@ -143,9 +144,9 @@ func TestManifestExtensionsPreserved(t *testing.T) {
 func TestManifestPartExtensionsPreserved(t *testing.T) {
 	ext := `{"swath":{"source":{"n":[1.50,-0.0,null,1e400]}},"seekparquet":{"unknown":{"version":99}}}`
 	m := Manifest{Key: Key{Column: "key", Unique: true}, Version: Version{FormatVersion, DraftRevision}, SchemaID: "s",
-		Parts: []PartInfo{
-			{Path: "data/a.parquet", Rows: 1, Bytes: 1, MinKey: []byte("a"), MaxKey: []byte("a"), Extensions: json.RawMessage(ext)},
-			{Path: "data/b.parquet", Rows: 1, Bytes: 1, MinKey: []byte("b"), MaxKey: []byte("b")},
+		Parts: []PartEntry{
+			{File: PartFile{Path: "data/a.parquet", Rows: 1, Bytes: 1}, Rows: 1, MinKey: []byte("a"), MaxKey: []byte("a"), Extensions: json.RawMessage(ext)},
+			{File: PartFile{Path: "data/b.parquet", Rows: 1, Bytes: 1}, Rows: 1, MinKey: []byte("b"), MaxKey: []byte("b")},
 		}}
 	out, err := MarshalManifest(m)
 	must(t, err)
@@ -213,10 +214,10 @@ func mustExtension(t *testing.T, raw []byte) json.RawMessage {
 func TestManifestBinaryBounds(t *testing.T) {
 	long := bytes.Repeat([]byte{0xff}, 5000)
 	m := Manifest{Key: Key{Column: "kéy", Unique: false}, Version: Version{FormatVersion, DraftRevision}, SchemaID: "binary/v1",
-		Parts: []PartInfo{
-			{Path: "data/part-00000.parquet", Rows: 2, Bytes: 100, MinKey: []byte{0}, MaxKey: []byte{0, 0xff, 0x80}},
-			{Path: "data/part-00001.parquet", Rows: 1 << 40, Bytes: 1<<63 - 1, MinKey: append([]byte{0x01}, long...), MaxKey: long,
-				SHA256: strings.Repeat("0123456789abcdef", 4)},
+		Parts: []PartEntry{
+			{File: PartFile{Path: "data/part-00000.parquet", Rows: 2, Bytes: 100}, Rows: 2, MinKey: []byte{0}, MaxKey: []byte{0, 0xff, 0x80}},
+			{File: PartFile{Path: "data/part-00001.parquet", Rows: 1 << 40, Bytes: 1<<63 - 1, SHA256: strings.Repeat("0123456789abcdef", 4)},
+				Rows: 1 << 40, MinKey: append([]byte{0x01}, long...), MaxKey: long},
 		}}
 	out, err := MarshalManifest(m)
 	must(t, err)
@@ -238,7 +239,7 @@ func TestManifestBinaryBounds(t *testing.T) {
 func TestMarshalManifestRefuses(t *testing.T) {
 	good := func() Manifest {
 		return Manifest{Key: Key{Column: "key", Unique: true}, Version: Version{FormatVersion, DraftRevision}, SchemaID: "s",
-			Parts: []PartInfo{{Path: "data/a.parquet", Rows: 1, Bytes: 1, MinKey: []byte("a"), MaxKey: []byte("a")}}}
+			Parts: []PartEntry{{File: PartFile{Path: "data/a.parquet", Rows: 1, Bytes: 1}, Rows: 1, MinKey: []byte("a"), MaxKey: []byte("a")}}}
 	}
 	if _, err := MarshalManifest(good()); err != nil {
 		t.Fatal(err)
@@ -248,20 +249,45 @@ func TestMarshalManifestRefuses(t *testing.T) {
 		code RefusalCode
 	}{
 		"zero version":           {func(m *Manifest) { m.Version = Version{} }, CodeInvalidManifest},
-		"later revision":         {func(m *Manifest) { m.Version.DraftRevision = 2 }, CodeUnsupportedVersion},
+		"later revision":         {func(m *Manifest) { m.Version.DraftRevision = 3 }, CodeUnsupportedVersion},
 		"empty schema id":        {func(m *Manifest) { m.SchemaID = "" }, CodeInvalidManifest},
 		"invalid UTF-8":          {func(m *Manifest) { m.SchemaID = "\xff" }, CodeInvalidManifest},
 		"empty key column":       {func(m *Manifest) { m.Key.Column = "" }, CodeInvalidManifest},
 		"empty key":              {func(m *Manifest) { m.Parts[0].MinKey = nil }, CodeInvalidManifest},
 		"inverted bounds":        {func(m *Manifest) { m.Parts[0].MinKey = []byte("b") }, CodeInvalidManifest},
 		"zero rows":              {func(m *Manifest) { m.Parts[0].Rows = 0 }, CodeInvalidManifest},
-		"escaping path":          {func(m *Manifest) { m.Parts[0].Path = "../a.parquet" }, CodeInvalidManifest},
-		"uppercase sha256":       {func(m *Manifest) { m.Parts[0].SHA256 = strings.Repeat("A", 64) }, CodeInvalidManifest},
+		"escaping path":          {func(m *Manifest) { m.Parts[0].File.Path = "../a.parquet" }, CodeInvalidManifest},
+		"uppercase sha256":       {func(m *Manifest) { m.Parts[0].File.SHA256 = strings.Repeat("A", 64) }, CodeInvalidManifest},
 		"duplicate path":         {func(m *Manifest) { m.Parts = append(m.Parts, m.Parts[0]) }, CodeInvalidManifest},
 		"invalid extension":      {func(m *Manifest) { m.Extensions = json.RawMessage(`{"a":`) }, CodeInvalidManifest},
 		"invalid part extension": {func(m *Manifest) { m.Parts[0].Extensions = json.RawMessage(`{"a":`) }, CodeInvalidManifest},
 		"part extension array":   {func(m *Manifest) { m.Parts[0].Extensions = json.RawMessage(`[1]`) }, CodeInvalidManifest},
 		"part extension dup":     {func(m *Manifest) { m.Parts[0].Extensions = json.RawMessage(`{"a":1,"a":2}`) }, CodeInvalidManifest},
+		"first_row alone":        {func(m *Manifest) { m.Version.DraftRevision = 2; m.Parts[0].FirstRow = 1 }, CodeInvalidManifest},
+		"sliced in revision 1":   {func(m *Manifest) { m.Parts[0].File.Rows = 2 }, CodeInvalidManifest},
+		"range past file_rows": {func(m *Manifest) {
+			m.Version.DraftRevision = 2
+			m.Parts[0].FirstRow = 1
+		}, CodeInvalidManifest},
+		"negative file_rows": {func(m *Manifest) { m.Version.DraftRevision = 2; m.Parts[0].File.Rows = -1 }, CodeInvalidManifest},
+		"no file rows":       {func(m *Manifest) { m.Parts[0].File.Rows = 0 }, CodeInvalidManifest},
+		// FirstRow + Rows - File.Rows wraps past MaxInt64: the entry is not
+		// Sliced and would marshal as one row of a whole file.
+		"least file rows": {func(m *Manifest) {
+			m.Version.DraftRevision = 2
+			m.Parts[0].File.Rows, m.Parts[0].FirstRow = math.MinInt64, 1
+		}, CodeInvalidManifest},
+		"sliced and not sliced": {func(m *Manifest) {
+			m.Version.DraftRevision = 2
+			m.Parts = append(m.Parts, PartEntry{File: PartFile{Path: "data/a.parquet", Rows: 2, Bytes: 1}, FirstRow: 1, Rows: 1,
+				MinKey: []byte("b"), MaxKey: []byte("b")})
+		}, CodeInvalidManifest},
+		"entries disagree": {func(m *Manifest) {
+			m.Version.DraftRevision = 2
+			m.Parts[0].File.Rows = 2
+			m.Parts = append(m.Parts, PartEntry{File: PartFile{Path: "data/a.parquet", Rows: 2, Bytes: 2}, FirstRow: 1, Rows: 1,
+				MinKey: []byte("b"), MaxKey: []byte("b")})
+		}, CodeInvalidManifest},
 	} {
 		m := good()
 		c.edit(&m)
@@ -271,9 +297,95 @@ func TestMarshalManifestRefuses(t *testing.T) {
 	}
 }
 
+// TestManifestSlicedRoundTrip: sliced entries (draft revision 2) marshal
+// with first_row and file_rows after bytes, entries that are not sliced
+// without them, and parse back to the same manifest.
+func TestManifestSlicedRoundTrip(t *testing.T) {
+	sum := strings.Repeat("ab", 32)
+	m := Manifest{Key: Key{Column: "key", Unique: true}, Version: Version{0, 2}, SchemaID: "s",
+		Parts: []PartEntry{
+			{File: PartFile{Path: "data/a.parquet", Rows: 10, Bytes: 100, SHA256: sum}, FirstRow: 0, Rows: 2, MinKey: []byte("a"), MaxKey: []byte("b")},
+			{File: PartFile{Path: "data/b.parquet", Rows: 3, Bytes: 50}, Rows: 3, MinKey: []byte("c"), MaxKey: []byte("d")},
+			{File: PartFile{Path: "data/a.parquet", Rows: 10, Bytes: 100, SHA256: sum}, FirstRow: 2, Rows: 8, MinKey: []byte("e"), MaxKey: []byte("f")},
+			{File: PartFile{Path: "data/c.parquet", Rows: 4, Bytes: 70}, Rows: 4, MinKey: []byte("g"), MaxKey: []byte("h")},
+		}}
+	out, err := MarshalManifest(m)
+	must(t, err)
+	if n := bytes.Count(out, []byte(`"file_rows"`)); n != 2 {
+		t.Errorf("%d file_rows members, want 2:\n%s", n, out)
+	}
+	order := "\"bytes\": 100,\n      \"first_row\": 2,\n      \"file_rows\": 10,\n      \"min_key_base64\""
+	if !bytes.Contains(out, []byte(order)) {
+		t.Errorf("first_row and file_rows not after bytes:\n%s", out)
+	}
+	got, err := ParseManifest(out, Limits{})
+	must(t, err)
+	if !reflect.DeepEqual(got, m) {
+		t.Errorf("round trip changed the manifest: %+v", got)
+	}
+}
+
+// TestPartEntrySliced: an entry is sliced when it selects fewer rows than
+// its file holds, wherever they start.
+func TestPartEntrySliced(t *testing.T) {
+	for _, c := range []struct {
+		first, rows, file int64
+		want              bool
+	}{{0, 10, 10, false}, {0, 9, 10, true}, {1, 9, 10, true}, {4, 1, 10, true}} {
+		e := PartEntry{File: PartFile{Rows: c.file}, FirstRow: c.first, Rows: c.rows}
+		if got := e.Sliced(); got != c.want {
+			t.Errorf("rows %d+%d of %d: Sliced() = %t, want %t", c.first, c.rows, c.file, got, c.want)
+		}
+	}
+}
+
+// TestManifestFiles: Manifest.Files and Metadata.Files give each file once,
+// in order of first appearance, with the file's own row count.
+func TestManifestFiles(t *testing.T) {
+	a := PartFile{Path: "data/a.parquet", Rows: 10, Bytes: 100}
+	b := PartFile{Path: "data/b.parquet", Rows: 3, Bytes: 50}
+	c := PartFile{Path: "data/c.parquet", Rows: 4, Bytes: 70}
+	parts := []PartEntry{{File: b, Rows: 3}, {File: a, Rows: 2}, {File: c, Rows: 4}, {File: a, FirstRow: 5, Rows: 5}}
+	want := []PartFile{b, a, c}
+	if got := (Manifest{Parts: parts}).Files(); !reflect.DeepEqual(got, want) {
+		t.Errorf("Manifest.Files() = %+v, want %+v", got, want)
+	}
+	if got := (Metadata{Parts: parts}).Files(); !reflect.DeepEqual(got, want) {
+		t.Errorf("Metadata.Files() = %+v, want %+v", got, want)
+	}
+	if got := (Manifest{}).Files(); len(got) != 0 {
+		t.Errorf("empty manifest: %+v", got)
+	}
+}
+
+// TestManifestWholeFileRanged: an entry written with first_row and
+// file_rows that selects its whole file is accepted, is not Sliced, and
+// marshals without them.
+func TestManifestWholeFileRanged(t *testing.T) {
+	raw := `{"format": "seekparquet", "format_version": 0, "draft_revision": 2, "schema_id": "s",
+  "parts": [{"path": "data/a.parquet", "rows": 5, "bytes": 70, "first_row": 0, "file_rows": 5,
+    "min_key_base64": "YQ==", "max_key_base64": "Yg=="}],
+  "key": {"column": "key", "unique": true}}`
+	m, err := ParseManifest([]byte(raw), Limits{})
+	must(t, err)
+	want := PartEntry{File: PartFile{Path: "data/a.parquet", Rows: 5, Bytes: 70}, Rows: 5, MinKey: []byte("a"), MaxKey: []byte("b")}
+	if len(m.Parts) != 1 || !reflect.DeepEqual(m.Parts[0], want) || m.Parts[0].Sliced() {
+		t.Fatalf("parts %+v, want %+v", m.Parts, want)
+	}
+	out, err := MarshalManifest(m)
+	must(t, err)
+	if bytes.Contains(out, []byte("first_row")) || bytes.Contains(out, []byte("file_rows")) {
+		t.Errorf("an entry of the whole file marshals with first_row or file_rows:\n%s", out)
+	}
+}
+
 func TestFormatConstants(t *testing.T) {
-	if got := SupportedVersions(); len(got) != 1 || got[0] != (Version{FormatVersion, DraftRevision}) {
-		t.Errorf("SupportedVersions() = %v, want the written version only", got)
+	want := []Version{{0, 1}, {0, 2}}
+	if got := SupportedVersions(); !reflect.DeepEqual(got, want) {
+		t.Errorf("SupportedVersions() = %v, want %v", got, want)
+	}
+	if (Version{FormatVersion, DraftRevision}) != (Version{0, 1}) {
+		t.Errorf("written version %d, %d, want draft revision 1", FormatVersion, DraftRevision)
 	}
 }
 

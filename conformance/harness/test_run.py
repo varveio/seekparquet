@@ -389,6 +389,28 @@ class HarnessSelfTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertEqual(rep["counts"]["fail"], 1)
 
+    def test_undeclared_version_must_be_refused_on_open(self):
+        # The stub declares draft revision 1 only and opens every dataset: a case on a draft revision 2
+        # dataset fails, because it must be refused with unsupported_version instead of run.
+        rc, rep, _ = self.run_harness("good", "--filter", "^open/(sliced-entries|revision-2-unsliced)$")
+        self.assertEqual(rc, 1)
+        self.assertEqual(rep["counts"]["fail"], 2)
+        self.assertEqual(rep["version_refusals"], 2)
+        self.assertTrue(all("unsupported_version" in r["message"] for r in rep["results"]), rep["results"])
+
+    @unittest.skipIf(ra is None, "the reference adapter needs generators/requirements.txt")
+    def test_revision_1_reader_passes_revision_2_cases_by_refusing_them(self):
+        cmd = [sys.executable, str(RUN), "--adapter", f"{sys.executable} {HERE / 'reference_adapter.py'} "
+               "--draft-revisions 1", "--json", "--filter", "sliced|revision-2"]
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        rep = json.loads(p.stdout)
+        self.assertEqual(p.returncode, 0, rep["errors"])
+        self.assertEqual(rep["counts"]["fail"], 0)
+        # sliced-entries-revision-1 is a draft revision 1 manifest: refused invalid_manifest, not by version.
+        refused = {r["id"] for r in rep["results"] if r.get("version_refusal")}
+        self.assertEqual(refused, {r["id"] for r in rep["results"] if r["result"] != "skip"} - {
+            "refusals-open/sliced-entries-revision-1", "validate-structural/sliced-entries-revision-1"})
+
     def test_full_run_of_incomplete_reader_fails_and_does_not_qualify(self):
         rc, rep, _ = self.run_harness("good")
         self.assertEqual(rc, 1)

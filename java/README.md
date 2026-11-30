@@ -116,11 +116,12 @@ conformance target; [indexed-access evidence](../docs/dev/indexed-access.md) lis
 
 Every gap is a missing feature, not a difference in the format: the shared conformance suite, and CI's run of
 the Java reader over Go-written datasets, hold both readers to the same results for valid files. Where a row
-below says so, Java reports an unsupported feature or a limit for a file Go reads.
+below says so, Java reports an unsupported feature, a limit or an unsupported version for a file Go reads.
 
 | Go capability | Java |
 |---|---|
 | Writing: `write`, `local`, `MarshalManifest` | absent; Java reads only. `Manifest.parse` parses a manifest |
+| Draft revision 2: sliced entries, `OpenOptions.ManifestPath`, `Dataset.ReplaceSpans` | absent; a draft revision 2 manifest is refused with `unsupported_version` |
 | Validation at the four levels (`Validate`, `ValidateDir`, `seekparquet validate`) | absent |
 | Footer and key-page inspection (`InspectFooter`, `InspectKeyPages`) | absent |
 | Row positions: `ListEntry.Rows`, `RowPosition`, `RowSpan`, `PlanRows`, `InputRowSpans`, `ValueBatch` | absent |

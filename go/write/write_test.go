@@ -494,7 +494,7 @@ func TestWritePage(t *testing.T) {
 		t.Fatal(err)
 	}
 	if info.Rows != 10 || string(info.MinKey) != "a" || string(info.MaxKey) != "j" {
-		t.Errorf("PartInfo %+v", info)
+		t.Errorf("PartEntry %+v", info)
 	}
 	pages, err := seekparquet.InspectKeyPages(bytes.NewReader(f.Bytes()), int64(f.Len()), "key")
 	if err != nil {

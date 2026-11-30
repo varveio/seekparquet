@@ -14,9 +14,9 @@ an argument for completeness: the core descriptions and family descriptions say 
 
 ## LAYOUT-1
 
-- Evidence: 64 positive, 6 negative.
+- Evidence: 242 positive, 6 negative.
 - Core: `open/empty`, `open/basic`, `open/multipart`, `open/extensions-numbers`, `open/optional-codecs` and 7 more
-- Generated: `open/valid-dataset` (24), `range/boundary-part` (32), `range/whole-dataset` (1), `validate-full/prerequisite` (1)
+- Generated: `list/sliced` (11), `open/valid-dataset` (30), `pagination/sliced` (40), `planning/plan` (5), `range/boundary-part` (32), `range/sliced` (116), `range/whole-dataset` (1), `validate-full/prerequisite` (1)
 
 ## LAYOUT-2
 
@@ -30,9 +30,9 @@ No case. paths are relative to the root: exercised implicitly by every dataset.
 
 ## MAN-1
 
-- Evidence: 24 positive, 10 negative.
+- Evidence: 30 positive, 10 negative.
 - Core: `refusals-open/manifest-not-json`, `refusals-open/manifest-bom`, `refusals-open/manifest-unpaired-surrogate`
-- Generated: `open/valid-dataset` (24), `refusals-open/fault` (2), `validate-structural/fault-at-lowest-level` (5)
+- Generated: `open/valid-dataset` (30), `refusals-open/fault` (2), `validate-structural/fault-at-lowest-level` (5)
 
 ## MAN-2
 
@@ -42,9 +42,9 @@ No case. paths are relative to the root: exercised implicitly by every dataset.
 
 ## MAN-3
 
-- Evidence: 27 positive, 24 negative.
+- Evidence: 33 positive, 26 negative.
 - Core: `open/empty`, `open/empty-range`, `refusals-open/manifest-unknown-member`, `refusals-open/manifest-draft-without-revision`
-- Generated: `open/empty-dataset` (1), `open/valid-dataset` (24), `refusals-open/fault` (9), `validate-full/prerequisite` (1), `validate-profile/prerequisite` (1), `validate-structural/fault-at-lowest-level` (11)
+- Generated: `open/empty-dataset` (1), `open/valid-dataset` (30), `refusals-open/fault` (10), `validate-full/prerequisite` (1), `validate-profile/prerequisite` (1), `validate-structural/fault-at-lowest-level` (12)
 
 ## MAN-6
 
@@ -78,9 +78,9 @@ No case. paths are relative to the root: exercised implicitly by every dataset.
 
 ## PART-1
 
-- Evidence: 0 positive, 14 negative.
+- Evidence: 0 positive, 16 negative.
 - Core: `refusals-open/manifest-path-escape`, `refusals-open/manifest-path-dot-segment`
-- Generated: `refusals-open/fault` (5), `validate-structural/fault-at-lowest-level` (7)
+- Generated: `refusals-open/fault` (6), `validate-structural/fault-at-lowest-level` (8)
 
 ## PART-2
 
@@ -90,21 +90,36 @@ No case. paths are relative to the root: exercised implicitly by every dataset.
 
 ## PART-3
 
-- Evidence: 0 positive, 13 negative.
+- Evidence: 0 positive, 19 negative.
 - Core: `refusals-open/manifest-base64-noncanonical`, `refusals-read/key-order-across-parts`, `validate-profile/bounds-first-key-differs`
-- Generated: `refusals-open/fault` (3), `validate-full/prerequisite` (1), `validate-profile/fault-at-lowest-level` (2), `validate-structural/fault-at-lowest-level` (4)
+- Generated: `refusals-open/fault` (3), `refusals-read/fault` (3), `validate-full/prerequisite` (1), `validate-profile/fault-at-lowest-level` (5), `validate-structural/fault-at-lowest-level` (4)
 
 ## PART-4
 
-- Evidence: 0 positive, 8 negative.
+- Evidence: 0 positive, 10 negative.
 - Core: `refusals-open/bounds-overlap`, `refusals-open/group-split-parts`
-- Generated: `refusals-open/fault` (2), `validate-structural/fault-at-lowest-level` (4)
+- Generated: `refusals-open/fault` (3), `validate-structural/fault-at-lowest-level` (5)
 
 ## PART-5
 
-- Evidence: 6 positive, 1 negative.
+- Evidence: 7 positive, 2 negative.
 - Core: `open/multipart`, `validate-digest/empty`, `validate-digest/digest-mixed`, `validate-digest/digest-mismatch`, `validate-digest/digest-on-profile-invalid`
-- Generated: `validate-digest/digest` (2)
+- Generated: `validate-digest/digest` (4)
+
+## PART-6
+
+- Evidence: 177 positive, 8 negative.
+- Generated: `list/sliced` (11), `open/valid-dataset` (5), `pagination/sliced` (40), `planning/plan` (5), `range/sliced` (116), `refusals-open/fault` (4), `validate-structural/fault-at-lowest-level` (4)
+
+## PART-7
+
+- Evidence: 177 positive, 14 negative.
+- Generated: `list/sliced` (11), `open/valid-dataset` (5), `pagination/sliced` (40), `planning/plan` (5), `range/sliced` (116), `refusals-open/fault` (7), `validate-structural/fault-at-lowest-level` (7)
+
+## PART-8
+
+- Evidence: 27 positive, 3 negative.
+- Generated: `open/valid-dataset` (1), `range/sliced` (26), `refusals-read/fault` (1), `validate-profile/fault-at-lowest-level` (2)
 
 ## EXT-1
 
@@ -283,15 +298,15 @@ No case. producer freedom: no reader obligation.
 
 ## STAMP-1
 
-- Evidence: 1 positive, 24 negative.
+- Evidence: 1 positive, 26 negative.
 - Core: `refusals-open/stamp-wrong-schema-id`, `refusals-open/stamp-noncanonical-revision`, `repeated/core/literal-key-column`, `refusals-open/stamp-key-column-missing`, `refusals-open/stamp-key-column-mismatch` and 5 more
-- Generated: `refusals-open/fault` (3), `validate-full/prerequisite` (1), `validate-profile/prerequisite` (1), `validate-structural/fault-at-lowest-level` (10)
+- Generated: `refusals-open/fault` (4), `validate-full/prerequisite` (1), `validate-profile/prerequisite` (1), `validate-structural/fault-at-lowest-level` (11)
 
 ## STAMP-2
 
-- Evidence: 1 positive, 31 negative.
+- Evidence: 6 positive, 33 negative.
 - Core: `refusals-open/stamp-wrong-schema-id`, `refusals-open/stamp-noncanonical-revision`, `refusals-open/stamp-duplicate`, `refusals-open/stamp-key-column-missing`, `refusals-open/stamp-key-column-mismatch` and 7 more
-- Generated: `refusals-open/fault` (3), `rulings/0001` (2), `validate-full/prerequisite` (1), `validate-profile/prerequisite` (1), `validate-structural/fault-at-lowest-level` (13)
+- Generated: `open/valid-dataset` (5), `refusals-open/fault` (4), `rulings/0001` (2), `validate-full/prerequisite` (1), `validate-profile/prerequisite` (1), `validate-structural/fault-at-lowest-level` (14)
 - Note: partial: a draft_revision stamp on a format_version 1 file needs a reader that supports version 1.
 
 ## GEO-1
@@ -328,33 +343,33 @@ No case. writer's choice: not a reader obligation.
 
 ## RANGE-1
 
-- Evidence: 806 positive, 0 negative.
+- Evidence: 941 positive, 0 negative.
 - Core: `open/empty-range`, `prefix/multipart/00`, `prefix/multipart/07`, `prefix/binary-keys/04`, `prefix/binary-keys/09` and 33 more
-- Generated: `pagination/range-scenario` (25), `planning/plan` (28), `prefix/prefix-only` (31), `prefix/prefix-with-bounds` (12), `range/boundary-page` (100), `range/boundary-part` (32), `range/boundary-row-group` (52), `range/bounds` (11), `range/end-at-key` (46), `range/part-extensions` (9), `range/seek-key` (135), `range/seek-with-columns` (117), `range/start-just-above-key` (75), `range/whole-dataset` (11), `repeated/boundaries` (84)
+- Generated: `pagination/range-scenario` (25), `pagination/sliced` (14), `planning/plan` (33), `prefix/prefix-only` (31), `prefix/prefix-with-bounds` (12), `range/boundary-page` (100), `range/boundary-part` (32), `range/boundary-row-group` (52), `range/bounds` (11), `range/end-at-key` (46), `range/part-extensions` (9), `range/seek-key` (135), `range/seek-with-columns` (117), `range/sliced` (116), `range/start-just-above-key` (75), `range/whole-dataset` (11), `repeated/boundaries` (84)
 
 ## RANGE-2
 
-- Evidence: 173 positive, 0 negative.
+- Evidence: 182 positive, 0 negative.
 - Core: `projection/column/f32`, `projection/column/f64`, `projection/column/u32`, `projection/column/u64`, `projection/column/a.b` and 11 more
-- Generated: `list/delimiter-semantics` (2), `list/other-datasets` (1), `planning/plan` (26), `projection/absent-and-unknown` (1), `projection/annotated` (6), `projection/column-combination` (4), `projection/column-type` (7), `projection/encodings` (3), `projection/key-column` (7), `projection/lz4-raw` (4), `projection/optional-codec` (4), `projection/other-datasets` (2), `range/bounds` (1), `range/seek-with-columns` (84), `range/whole-dataset` (5)
+- Generated: `list/delimiter-semantics` (2), `list/other-datasets` (1), `planning/plan` (30), `projection/absent-and-unknown` (1), `projection/annotated` (6), `projection/column-combination` (4), `projection/column-type` (7), `projection/encodings` (3), `projection/key-column` (7), `projection/lz4-raw` (4), `projection/optional-codec` (4), `projection/other-datasets` (2), `range/bounds` (1), `range/seek-with-columns` (84), `range/sliced` (5), `range/whole-dataset` (5)
 
 ## LIST-2
 
-- Evidence: 54 positive, 0 negative.
+- Evidence: 65 positive, 0 negative.
 - Core: `list/delimiter/root`, `list/delimiter/a-slash`, `list/delimiter/a-slash-slash`, `list/delimiter/slash`, `list/delimiter/ff-delim-xff` and 8 more
-- Generated: `list/bounds-and-after` (11), `list/delimiter-semantics` (14), `list/other-datasets` (13), `list/part-extensions` (3)
+- Generated: `list/bounds-and-after` (11), `list/delimiter-semantics` (14), `list/other-datasets` (13), `list/part-extensions` (3), `list/sliced` (11)
 
 ## LIST-3
 
-- Evidence: 65 positive, 0 negative.
+- Evidence: 76 positive, 0 negative.
 - Core: `list/delimiter/root`, `list/delimiter/a-slash`, `list/delimiter/a-slash-slash`, `list/delimiter/slash`, `list/delimiter/ff-delim-xff` and 11 more
-- Generated: `list/bounds-and-after` (11), `list/delimiter-semantics` (14), `list/other-datasets` (13), `list/part-extensions` (3), `projection/absent-and-unknown` (1), `projection/annotated` (1), `projection/column-combination` (1), `projection/key-column` (3), `projection/lz4-raw` (1), `projection/optional-codec` (1)
+- Generated: `list/bounds-and-after` (11), `list/delimiter-semantics` (14), `list/other-datasets` (13), `list/part-extensions` (3), `list/sliced` (11), `projection/absent-and-unknown` (1), `projection/annotated` (1), `projection/column-combination` (1), `projection/key-column` (3), `projection/lz4-raw` (1), `projection/optional-codec` (1)
 
 ## LIST-4
 
-- Evidence: 56 positive, 0 negative.
+- Evidence: 67 positive, 0 negative.
 - Core: `list/delimiter/root`, `list/delimiter/a-slash`, `list/delimiter/a-slash-slash`, `list/delimiter/slash`, `list/delimiter/ff-delim-xff` and 9 more
-- Generated: `list/bounds-and-after` (11), `list/delimiter-semantics` (14), `list/other-datasets` (13), `list/part-extensions` (3), `open/empty-dataset` (1)
+- Generated: `list/bounds-and-after` (11), `list/delimiter-semantics` (14), `list/other-datasets` (13), `list/part-extensions` (3), `list/sliced` (11), `open/empty-dataset` (1)
 
 ## LIST-5
 
@@ -364,9 +379,9 @@ No case. writer's choice: not a reader obligation.
 
 ## LIST-8
 
-- Evidence: 46 positive, 0 negative.
+- Evidence: 50 positive, 0 negative.
 - Core: `list/delimiter/root`, `list/delimiter/a-slash`, `list/delimiter/a-slash-slash`, `list/delimiter/slash`, `list/delimiter/ff-delim-xff` and 7 more
-- Generated: `list/bounds-and-after` (5), `list/delimiter-semantics` (8), `list/other-datasets` (6), `list/part-extensions` (1), `pagination/list-scenario` (9), `projection/lz4-raw` (1), `repeated/pagination` (4)
+- Generated: `list/bounds-and-after` (5), `list/delimiter-semantics` (8), `list/other-datasets` (6), `list/part-extensions` (1), `list/sliced` (3), `pagination/list-scenario` (9), `pagination/sliced` (1), `projection/lz4-raw` (1), `repeated/pagination` (4)
 
 ## LIST-7
 
@@ -376,33 +391,33 @@ No case. writer's choice: not a reader obligation.
 
 ## PAGE-1
 
-- Evidence: 458 positive, 8 negative.
+- Evidence: 498 positive, 8 negative.
 - Core: `list/delimiter/after-inside-prefix`, `list/delimiter/after-inside-prefix-continuation`, `list/exact/row-cursor-inside-prefix`, `pagination/list/list-bounds/root-2f-limit1/page-00`, `pagination/list/list-bounds/root-2f-limit1/page-01` and 21 more
-- Generated: `list/bounds-and-after` (6), `pagination/list-scenario` (56), `planning/plan` (11), `repeated/cursor-every-row` (48), `repeated/invalid-cursors` (7), `repeated/pagination` (312)
+- Generated: `list/bounds-and-after` (6), `pagination/list-scenario` (56), `pagination/sliced` (40), `planning/plan` (11), `repeated/cursor-every-row` (48), `repeated/invalid-cursors` (7), `repeated/pagination` (312)
 
 ## LIST-6
 
-- Evidence: 379 positive, 0 negative.
+- Evidence: 405 positive, 0 negative.
 - Core: `list/delimiter/after-inside-prefix-continuation`, `pagination/list/list-bounds/root-2f-limit1/page-00`, `pagination/list/list-bounds/root-2f-limit1/page-01`, `pagination/list/list-bounds/root-2f-limit1/page-02`, `pagination/list/list-bounds/root-2f-limit1/page-03` and 5 more
-- Generated: `list/bounds-and-after` (1), `pagination/list-scenario` (56), `repeated/pagination` (312)
+- Generated: `list/bounds-and-after` (1), `pagination/list-scenario` (56), `pagination/sliced` (26), `repeated/pagination` (312)
 
 ## PAGE-2
 
-- Evidence: 386 positive, 0 negative.
+- Evidence: 426 positive, 0 negative.
 - Core: `pagination/list/list-bounds/root-2f-limit1/page-00`, `pagination/list/list-bounds/root-2f-limit1/page-01`, `pagination/list/list-bounds/root-2f-limit1/page-02`, `pagination/list/list-bounds/root-2f-limit1/page-03`, `pagination/list/delimiter/a/-2f-limit2/page-00` and 13 more
-- Generated: `pagination/list-scenario` (56), `repeated/pagination` (312)
+- Generated: `pagination/list-scenario` (56), `pagination/sliced` (40), `repeated/pagination` (312)
 
 ## CHECK-1
 
-- Evidence: 46 positive, 194 negative.
+- Evidence: 52 positive, 224 negative.
 - Core: `open/empty`, `open/basic`, `open/multipart`, `open/extensions-numbers`, `open/optional-codecs` and 38 more
-- Generated: `open/valid-dataset` (24), `refusals-open/fault` (52), `refusals-open/unsupported` (10), `refusals-read/fault` (2), `rulings/0001` (3), `validate-full/prerequisite` (7), `validate-profile/prerequisite` (7), `validate-structural/0001` (2), `validate-structural/fault-at-lowest-level` (90)
+- Generated: `open/valid-dataset` (30), `refusals-open/fault` (67), `refusals-open/unsupported` (10), `refusals-read/fault` (2), `rulings/0001` (3), `validate-full/prerequisite` (7), `validate-profile/prerequisite` (7), `validate-structural/0001` (2), `validate-structural/fault-at-lowest-level` (105)
 
 ## CHECK-2
 
-- Evidence: 0 positive, 60 negative.
+- Evidence: 0 positive, 68 negative.
 - Core: `refusals-read/key-order-within-page`, `refusals-read/key-order-across-row-groups`, `refusals-read/key-order-across-parts`, `refusals-read/invalid-key-empty`, `refusals-read/invalid-key-utf8` and 10 more
-- Generated: `refusals-read/fault` (17), `validate-full/prerequisite` (2), `validate-profile/fault-at-lowest-level` (14), `validate-profile/prerequisite` (1), `validate-structural/fault-at-lowest-level` (11)
+- Generated: `refusals-read/fault` (21), `validate-full/prerequisite` (2), `validate-profile/fault-at-lowest-level` (18), `validate-profile/prerequisite` (1), `validate-structural/fault-at-lowest-level` (11)
 
 ## CHECK-3
 
@@ -425,15 +440,15 @@ No case. uncovered: storage identity (no bytes of two versions of a part combine
 
 ## VAL-1
 
-- Evidence: 106 positive, 160 negative.
+- Evidence: 124 positive, 180 negative.
 - Core: `refusals-read/invalid-parquet-dictionary`, `validate-full/projection`, `validate-full/invalid-parquet-value-count`, `validate-full/prerequisite/invalid-footer-magic`, `validate-full/prerequisite/key-order-across-pages` and 14 more
-- Generated: `refusals-read/fault` (2), `validate-full/0001` (3), `validate-full/fault-at-lowest-level` (3), `validate-full/prerequisite` (10), `validate-full/valid-dataset` (28), `validate-profile/fault-at-lowest-level` (15), `validate-profile/prerequisite` (8), `validate-profile/valid-dataset` (28), `validate-structural/0001` (2), `validate-structural/fault-at-lowest-level` (121), `validate-structural/valid-dataset` (27)
+- Generated: `refusals-read/fault` (2), `validate-full/0001` (3), `validate-full/fault-at-lowest-level` (3), `validate-full/prerequisite` (10), `validate-full/valid-dataset` (34), `validate-profile/fault-at-lowest-level` (20), `validate-profile/prerequisite` (8), `validate-profile/valid-dataset` (34), `validate-structural/0001` (2), `validate-structural/fault-at-lowest-level` (136), `validate-structural/valid-dataset` (33)
 
 ## VAL-2
 
-- Evidence: 5 positive, 1 negative.
+- Evidence: 6 positive, 2 negative.
 - Core: `validate-digest/empty`, `validate-digest/digest-mixed`, `validate-digest/digest-mismatch`, `validate-digest/digest-on-profile-invalid`
-- Generated: `validate-digest/digest` (2)
+- Generated: `validate-digest/digest` (4)
 
 ## VAL-3
 
@@ -448,6 +463,11 @@ No case. statement of what validation cannot show: not testable.
 ## VER-2
 
 No case. process rule for the specification itself: not testable.
+
+## VER-3
+
+- Evidence: 5 positive, 0 negative.
+- Generated: `open/valid-dataset` (5)
 
 ## Known gaps
 

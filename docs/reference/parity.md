@@ -18,10 +18,14 @@ A dash means the language has no counterpart. Names are checked against the code
 | Check every part now | `Dataset.Verify` | `Dataset.verify` | Go: Verify(ctx, stats), with a *ReadStats or nil. Java: verify(ReadOptions). |
 | Manifest metadata | `Dataset.Metadata` | `Dataset.manifest` |  |
 | Parse a manifest | `ParseManifest` | `Manifest.parse` |  |
-| Dataset row total | — | `Dataset.rowCount` | In Go, sum PartInfo.Rows over Metadata().Parts. |
+| Dataset row total | — | `Dataset.rowCount` | In Go, sum PartEntry.Rows over Metadata().Parts. |
 | A part's columns | `Dataset.Columns` | `Dataset.columns` |  |
 | Close | `Dataset.Close` | `Dataset.close` |  |
-| Supported version pairs | `SupportedVersions` | `FormatVersion` |  |
+| Supported version pairs | `SupportedVersions` | `FormatVersion` | Go reads draft revisions 1 and 2; Java reads draft revision 1 only and refuses a draft revision 2 manifest with unsupported_version. |
+| Open a manifest at another path | `OpenOptions.ManifestPath` | — | Go only; Java opens manifest.json. |
+| A manifest entry | `PartEntry` | `ManifestPart` | Go's entry may select a row range of its file (draft revision 2); Java reads draft revision 1 only, where each entry selects its whole file. |
+| An entry that selects a row range of its file | `PartEntry.Sliced` | — | Go only; Java reads draft revision 1 only. |
+| Each part file once | `Metadata.Files` | — | Go only; Java reads draft revision 1 only, where each entry names its own file. |
 
 ## Reading
 
@@ -132,6 +136,9 @@ A dash means the language has no counterpart. Names are checked against the code
 | Publish a part durably | `local.PublishPart` | — |  |
 | Commit a manifest | `local.Commit` | — |  |
 | Encode a manifest | `MarshalManifest` | — |  |
+| Replace key spans with the rows of a part file | `Dataset.ReplaceSpans` | — | Returns a draft revision 2 manifest when an entry is sliced; Java reads draft revision 1 only. |
+| The part file that replaces the spans | `Replacement` | — |  |
+| Validate a manifest at another path | `ValidateOptions.ManifestPath` | — |  |
 | Validate a local directory | `ValidateDir` | — |  |
 | Validate through a Source | `Validate` | — |  |
 | Inspect a part's footer | `InspectFooter` | — |  |

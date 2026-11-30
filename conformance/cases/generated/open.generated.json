@@ -231,6 +231,137 @@
       }
     },
     {
+      "id": "open/sliced-entries",
+      "description": "Draft revision 2 sliced entries: data/a.parquet in three entries (rows 2-10, 12-20, 21-26 of 30; rows 0-1, 11 and 27-29 are no row of the dataset), data/b.parquet in two entries interleaved with them, and data/c.parquet in one sliced entry that selects every row. Cuts fall inside key pages and row groups; parts are stamped revision 1.",
+      "family": "open/valid-dataset",
+      "requirements": [
+        "CHECK-1",
+        "LAYOUT-1",
+        "MAN-1",
+        "MAN-3",
+        "PART-6",
+        "PART-7",
+        "VER-3",
+        "STAMP-2"
+      ],
+      "dataset": "datasets/sliced-entries",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "ok"
+      }
+    },
+    {
+      "id": "open/sliced-repeated",
+      "description": "Draft revision 2 sliced entries over repeated keys: data/r.parquet groups a\u00d72 b\u00d73 c d\u00d73 e\u00d72 f\u00d72 in entries of rows 0-1, 5 and 6-10 (b and f are no rows of the dataset), cut on group boundaries inside pages and row groups, and the unsliced data/s.parquet (b/x\u00d72) between the first two.",
+      "family": "open/valid-dataset",
+      "requirements": [
+        "CHECK-1",
+        "LAYOUT-1",
+        "MAN-1",
+        "MAN-3",
+        "PART-6",
+        "PART-7",
+        "VER-3",
+        "STAMP-2",
+        "PART-8"
+      ],
+      "dataset": "datasets/sliced-repeated",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "ok"
+      }
+    },
+    {
+      "id": "open/sliced-stamped-2",
+      "description": "Draft revision 2 manifest with parts stamped 2 and 1: data/x.parquet (stamped 2) in entries of rows 1-3 and 6-8 of 10 (rows 0, 4-5 and 9 are no rows of the dataset), cut inside two-row pages of one row group, and the unsliced data/y.parquet (stamped 1) between them.",
+      "family": "open/valid-dataset",
+      "requirements": [
+        "CHECK-1",
+        "LAYOUT-1",
+        "MAN-1",
+        "MAN-3",
+        "PART-6",
+        "PART-7",
+        "VER-3",
+        "STAMP-2"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "ok"
+      }
+    },
+    {
+      "id": "open/revision-2-unsliced",
+      "description": "Draft revision 2 manifest without a sliced entry: data/p.parquet stamped 2, then data/q.parquet stamped 1, each selected whole.",
+      "family": "open/valid-dataset",
+      "requirements": [
+        "CHECK-1",
+        "LAYOUT-1",
+        "MAN-1",
+        "MAN-3",
+        "PART-6",
+        "PART-7",
+        "VER-3",
+        "STAMP-2"
+      ],
+      "dataset": "datasets/revision-2-unsliced",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "ok"
+      }
+    },
+    {
+      "id": "open/sliced-shared-page",
+      "description": "Draft revision 2 manifest: data/z.parquet (one row group, three-row pages) in two consecutive entries, rows 0-1 and 2-4, which share the first page of every column; row 5 is no row of the dataset.",
+      "family": "open/valid-dataset",
+      "requirements": [
+        "CHECK-1",
+        "LAYOUT-1",
+        "MAN-1",
+        "MAN-3",
+        "PART-6",
+        "PART-7",
+        "VER-3",
+        "STAMP-2"
+      ],
+      "dataset": "datasets/sliced-shared-page",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "ok"
+      }
+    },
+    {
       "id": "open/truncated-bounds",
       "description": "binary-keys with every key-page bound longer than 16 bytes shortened conservatively (lower bounds to a 16-byte prefix, upper bounds to an incremented prefix, except that an upper bound whose first 16 bytes are all 0xFF is kept full). Adjacent page bounds overlap. Row group 1 of part 0 is marked UNORDERED.",
       "family": "open/valid-dataset",
@@ -396,6 +527,28 @@
         "MAN-3"
       ],
       "dataset": "datasets/no-value-page-index",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "ok"
+      }
+    },
+    {
+      "id": "open/sliced-digests",
+      "description": "sliced-entries with every entry declaring its file's sha256: three files, named by six entries.",
+      "family": "open/valid-dataset",
+      "requirements": [
+        "CHECK-1",
+        "LAYOUT-1",
+        "MAN-1",
+        "MAN-3"
+      ],
+      "dataset": "datasets/sliced-digests",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
       "request": {
         "op": "open"
       },

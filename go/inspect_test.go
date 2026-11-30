@@ -96,23 +96,25 @@ func TestInspectConformanceFixtures(t *testing.T) {
 		must(t, err)
 		structure := readStructure(t, filepath.Join(dir, "STRUCTURE.txt"))
 		for _, p := range m.Parts {
-			name := filepath.Base(dir) + "/" + p.Path
-			f, err := os.Open(filepath.Join(dir, filepath.FromSlash(p.Path)))
+			name := filepath.Base(dir) + "/" + p.File.Path
+			f, err := os.Open(filepath.Join(dir, filepath.FromSlash(p.File.Path)))
 			must(t, err)
-			ft, err := InspectFooter(f, p.Bytes)
+			ft, err := InspectFooter(f, p.File.Bytes)
 			if err != nil {
 				f.Close()
 				t.Fatalf("%s: %v", name, err)
 			}
-			if ft.Rows != p.Rows || ft.Key != m.Key || ft.SchemaID != m.SchemaID || ft.Version != m.Version || len(ft.Columns) == 0 {
-				t.Errorf("%s: footer %+v, manifest key %+v rows %d", name, ft, m.Key, p.Rows)
+			// A draft revision 2 manifest accepts parts stamped 1 or 2 (STAMP-2).
+			stamp := ft.Version == m.Version || m.Version.DraftRevision == 2 && ft.Version.FormatVersion == 0 && ft.Version.DraftRevision == 1
+			if ft.Rows != p.File.Rows || ft.Key != m.Key || ft.SchemaID != m.SchemaID || !stamp || len(ft.Columns) == 0 {
+				t.Errorf("%s: footer %+v, manifest key %+v file rows %d", name, ft, m.Key, p.File.Rows)
 			}
-			pages, err := InspectKeyPages(f, p.Bytes, m.Key.Column)
+			pages, err := InspectKeyPages(f, p.File.Bytes, m.Key.Column)
 			f.Close()
 			if err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}
-			want, ok := structure[p.Path]
+			want, ok := structure[p.File.Path]
 			if !ok {
 				t.Fatalf("%s: not in STRUCTURE.txt", name)
 			}
@@ -132,8 +134,8 @@ func TestInspectConformanceFixtures(t *testing.T) {
 				got[page.RowGroup] = e
 				rows += page.Rows
 			}
-			if rows != p.Rows || fmt.Sprint(got) != fmt.Sprint(want) {
-				t.Errorf("%s: key pages %v (%d rows), STRUCTURE.txt %v (%d rows)", name, got, rows, want, p.Rows)
+			if rows != p.File.Rows || fmt.Sprint(got) != fmt.Sprint(want) {
+				t.Errorf("%s: key pages %v (%d rows), STRUCTURE.txt %v (%d rows)", name, got, rows, want, p.File.Rows)
 			}
 			if bytes.Compare(pages[0].Min, p.MinKey) > 0 || bytes.Compare(pages[len(pages)-1].Max, p.MaxKey) < 0 {
 				t.Errorf("%s: page bounds do not enclose the manifest bounds", name)
@@ -230,7 +232,7 @@ func TestInspectRefusals(t *testing.T) {
 		"twice":            {func(kv map[string][]string) { kv[StampKeyUnique] = []string{"true", "true"} }, CodeStampMismatch},
 		"leading zero":     {func(kv map[string][]string) { kv[StampDraftRevision] = []string{"01"} }, CodeStampMismatch},
 		"unique spelling":  {func(kv map[string][]string) { kv[StampKeyUnique] = []string{"TRUE"} }, CodeStampMismatch},
-		"later revision":   {func(kv map[string][]string) { kv[StampDraftRevision] = []string{"2"} }, CodeUnsupportedVersion},
+		"later revision":   {func(kv map[string][]string) { kv[StampDraftRevision] = []string{"3"} }, CodeUnsupportedVersion},
 		"final with draft": {func(kv map[string][]string) { kv[StampFormatVersion] = []string{"1"} }, CodeStampMismatch},
 		"no key column":    {func(kv map[string][]string) { kv[StampKeyColumn] = []string{"nope"} }, CodeInvalidKeyColumn},
 	} {

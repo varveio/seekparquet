@@ -326,7 +326,7 @@ func (f *memFile) Close() error { f.closed++; return nil }
 
 // writeSwathPart writes rows as swath's writer would, with the rows passed
 // in batches of 1,500 and reused between batches, two column workers.
-func writeSwathPart(t *testing.T, schema *parquet.Schema, schemaID string, unique bool, rows []swathRow, pages bool) ([]byte, seekparquet.PartInfo) {
+func writeSwathPart(t *testing.T, schema *parquet.Schema, schemaID string, unique bool, rows []swathRow, pages bool) ([]byte, seekparquet.PartEntry) {
 	t.Helper()
 	f := &memFile{}
 	w, err := NewPart(f, schema, PartOptions{Key: seekparquet.Key{Column: "key", Unique: unique}, SchemaID: schemaID,
@@ -405,9 +405,9 @@ func TestSwathParity(t *testing.T) {
 			if file := hex.EncodeToString(sum[:]); pinned && file != swathFiles[sc.name][i] {
 				t.Errorf("%s part %d: file %s, swath %s", sc.name, i, file, swathFiles[sc.name][i])
 			}
-			if info.SHA256 != hex.EncodeToString(sum[:]) || info.Bytes != int64(len(raw)) || info.Rows != int64(len(rows)) ||
-				string(info.MinKey) != rows[0].key || string(info.MaxKey) != rows[len(rows)-1].key || info.Path != "" {
-				t.Errorf("%s part %d: PartInfo %d rows %d bytes, digest %s", sc.name, i, info.Rows, info.Bytes, info.SHA256)
+			if info.File.SHA256 != hex.EncodeToString(sum[:]) || info.File.Bytes != int64(len(raw)) || info.Rows != int64(len(rows)) ||
+				string(info.MinKey) != rows[0].key || string(info.MaxKey) != rows[len(rows)-1].key || info.File.Path != "" {
+				t.Errorf("%s part %d: PartEntry %d rows %d bytes, digest %s", sc.name, i, info.Rows, info.File.Bytes, info.File.SHA256)
 			}
 		}
 	}

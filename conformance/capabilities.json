@@ -16,6 +16,11 @@
     "description": "Capabilities no target requires. A case may require one besides its target's; the harness skips such a case, without counting it against qualification, when the adapter does not claim the capability.",
     "capabilities": ["verify", "planning"]
   },
+  "versions": {
+    "description": "The (format_version, draft_revision) pairs an adapter declares in hello (supports). Every adapter must support the required pairs. A case on a dataset of an optional pair names it as its version: when the adapter declares the pair, the case runs as written; otherwise the harness sends open and the case passes only if the adapter refuses with unsupported_version (VER-1, VER-3).",
+    "required": [{"format_version": 0, "draft_revision": 1}],
+    "optional": [{"format_version": 0, "draft_revision": 2}]
+  },
   "target_dependencies": {
     "description": "A target qualifies only if it has cases of its own, they pass, and every target it depends on also qualifies on the same run; claiming a target runs the cases of its dependencies too.",
     "validator-profile": ["validator-structural"],

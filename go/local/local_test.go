@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io/fs"
 	"math"
 	"os"
@@ -86,13 +87,13 @@ func checkDataset(t *testing.T, dir string, s samples.Sample) seekparquet.Metada
 		}
 	}
 	for i, p := range meta.Parts {
-		if want := local.PartPath(i); p.Path != want {
-			t.Errorf("%s: part %d is %s, want %s", s.Name, i, p.Path, want)
+		if want := local.PartPath(i); p.File.Path != want {
+			t.Errorf("%s: part %d is %s, want %s", s.Name, i, p.File.Path, want)
 		}
-		raw, err := os.ReadFile(filepath.Join(dir, p.Path))
+		raw, err := os.ReadFile(filepath.Join(dir, p.File.Path))
 		must(t, err)
-		if sum := sha256.Sum256(raw); p.SHA256 != hex.EncodeToString(sum[:]) {
-			t.Errorf("%s: part %d digest %s does not match", s.Name, i, p.SHA256)
+		if sum := sha256.Sum256(raw); p.File.SHA256 != hex.EncodeToString(sum[:]) {
+			t.Errorf("%s: part %d digest %s does not match", s.Name, i, p.File.SHA256)
 		}
 	}
 	report, err := seekparquet.ValidateDir(context.Background(), dir, seekparquet.ValidateOptions{Level: seekparquet.LevelFull})
@@ -379,12 +380,12 @@ func TestCommitRefuses(t *testing.T) {
 	root, m := installed(t)
 	bad := m
 	bad.Parts = slices.Clone(m.Parts)
-	bad.Parts[1].Bytes++
+	bad.Parts[1].File.Bytes++
 	if ok, err := local.Commit(local.Ops{Root: root, AllowUnsynced: unsynced}, bad); ok || err == nil {
 		t.Errorf("wrong size: %v, %v", ok, err)
 	}
 	bad.Parts[1] = m.Parts[1]
-	bad.Parts[1].Path = "data/missing.parquet"
+	bad.Parts[1].File.Path = "data/missing.parquet"
 	if ok, err := local.Commit(local.Ops{Root: root, AllowUnsynced: unsynced}, bad); ok || !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("missing part: %v, %v", ok, err)
 	}
@@ -398,6 +399,42 @@ func TestCommitRefuses(t *testing.T) {
 	}
 	if ok, err := local.Commit(local.Ops{Root: root, AllowUnsynced: unsynced}, m); !ok || err != nil {
 		t.Fatalf("commit: %v, %v", ok, err)
+	}
+}
+
+// TestCommitWalksEntries: the check of the installed parts a commit
+// makes allocates as many times beyond the Lstat of each part for many
+// parts that are not sliced as for few: it collects nothing of the entries
+// to check their files.
+func TestCommitWalksEntries(t *testing.T) {
+	beyondLstat := func(n int) float64 {
+		root, err := os.OpenRoot(t.TempDir())
+		must(t, err)
+		defer root.Close()
+		must(t, root.Mkdir("data", 0o755))
+		var parts []seekparquet.PartEntry
+		for i := range n {
+			path := fmt.Sprintf("data/p%05d.parquet", i)
+			must(t, root.WriteFile(path, []byte{0}, 0o644))
+			parts = append(parts, seekparquet.PartEntry{File: seekparquet.PartFile{Path: path, Rows: 1, Bytes: 1}, Rows: 1})
+		}
+
+		checking := testing.AllocsPerRun(5, func() {
+			if err := local.CheckInstalled(root, parts); err != nil {
+				t.Fatal(err)
+			}
+		})
+		statting := testing.AllocsPerRun(5, func() {
+			for _, p := range parts {
+				if _, err := root.Lstat(filepath.FromSlash(p.File.Path)); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+		return checking - statting
+	}
+	if few, many := beyondLstat(100), beyondLstat(3200); many != few {
+		t.Fatalf("beyond the parts' Lstat, %v allocations for 100 parts and %v for 3200", few, many)
 	}
 }
 
@@ -439,7 +476,7 @@ func TestUnsupportedDirSync(t *testing.T) {
 	if ok, err := local.Commit(local.Ops{Root: root}, m); ok || !errors.Is(err, local.ErrDirSyncUnsupported) {
 		t.Errorf("commit: %v, %v", ok, err)
 	}
-	if err := local.PublishPart(local.Ops{Root: root}, m.Parts[0].Path, "data/other.parquet"); !errors.Is(err, local.ErrDirSyncUnsupported) || !exists(root, m.Parts[0].Path) {
+	if err := local.PublishPart(local.Ops{Root: root}, m.Parts[0].File.Path, "data/other.parquet"); !errors.Is(err, local.ErrDirSyncUnsupported) || !exists(root, m.Parts[0].File.Path) {
 		t.Errorf("publish: %v", err)
 	}
 	s := sample("unique")

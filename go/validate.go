@@ -72,6 +72,9 @@ type ValidateOptions struct {
 	// incomplete; it is not a fault of the data. IndexMemory does not
 	// apply: the validator keeps no page index after it checks it.
 	Limits Limits
+	// ManifestPath is the path of the manifest to validate, under the root, as
+	// OpenOptions.ManifestPath: empty means manifest.json.
+	ManifestPath string
 }
 
 // Location is where a level found a fault or stopped: a part, a row group
@@ -171,7 +174,7 @@ func ValidateDir(ctx context.Context, path string, opt ValidateOptions) (*Valida
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	return runValidation(ctx, dirSource{root}, opt.Limits.withDefaults(), levels)
+	return runValidation(ctx, dirSource{root}, opt, levels)
 }
 
 // Validate validates the dataset at src up to opt.Level (§8). It never
@@ -182,21 +185,24 @@ func ValidateDir(ctx context.Context, path string, opt ValidateOptions) (*Valida
 // below keep their result. An unsupported feature, a limit or a storage
 // error leaves the level incomplete, never failed (VAL-1).
 //
-// The error is non-nil only for an unknown level or a negative limit, both
-// ErrInvalidRequest and returned before any I/O, or when ctx ends; the
-// report then holds the levels that finished.
+// The error is non-nil only for an unknown level, a negative limit or an
+// invalid ManifestPath, each ErrInvalidRequest and returned before any I/O,
+// or when ctx ends; the report then holds the levels that finished.
 func Validate(ctx context.Context, src Source, opt ValidateOptions) (*ValidationReport, error) {
 	levels, err := opt.levels()
 	if err != nil {
 		return nil, err
 	}
-	return runValidation(ctx, src, opt.Limits.withDefaults(), levels)
+	return runValidation(ctx, src, opt, levels)
 }
 
-// levels checks opt and returns the levels it asks for, in the order they
-// run. Its error wraps ErrInvalidRequest.
+// levels checks opt, its manifest path included, and returns the levels
+// it asks for, in the order they run. Its error wraps ErrInvalidRequest.
 func (opt ValidateOptions) levels() ([]ValidationLevel, error) {
 	if err := opt.Limits.check(); err != nil {
+		return nil, err
+	}
+	if _, err := manifestPath(opt.ManifestPath); err != nil {
 		return nil, err
 	}
 	switch opt.Level {
@@ -212,9 +218,14 @@ func (opt ValidateOptions) levels() ([]ValidationLevel, error) {
 	return nil, invalidRequest("unknown validation level %q", opt.Level)
 }
 
-// runValidation runs levels over src with limits, which carry their defaults.
-func runValidation(ctx context.Context, src Source, limits Limits, levels []ValidationLevel) (*ValidationReport, error) {
-	v := &validator{ctx: ctx, src: src, limits: limits}
+// runValidation runs levels over the dataset of src that opt names, with
+// opt's limits and their defaults.
+func runValidation(ctx context.Context, src Source, opt ValidateOptions, levels []ValidationLevel) (*ValidationReport, error) {
+	name, err := manifestPath(opt.ManifestPath)
+	if err != nil {
+		return nil, err
+	}
+	v := &validator{ctx: ctx, src: src, limits: opt.Limits.withDefaults(), manifest: name}
 	defer v.close()
 	report := &ValidationReport{}
 	var previous *LevelReport

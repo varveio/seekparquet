@@ -7257,6 +7257,783 @@
       }
     },
     {
+      "id": "planning/sliced-shared-page/all",
+      "description": "two consecutive entries of one file share its first page: the page is counted for each entry",
+      "family": "planning/plan",
+      "requirements": [
+        "RANGE-1",
+        "RANGE-2",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "requires": [
+        "planning"
+      ],
+      "dataset": "datasets/sliced-shared-page",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "plan",
+        "ranges": [
+          {}
+        ],
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "cy8w",
+            "offset": 0,
+            "values": [
+              {
+                "int": "0"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "cy8x",
+            "offset": 0,
+            "values": [
+              {
+                "int": "1"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "cy8y",
+            "offset": 0,
+            "values": [
+              {
+                "int": "2"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "cy8z",
+            "offset": 0,
+            "values": [
+              {
+                "int": "3"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "cy80",
+            "offset": 0,
+            "values": [
+              {
+                "int": "4"
+              }
+            ]
+          }
+        ],
+        "count": 5,
+        "count_exact": true,
+        "projected_bytes": 123,
+        "projected_bytes_exact": true
+      }
+    },
+    {
+      "id": "planning/sliced-shared-page/across-entries",
+      "description": "rows 1 and 2 of one page, in two entries: the page is counted twice",
+      "family": "planning/plan",
+      "requirements": [
+        "RANGE-1",
+        "RANGE-2",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "requires": [
+        "planning"
+      ],
+      "dataset": "datasets/sliced-shared-page",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "plan",
+        "ranges": [
+          {
+            "start_base64": "cy8x",
+            "end_base64": "cy8z"
+          }
+        ],
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "cy8x",
+            "offset": 0,
+            "values": [
+              {
+                "int": "1"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "cy8y",
+            "offset": 0,
+            "values": [
+              {
+                "int": "2"
+              }
+            ]
+          }
+        ],
+        "count": 2,
+        "count_exact": true,
+        "projected_bytes": 82,
+        "projected_bytes_exact": true
+      }
+    },
+    {
+      "id": "planning/sliced-shared-page/one-entry",
+      "description": "rows 0 and 1 of one page, in one entry: the page is counted once",
+      "family": "planning/plan",
+      "requirements": [
+        "RANGE-1",
+        "RANGE-2",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "requires": [
+        "planning"
+      ],
+      "dataset": "datasets/sliced-shared-page",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "plan",
+        "ranges": [
+          {
+            "start_base64": "cy8w",
+            "end_base64": "cy8y"
+          }
+        ],
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "cy8w",
+            "offset": 0,
+            "values": [
+              {
+                "int": "0"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "cy8x",
+            "offset": 0,
+            "values": [
+              {
+                "int": "1"
+              }
+            ]
+          }
+        ],
+        "count": 2,
+        "count_exact": true,
+        "projected_bytes": 41,
+        "projected_bytes_exact": true
+      }
+    },
+    {
+      "id": "planning/sliced-entries/all",
+      "description": "sliced entries interleaved with another file's; entries 0 and 2 share a page of data/a.parquet",
+      "family": "planning/plan",
+      "requirements": [
+        "RANGE-1",
+        "RANGE-2",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "requires": [
+        "planning"
+      ],
+      "dataset": "datasets/sliced-entries",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "plan",
+        "ranges": [
+          {}
+        ],
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMC9mMg==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "2"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMS9mMA==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "3"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMS9mMQ==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "4"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMS9mMg==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "5"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMi9mMA==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "6"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMi9mMQ==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "7"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMi9mMg==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "8"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9mMA==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "9"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9mMQ==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "10"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9mMXg=",
+            "offset": 0,
+            "values": [
+              {
+                "int": "30"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9n",
+            "offset": 0,
+            "values": [
+              {
+                "int": "31"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNC9mMA==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "12"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNC9mMQ==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "13"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNC9mMg==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "14"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNS9mMA==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "15"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNS9mMQ==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "16"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNS9mMg==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "17"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNi9mMA==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "18"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNi9mMQ==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "19"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNi9mMg==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "20"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNy8=",
+            "offset": 0,
+            "values": [
+              {
+                "int": "32"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNy9h",
+            "offset": 0,
+            "values": [
+              {
+                "int": "33"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNy9mMA==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "21"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNy9mMQ==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "22"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNy9mMg==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "23"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wOC9mMA==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "24"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wOC9mMQ==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "25"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wOC9mMg==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "26"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "enovMA==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "34"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "enovMQ==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "35"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "enovMg==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "36"
+              }
+            ]
+          }
+        ],
+        "count": 31,
+        "count_exact": true,
+        "projected_bytes": 568,
+        "projected_bytes_exact": true
+      }
+    },
+    {
+      "id": "planning/sliced-entries/keys-only",
+      "description": "no columns: no projected bytes",
+      "family": "planning/plan",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "requires": [
+        "planning"
+      ],
+      "dataset": "datasets/sliced-entries",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "plan",
+        "ranges": [
+          {}
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMC9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMS9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMS9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMS9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMi9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMi9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMi9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9mMXg=",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9n",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNC9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNC9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNC9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNS9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNS9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNS9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNi9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNi9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNi9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNy8=",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNy9h",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNy9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNy9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNy9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wOC9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wOC9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wOC9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "enovMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "enovMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "enovMg==",
+            "offset": 0,
+            "values": []
+          }
+        ],
+        "count": 31,
+        "projected_bytes": 0,
+        "projected_bytes_exact": true
+      }
+    },
+    {
       "id": "planning/invalid/no-ranges",
       "family": "planning/invalid",
       "requirements": [

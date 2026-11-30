@@ -8,6 +8,7 @@ package local
 var (
 	DirSyncSupported = &dirSyncSupported
 	PartPath         = partPath
+	CheckInstalled   = checkInstalled
 )
 
 const ReadRows = readRows

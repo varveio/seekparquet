@@ -153,7 +153,7 @@ type dirWriter struct {
 	rows      int64             // rows in the open part
 	full      bool              // the open part has reached PartBytes
 	last      []byte            // the last row's key
-	parts     []seekparquet.PartInfo
+	parts     []seekparquet.PartEntry
 }
 
 func partPath(i int) string { return fmt.Sprintf("data/part-%05d.parquet", i) }
@@ -232,7 +232,7 @@ func (d *dirWriter) seal() error {
 	if err := PublishPart(d.ops, d.temporary, final); err != nil {
 		return err
 	}
-	info.Path = final
+	info.File.Path = final
 	d.parts = append(d.parts, info)
 	return nil
 }

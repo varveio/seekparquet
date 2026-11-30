@@ -10,7 +10,7 @@ for line in sys.stdin:
     req = json.loads(line)
     if req.get('op') == 'hello':
         response = {'status': 'ok', 'implementation': 'seekparquet-python-validator', 'version': '0.1.0',
-                    'supports': [{'format_version': 0, 'draft_revision': 1}],
+                    'supports': [{'format_version': 0, 'draft_revision': 1}, {'format_version': 0, 'draft_revision': 2}],
                     'targets': ['validator-' + x for x in ('structural', 'profile', 'full', 'digest')],
                     'capabilities': ['open'] + ['validate:' + x for x in ('structural', 'profile', 'full', 'digest')]}
     elif req.get('op') == 'validate':

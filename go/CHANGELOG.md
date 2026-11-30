@@ -5,6 +5,37 @@ versioning; while it is v0, minor versions may change the API.
 
 ## Unreleased
 
+Reads format 1, draft revision 2 (on disk `format_version` 0, `draft_revision` 2), from
+[proposal 0002](../spec/proposals/0002-row-range-entries.md), as well as draft revision 1. Revision 2 adds sliced
+entries: a manifest entry may select a range of its file's rows (PART-6 to PART-8). `SupportedVersions` lists
+both revisions, and the conformance adapter's hello does too.
+
+Supports format_version 0, draft revisions 1 and 2; passed conformance 0.1.0-draft.6 (`content_sha256`
+`b0eb83b88063394cd0d5eba5c81aa6051f2696b3a92f1618fc28cefc1a8b3110`); qualified reader, validator-structural,
+validator-profile, validator-full, validator-digest: 2083 cases passed, 0 failed, 0 skipped, with the optional
+`verify` and `planning` capabilities.
+
+### Added
+
+- Sliced entries. A manifest entry is now a `PartEntry`: the file it names as a `PartFile` (`Path`, `Rows`,
+  the file's row count, `Bytes` and `SHA256`), and the rows it selects, `FirstRow` to `FirstRow+Rows`, with its
+  bounds and extensions. `PartEntry.Sliced` reports an entry that selects fewer rows than its file holds.
+  `ParseManifest` reads `first_row` and `file_rows`, and accepts them on an entry of the whole file;
+  `MarshalManifest` writes them on sliced entries only. `Manifest.Files` and `Metadata.Files` give each file
+  once. A file several entries name is opened and checked once. `PartEntry` replaces `PartInfo`, whose `Path`,
+  `Bytes` and `SHA256` are now under `File`; `write.PartWriter.Seal` returns a `PartEntry`.
+- `OpenOptions.ManifestPath` and `ValidateOptions.ManifestPath` open or validate the manifest at another path
+  under the root; empty means `manifest.json`. A `ManifestReader` reads `manifest.json` only.
+- `Dataset.ReplaceSpans` returns the dataset's manifest with the rows of each key span replaced by the rows of
+  one part file in that span, named by a `Replacement` with an optional digest it carries onto the file's
+  entries. It reads the part's footer and key pages, no value page, and writes nothing: store the result with
+  `MarshalManifest`.
+
+### Fixed
+
+- Validation at the `digest` level counts in `Checked.Digests` the file whose digest did not match, as every
+  completed comparison (VAL-2).
+
 ## v0.3.0 (2026-11-27)
 
 Changes since `go/v0.2.0`. Implements format 1, draft revision 1 (on disk `format_version` 0,

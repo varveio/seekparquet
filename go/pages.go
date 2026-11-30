@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc32"
+	"slices"
 	"sort"
 	"sync/atomic"
 	"unsafe"
@@ -48,6 +49,19 @@ type pageLoc struct {
 // row group's row count.
 func pageAt(locs []pageLoc, row int64) int {
 	return sort.Search(len(locs), func(i int) bool { return locs[i].first > row }) - 1
+}
+
+// selectedPages returns the pages of locs that hold the rows g selects of
+// its row group: pages first to end-1.
+func selectedPages(locs []pageLoc, g *group) (first, end int) {
+	first, end = 0, len(locs)
+	if g.lo > 0 {
+		first = pageAt(locs, g.lo)
+	}
+	if g.hi <= locs[end-1].first {
+		end = pageAt(locs, g.hi-1) + 1
+	}
+	return first, end
 }
 
 // checkLocations builds a chunk's page locations from its OffsetIndex after
@@ -122,7 +136,7 @@ func chunkRange(meta *format.ColumnMetaData) (start, end int64, ok bool) {
 type chunk struct {
 	scratch    *pageScratch // nil: allocating key/dictionary path (keys: see scan.keyScratch)
 	ctx        context.Context
-	p          *part
+	p          *dataFile
 	physical   int
 	col        leaf
 	codec      format.CompressionCodec
@@ -148,7 +162,7 @@ type chunk struct {
 // openChunk checks a column chunk before any of its pages is read: a codec
 // this reader decodes (else unsupported_encoding) and a byte range inside
 // the file (else invalid_footer).
-func (p *part) openChunk(ctx context.Context, physical int, col leaf, st *ReadStats, pages *int64) (*chunk, error) {
+func (p *dataFile) openChunk(ctx context.Context, physical int, col leaf, st *ReadStats, pages *int64) (*chunk, error) {
 	meta := &p.footer.Metadata().RowGroups[physical].Columns[col.index].MetaData
 	if !supportedCodec(meta.Codec) {
 		return nil, &UnsupportedError{Code: UnsupportedEncoding, Detail: "codec " + meta.Codec.String() + " in part " + p.name}
@@ -1131,12 +1145,12 @@ func deltaStream(src []byte, n, maxWidth int) ([]byte, error) {
 // at most Limits.PageValues (else ErrLimitExceeded). A header that does not
 // decode is invalid_parquet. It returns the header, its length and the
 // bytes read from off.
-func (p *part) pageHeader(ctx context.Context, physical, column int, off, end int64, st *ReadStats) (*format.PageHeader, int64, []byte, error) {
+func (p *dataFile) pageHeader(ctx context.Context, physical, column int, off, end int64, st *ReadStats) (*format.PageHeader, int64, []byte, error) {
 	return p.pageHeaderInto(ctx, physical, column, off, end, st, nil)
 }
 
 // indexedRows, when supplied by located, holds the indexed row count and extent.
-func (p *part) pageHeaderInto(ctx context.Context, physical, column int, off, end int64, st *ReadStats, scratch *pageScratch, indexedRows ...int64) (*format.PageHeader, int64, []byte, error) {
+func (p *dataFile) pageHeaderInto(ctx context.Context, physical, column int, off, end int64, st *ReadStats, scratch *pageScratch, indexedRows ...int64) (*format.PageHeader, int64, []byte, error) {
 	rows := int64(-1)
 	var extent []int64
 	if len(indexedRows) != 0 {
@@ -1168,7 +1182,7 @@ func (p *part) pageHeaderInto(ctx context.Context, physical, column int, off, en
 // rows its OffsetIndex entry gives, or -1 (decodeHeader). The caller
 // bounds size (chunk.located). pre, when not nil, holds those size bytes,
 // already (the request's memo): they are checked exactly as bytes it reads.
-func (p *part) pageExtent(ctx context.Context, physical, column int, off, size, rows, end int64, st *ReadStats, scratch *pageScratch, pre []byte) (*format.PageHeader, int64, []byte, error) {
+func (p *dataFile) pageExtent(ctx context.Context, physical, column int, off, size, rows, end int64, st *ReadStats, scratch *pageScratch, pre []byte) (*format.PageHeader, int64, []byte, error) {
 	bad := p.badPage(physical, column, off)
 	if off < 0 || off >= end || size > end-off {
 		return nil, 0, nil, bad("outside the column chunk")
@@ -1185,7 +1199,7 @@ func (p *part) pageExtent(ctx context.Context, physical, column int, off, size, 
 }
 
 // badPage returns the invalid_parquet refusal of the page at off.
-func (p *part) badPage(physical, column int, off int64) func(string, ...any) error {
+func (p *dataFile) badPage(physical, column int, off int64) func(string, ...any) error {
 	return func(format string, args ...any) error {
 		return refusePart(CodeInvalidParquet, p.name, physical, "column chunk %d page at %d: "+format, append([]any{column, off}, args...)...)
 	}
@@ -1194,7 +1208,7 @@ func (p *part) badPage(physical, column int, off int64) func(string, ...any) err
 // read fills buf with the bytes at off of the part's file: from the
 // windows of the operation ctx runs under when they hold all of them
 // (windows.copy), otherwise from storage.
-func (p *part) read(ctx context.Context, st *ReadStats, buf []byte, off int64) error {
+func (p *dataFile) read(ctx context.Context, st *ReadStats, buf []byte, off int64) error {
 	if w := windowsOf(ctx); w != nil {
 		if ok, err := w.copy(p, buf, off); ok || err != nil {
 			return err
@@ -1204,7 +1218,7 @@ func (p *part) read(ctx context.Context, st *ReadStats, buf []byte, off int64) e
 }
 
 // readPage reads n bytes of a column chunk at off.
-func (p *part) readPage(ctx context.Context, off, n int64, st *ReadStats, bad func(string, ...any) error, scratch *pageScratch) ([]byte, error) {
+func (p *dataFile) readPage(ctx context.Context, off, n int64, st *ReadStats, bad func(string, ...any) error, scratch *pageScratch) ([]byte, error) {
 	raw := scratch.readBuffer(int(n))
 	if err := p.read(ctx, st, raw, off); err != nil {
 		var refusal *RefusalError
@@ -1227,7 +1241,7 @@ func (p *part) readPage(ctx context.Context, off, n int64, st *ReadStats, bad fu
 // is returned even with an intrinsic-corruption error, preserving CHECK-5's
 // distinction from a header that did not decode. indexedExtent, when set,
 // is the header-plus-payload size its OffsetIndex entry declares.
-func (p *part) decodeHeader(raw []byte, avail int64, final bool, rows int64, bad func(string, ...any) error, indexedExtent ...int64) (*format.PageHeader, int64, error) {
+func (p *dataFile) decodeHeader(raw []byte, avail int64, final bool, rows int64, bad func(string, ...any) error, indexedExtent ...int64) (*format.PageHeader, int64, error) {
 	lim := &p.r.limits
 	var header format.PageHeader
 	length, err := decodeBounded(raw, &header, lim.MetadataMemory)
@@ -1282,7 +1296,7 @@ func (p *part) decodeHeader(raw []byte, avail int64, final bool, rows int64, bad
 // loadOffsetIndex returns the OffsetIndex of a column chunk, nil when it
 // has none. Its encoded size is bounded by Limits.PageIndexBytes and its
 // decoding like a footer's.
-func (p *part) loadOffsetIndex(ctx context.Context, physical, column int, st *ReadStats) (*format.OffsetIndex, error) {
+func (p *dataFile) loadOffsetIndex(ctx context.Context, physical, column int, st *ReadStats) (*format.OffsetIndex, error) {
 	meta := &p.footer.Metadata().RowGroups[physical].Columns[column]
 	if meta.OffsetIndexOffset == 0 {
 		return nil, nil
@@ -1295,7 +1309,7 @@ func (p *part) loadOffsetIndex(ctx context.Context, physical, column int, st *Re
 }
 
 // decodeOffsetIndex decodes an OffsetIndex, bounded like a footer.
-func (p *part) decodeOffsetIndex(raw []byte) (*format.OffsetIndex, error) {
+func (p *dataFile) decodeOffsetIndex(raw []byte) (*format.OffsetIndex, error) {
 	var index format.OffsetIndex
 	if _, err := decodeBounded(raw, &index, p.r.limits.MetadataMemory); err != nil {
 		return nil, err
@@ -1305,7 +1319,7 @@ func (p *part) decodeOffsetIndex(raw []byte) (*format.OffsetIndex, error) {
 
 // checkIndexExtent checks that a page index of length bytes at off lies in
 // the file and within Limits.PageIndexBytes.
-func (p *part) checkIndexExtent(physical int, off int64, length int32) error {
+func (p *dataFile) checkIndexExtent(physical int, off int64, length int32) error {
 	if off < 0 || length <= 0 || off > p.size-int64(length) {
 		return refusePart(CodeInvalidPageIndex, p.name, physical, "a page index lies outside the file")
 	}
@@ -1317,7 +1331,7 @@ func (p *part) checkIndexExtent(physical int, off int64, length int32) error {
 
 // readIndexBytes reads a page index of length bytes at off, after checking
 // that it lies in the file and within Limits.PageIndexBytes.
-func (p *part) readIndexBytes(ctx context.Context, physical int, off int64, length int32, st *ReadStats) ([]byte, error) {
+func (p *dataFile) readIndexBytes(ctx context.Context, physical int, off int64, length int32, st *ReadStats) ([]byte, error) {
 	if err := p.checkIndexExtent(physical, off, length); err != nil {
 		return nil, err
 	}
@@ -1350,7 +1364,7 @@ func (p *part) readIndexBytes(ctx context.Context, physical int, off int64, leng
 // dataError classifies an error decoding a page: the environment's own
 // error, or an *UnsupportedError or *RefusalError, as is; anything else
 // corrupt Parquet data (CHECK-5).
-func (p *part) dataError(ctx context.Context, physical int, err error) error {
+func (p *dataFile) dataError(ctx context.Context, physical int, err error) error {
 	var unsupported *UnsupportedError
 	var refusal *RefusalError
 	switch {
@@ -1384,12 +1398,130 @@ type columnPages struct {
 	off, walked int64
 	// planned reads the dictionary before the first page.
 	planned bool
+	// owned is set on a chunk kept open for later parts (openChunks), and
+	// bytes is then the memory of the page it holds.
+	owned bool
+	bytes int64
+}
+
+// openChunks are the projected chunks of the physical row group a read is
+// on, and those it keeps open for the later parts of files that several
+// parts name. Such a file has the chunks of a row group opened, their
+// dictionaries read and, without an OffsetIndex (COL-4), their page headers
+// walked once for the parts that select rows of the row group, whatever
+// files the read is on in between, not once for each part.
+//
+// The chunks of a row group in which a later part of the file begins
+// (part.usedAfter) are opened owned: they decode into storage of their own,
+// not the read's scratch, so that the page they hold stays valid while the
+// read is on another file. When the read leaves them they are kept, for
+// that part to read on from where they are, and dropped when the last such
+// part leaves them, within the allowance of holdFits for the pages and
+// dictionaries they hold. A file of one part keeps nothing, and reads into
+// the scratch.
+type openChunks struct {
+	// part is the part the read is on, nil for none, physical its row
+	// group, and owned whether its chunks are.
+	part     *part
+	physical int
+	owned    bool
+	kept     map[*dataFile]keptChunks
+	bytes    int64
+}
+
+// keptChunks are the chunks kept of a physical row group, of size bytes.
+type keptChunks struct {
+	physical int
+	pages    []*columnPages
+	size     int64
+}
+
+// enter moves the read to row of a physical row group of p, whose chunks
+// the caller holds in pages, as it holds those of the row group the read
+// was on. It reports whether the caller is to open the chunks, and whether
+// owned (openColumn without a scratch, columnPages.own): pages otherwise
+// hold the chunks to read on from, those the read is on already or those
+// kept of the row group. A caller that fails to open the chunks calls
+// reset.
+func (o *openChunks) enter(p *part, physical int, row int64, pages []*columnPages) (open, owned bool) {
+	if o.part != nil && o.owned && o.part.dataFile == p.dataFile && o.physical == physical && allReach(pages, row) {
+		o.part = p // the next part of the row group the chunks are open on
+		return false, true
+	}
+	o.leave(pages)
+	o.part, o.physical = p, physical
+	if k, ok := o.kept[p.dataFile]; ok {
+		o.bytes -= k.size
+		delete(o.kept, p.dataFile)
+		if k.physical == physical && allReach(k.pages, row) {
+			copy(pages, k.pages)
+			o.owned = true
+			return false, true
+		}
+	}
+	o.owned = p.usedAfter(physical, p.footer.Metadata().RowGroups[physical].NumRows)
+	return true, o.owned
+}
+
+// leave keeps the chunks the read is on, held in pages, when they are
+// owned and a later part of their file begins in their row group.
+func (o *openChunks) leave(pages []*columnPages) {
+	p := o.part
+	if o.part = nil; p == nil || !o.owned || !p.usedAfter(o.physical, p.footer.Metadata().RowGroups[o.physical].NumRows) {
+		return
+	}
+	size := int64(0)
+	for c, cp := range pages {
+		if cp != nil && !slices.Contains(pages[:c], cp) {
+			size += cp.bytes
+			if cp.c.dict != nil {
+				size += cp.c.dict.Page().Size()
+			}
+		}
+	}
+	if !holdFits(size, o.bytes, len(o.kept)) {
+		return
+	}
+	if o.kept == nil {
+		o.kept = map[*dataFile]keptChunks{}
+	}
+	o.kept[p.dataFile] = keptChunks{physical: o.physical, pages: slices.Clone(pages), size: size}
+	o.bytes += size
+}
+
+// reset makes the read be on no row group.
+func (o *openChunks) reset() { o.part = nil }
+
+// reaches reports whether the open chunk, nil for a column its part lacks,
+// reaches row going forward: the page it holds begins at or before it.
+func (cp *columnPages) reaches(row int64) bool { return cp == nil || row >= cp.first }
+
+// allReach reports whether every chunk of pages reaches row.
+func allReach(pages []*columnPages, row int64) bool {
+	for _, cp := range pages {
+		if !cp.reaches(row) {
+			return false
+		}
+	}
+	return true
+}
+
+// pageValueBytes is the memory the decoded values of a page take, their
+// bytes included.
+func pageValueBytes(values []parquet.Value) int64 {
+	size := int64(len(values)) * valueBytes
+	for i := range values {
+		if k := values[i].Kind(); k == parquet.ByteArray || k == parquet.FixedLenByteArray {
+			size += int64(len(values[i].ByteArray()))
+		}
+	}
+	return size
 }
 
 // openColumn opens the chunk of the named column in a physical row group,
 // with its OffsetIndex when it has one; nil when the part lacks the column
 // (COL-2).
-func (p *part) openColumn(ctx context.Context, physical int, name string, st *ReadStats, scratch *pageScratch) (*columnPages, error) {
+func (p *dataFile) openColumn(ctx context.Context, physical int, name string, st *ReadStats, scratch *pageScratch) (*columnPages, error) {
 	col, ok := p.leaves[name]
 	if !ok {
 		return nil, nil
@@ -1503,6 +1635,9 @@ func (cp *columnPages) load(row int64) error {
 				return err
 			}
 			cp.values, cp.first = values, cp.locs[i].first
+			if cp.owned {
+				cp.bytes = pageValueBytes(values)
+			}
 			continue
 		}
 		if cp.off >= c.end {
@@ -1531,6 +1666,9 @@ func (cp *columnPages) load(row int64) error {
 				return c.corrupt(fmt.Errorf("a page declares %d rows and holds %d", pageRows, len(values)))
 			}
 			cp.values, cp.first = values, cp.walked
+			if cp.owned {
+				cp.bytes = pageValueBytes(values)
+			}
 		}
 		cp.walked += pageRows
 		cp.off += length + int64(h.CompressedPageSize)

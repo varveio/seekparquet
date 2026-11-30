@@ -28,7 +28,7 @@ sys.path.insert(0, str(HERE))
 import oracle  # noqa: E402
 from common import b64d, b64e, dumps, load_rows, write_text  # noqa: E402
 
-SUITE_REVISION = "0.1.0-draft.5"
+SUITE_REVISION = "0.1.0-draft.6"
 from rulings import NAMES as RULING_DATASETS
 
 GENERATOR = "generators/make_cases.py"
@@ -61,7 +61,33 @@ REMOVED = {
         "renamed to validate-full/unknown-value-encoding-99; validation has no projection",
     "validate-full/unknown-codec-99-projected":
         "renamed to validate-full/unknown-codec-99; validation has no projection",
+    "refusals-open/unsupported-version-draft-2":
+        "draft revision 2 is defined (proposal 0002); renamed to refusals-open/unsupported-version-draft-3",
+    "validate-structural/unsupported-version-draft-2":
+        "draft revision 2 is defined (proposal 0002); renamed to validate-structural/unsupported-version-draft-3",
 }
+
+
+def optional_version(dataset_dir):
+    """The optional version pair (versions.optional in capabilities.json) that a dataset's manifest declares, or
+    None. A case on such a dataset carries it as its version: an adapter that does not declare the pair in hello
+    is checked to refuse the dataset with unsupported_version instead (VER-1). A manifest that is not a JSON
+    object with unique members, or that declares another pair, gives None: every adapter runs its cases."""
+    caps = json.loads((CONF / "capabilities.json").read_text(encoding="utf-8"))
+    optional = caps.get("versions", {}).get("optional", [])
+
+    def unique(pairs):
+        if len(dict(pairs)) != len(pairs):
+            raise ValueError("duplicate member")
+        return dict(pairs)
+    try:
+        m = json.loads((Path(dataset_dir) / "manifest.json").read_bytes().decode("utf-8"), object_pairs_hook=unique)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(m, dict):
+        return None
+    pair = {"format_version": m.get("format_version"), "draft_revision": m.get("draft_revision")}
+    return pair if pair in optional else None
 
 
 class Group:
@@ -97,6 +123,9 @@ class Group:
         if not dataset.startswith("datasets/"):
             dataset = f"datasets/{RENAMED.get(dataset, dataset)}"
         c["dataset"] = dataset
+        version = optional_version(CONF / dataset)
+        if version:
+            c["version"] = version
         if detect:
             c["detect"] = detect
         if request is not None:
@@ -228,6 +257,11 @@ def open_group(lock):
                 reqs += ["ENC-1"]
             if d["name"].startswith("part-extensions"):
                 reqs += ["EXT-1", "EXT-3", "EXT-5"]
+            if d["name"] in SLICED_UNSELECTED:
+                # draft revision 2 (VER-3): parts stamped 1 or 2 (STAMP-2), cuts on group boundaries (PART-8)
+                reqs += SLICED + ["VER-3", "STAMP-2"]
+                if d["name"] == "sliced-repeated":
+                    reqs += ["PART-8"]
             exp = {"status": "ok"}
             if d["name"] in OPTIONAL:
                 reqs += ["ENC-1"]  # opening needs no value column's codec
@@ -705,14 +739,17 @@ def plan_expect(ds, dataset, ranges, columns):
     ordinals = [i for i, (k, o, _v, _p) in enumerate(ds.positioned()) if (oracle.b64(k), o) in selected]
     root = CONF / "datasets" / dataset
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    # Extents are counted per manifest entry: two entries of one file that select rows of one page each count it
+    # (proposal 0002), as a scan reads it for each; within an entry, once however many ranges share it.
     total, partial, start = 0, False, 0
     for part in manifest["parts"]:
         pf = pm.read_parquet((root / part["path"]).read_bytes())
         leaves = {path[0]: i for i, (path, _el, _d, _r) in enumerate(pf.leaf_columns()) if len(path) == 1}
-        group_start = start
+        group_start = start - part.get("first_row", 0)  # the dataset ordinal of the file's row 0
         for g, rg in enumerate(pf.row_groups):
             n = rg.get(pm.RG_NUM_ROWS)
-            rows = [o - group_start for o in ordinals if group_start <= o < group_start + n]
+            rows = [o - group_start for o in ordinals
+                    if start <= o < start + part["rows"] and group_start <= o < group_start + n]
             group_start += n
             if not rows:
                 continue
@@ -814,6 +851,16 @@ def planning_group():
     o = "one-large-group"
     for n in (0, 5, 11, 22):
         add(f"one-large-group/cursor-{n}", o, o, [rng(after=row_cursor(b"only", n))], ["size"], ["PAGE-1", "KEY-7"])
+    sp, se = "sliced-shared-page", "sliced-entries"
+    add("sliced-shared-page/all", sp, sp, every, ["size"], SLICED,
+        desc="two consecutive entries of one file share its first page: the page is counted for each entry")
+    add("sliced-shared-page/across-entries", sp, sp, [rng(start=b"s/1", end=b"s/3")], ["size"], SLICED,
+        desc="rows 1 and 2 of one page, in two entries: the page is counted twice")
+    add("sliced-shared-page/one-entry", sp, sp, [rng(start=b"s/0", end=b"s/2")], ["size"], SLICED,
+        desc="rows 0 and 1 of one page, in one entry: the page is counted once")
+    add("sliced-entries/all", se, se, every, ["size"], SLICED,
+        desc="sliced entries interleaved with another file's; entries 0 and 2 share a page of data/a.parquet")
+    add("sliced-entries/keys-only", se, se, every, [], SLICED, desc="no columns: no projected bytes")
     g.fam("invalid", "malformed plan requests: ranges missing or not an array, a range that is not an object, a "
                      "range with a member a planned range does not take (limit, columns), a prefix cursor")
     for cid, raw in (("no-ranges", {"op": "plan"}),
@@ -877,6 +924,12 @@ DIGEST_CASES = [
     ("digest-mixed", {"result": "complete", "checked": 2}, "two of three parts declare sha256: exactly 2 checked"),
     ("invalid/digest-mismatch", {"result": "failed", "code": "digest_mismatch"},
      "a declared sha256 does not match the part's bytes"),
+    ("sliced-digests", {"result": "complete", "checked": 3},
+     "six entries name three files, each declaring its file's sha256: each file's digest is compared once, "
+     "3 checked"),
+    ("invalid/sliced-digest-mismatch", {"result": "failed", "code": "digest_mismatch", "checked": 1},
+     "the three entries naming one file agree on a sha256 that does not match the file's bytes; it is the first "
+     "file, and its comparison counts: 1 compared"),
     ("invalid/digest-on-profile-invalid", {"result": "complete", "checked": 1},
      "the dataset has a profile fault (key_order) but its declared digest matches: digest validation is "
      "independent of the other levels and completes"),
@@ -910,7 +963,8 @@ def refusal_groups(lock):
     g_read = Group("refusals-read", "reader", "Faults a reader must detect no later than decoding the faulty "
                                               "data. Each request is an unbounded range whose limit covers every "
                                               "row (projecting the faulty column where the fault is in values), so "
-                                              "it decodes the faulty page under any correct access path.")
+                                              "it decodes the faulty page under any correct access path, unless "
+                                              "the fault names a narrower read_request that must decode it too.")
     g_open.fam("unsupported", "a part that uses a feature outside this draft (outcome unsupported in "
                               "generators/faults.json): the first read that touches it answers unsupported, never "
                               "rows or a refusal")
@@ -975,7 +1029,7 @@ def refusal_groups(lock):
         elif f["reader_detect"] == "touch":
             g_open.add(fid, f["requirements"], ddir, exp, request=rq_range(limit=BIG), detect="touch", desc=desc, meta=meta)
         elif f["reader_detect"] == "read":
-            req = rq_range(limit=BIG, columns=f.get("read_columns"))
+            req = dict(rq_range(limit=BIG, columns=f.get("read_columns")), **f.get("read_request", {}))
             g_read.add(fid, f["requirements"], ddir, exp, request=req, detect="read", desc=desc, meta=meta)
         lvl = f["validation_level"]
         if lvl == "digest":
@@ -1012,7 +1066,7 @@ def refusal_groups(lock):
                            {"status": "ok", "levels": levels}, request={"op": "validate", "level": higher},
                            requires=[f"validate:{higher}"], meta={"fault_id": fid},
                            desc=f"a {low} fault ({fid}) with validation requested at {higher}")
-    gv["digest"].fam("digest", "six distinct digest behaviours (VAL-2, PART-5)")
+    gv["digest"].fam("digest", "eight distinct digest behaviours (VAL-2, PART-5)")
     for name, level, desc in DIGEST_CASES:
         meta = {"fault_id": name.split("/", 1)[1]} if name.startswith("invalid/") else None
         gv["digest"].add(name.split("/")[-1], ["VAL-2", "PART-5"], f"datasets/{name}",
@@ -1155,8 +1209,117 @@ def rulings_group(lock, validators):
     return g
 
 
+# Draft revision 2 sliced entries (proposal 0002). The oracle reads the selected rows of each entry, so every
+# expected answer is that of an unsliced dataset holding the same rows; keys of rows no entry selects are probed
+# as starts, ends and lookups and must never be returned.
+SLICED = ["PART-6", "PART-7", "LAYOUT-1"]
+SLICED_UNSELECTED = {"sliced-entries": [b"logs/00/f0", b"logs/00/f1", b"logs/03/f2", b"logs/09/f0", b"logs/09/f2"],
+                     "sliced-repeated": [b"b", b"f"],
+                     "sliced-stamped-2": [b"k/00", b"k/04", b"k/05", b"k/09"],
+                     "revision-2-unsliced": [],
+                     "sliced-shared-page": [b"s/5"]}
+
+
+def entry_bounds(name):
+    """[(first key, last key)] of each entry of a sliced dataset, from its rows document."""
+    doc = load_rows(name)
+    out = []
+    for e in doc["entries"]:
+        rows = doc["parts"][e["part"]]["rows"]
+        if "first_row" in e:
+            rows = rows[e["first_row"]:e["first_row"] + e["rows"]]
+        out.append((dec(rows[0]["key_base64"]), dec(rows[-1]["key_base64"])))
+    return out
+
+
+def sliced_range(g):
+    def add(cid, reqs, name, req, desc=None):
+        if name == "sliced-repeated":
+            reqs = reqs + ["PART-8"]  # its entries are cut on group boundaries
+        g.add(cid, reqs, name, run(oracle.Dataset.load(name), req), request=req, desc=desc)
+
+    R = ["RANGE-1"] + SLICED
+    g.fam("sliced", "ranges and lookups over draft revision 2 sliced entries: probes at each entry's first and "
+                    "last selected key, and at keys of rows no entry selects, which no result may contain")
+    for name in SLICED_UNSELECTED:
+        add(f"{name}/all", R + ["RANGE-2"], name, rq_range(columns=["size"]), "every selected row, in entry order")
+        for i, (lo, hi) in enumerate(entry_bounds(name)):
+            add(f"{name}/entry-{i}/start-at-first", R, name, rq_range(start=lo, limit=3))
+            add(f"{name}/entry-{i}/exclusive-at-last", R, name, rq_range(start=hi, start_exclusive=True, limit=3))
+            add(f"{name}/entry-{i}/end-at-first", R, name, rq_range(end=lo, start=lo[:-1] if len(lo) > 1 else None))
+            add(f"{name}/entry-{i}/end-after-last", R, name, rq_range(start=lo, end=hi + b"\x00", columns=["size"]))
+        for k in SLICED_UNSELECTED[name]:
+            add(f"{name}/unselected/{show(k)}/lookup", R, name, rq_range(start=k, end=k + b"\x00"),
+                "a key stored only in a row no entry selects: no rows")
+            add(f"{name}/unselected/{show(k)}/start", R, name, rq_range(start=k, limit=2),
+                "starts at a key of an unselected row: the next selected row")
+            add(f"{name}/unselected/{show(k)}/end", R, name, rq_range(end=k + b"\x00", start=b"", columns=["size"]))
+    for p in (b"logs/03/", b"logs/07/", b"logs/09/", b"zz/"):
+        add(f"sliced-entries/prefix/{show(p)}", R, "sliced-entries", rq_range(prefix=p, columns=["size"]))
+    for p in (b"b", b"d", b"e"):
+        add(f"sliced-repeated/prefix/{show(p)}", R, "sliced-repeated", rq_range(prefix=p, columns=["size"]))
+    return g
+
+
+def sliced_list(g):
+    g.fam("sliced", "delimited listings over draft revision 2 sliced entries; rows no entry selects make no "
+                    "entry and no common prefix")
+    for name, prefix, delim, end in (("sliced-entries", b"", b"/", None), ("sliced-entries", b"logs/", b"/", None),
+                                     ("sliced-entries", b"logs/03/", b"/", None), ("sliced-entries", b"logs/07", b"/", None),
+                                     ("sliced-entries", b"logs/", b"/", b"logs/03/g"), ("sliced-entries", b"logs/09/", b"/", None),
+                                     ("sliced-repeated", b"", b"/", None), ("sliced-repeated", b"", b"x", None),
+                                     ("sliced-stamped-2", b"", b"/", None), ("sliced-stamped-2", b"k/0", b"x", None),
+                                     ("revision-2-unsliced", b"", b"/", None)):
+        req = rq_list(prefix=prefix, delimiter=delim, end=end, columns=["size"])
+        cid = f"{name}/{show(prefix) or 'root'}-{delim.hex()}" + (f"-end-{show(end)}" if end else "")
+        g.add(cid, ["LIST-2", "LIST-3", "LIST-4"] + SLICED, name, run(oracle.Dataset.load(name), req), request=req)
+    return g
+
+
+def sliced_pagination(g):
+    g.fam("sliced", "listings and ranges over draft revision 2 sliced entries read page by page with the cursor "
+                    "of the previous page's last entry; the pages concatenate to the unpaginated result")
+    for name, prefix, delim, n in (("sliced-entries", b"", b"/", 1), ("sliced-entries", b"logs/", b"/", 2),
+                                   ("sliced-entries", b"logs/", b"\xff", 4), ("sliced-repeated", b"", b"/", 1)):
+        ds = oracle.Dataset.load(name)
+        full = ds.list(prefix=prefix, delimiter=delim, limit=BIG)
+        scenario = f"sliced/list/{name}/{show(prefix) or 'root'}-{delim.hex()}-limit{n}"
+        got, after, i = [], None, 0
+        while True:
+            req = rq_list(prefix=prefix, delimiter=delim, after=after, limit=n)
+            exp = run(ds, req)
+            g.add(f"{scenario}/page-{i:02d}", ["PAGE-1", "PAGE-2", "LIST-6"] + SLICED, name, exp, request=req,
+                  meta={"scenario_id": scenario, "step": i})
+            got += exp["entries"]
+            if len(exp["entries"]) < n:
+                break
+            after = cursor_after(exp["entries"][-1])
+            i += 1
+        assert got == full, f"pagination of {name} does not concatenate to the full listing"
+    for name, n in (("sliced-entries", 4), ("sliced-repeated", 2)):
+        ds = oracle.Dataset.load(name)
+        full = ds.range(limit=BIG)
+        scenario = f"sliced/range/{name}-limit{n}"
+        got, after, i = [], None, 0
+        while True:
+            req = rq_range(limit=n)
+            if after is not None:
+                req["after"] = after
+            exp = run(ds, req)
+            g.add(f"{scenario}/page-{i:02d}", ["PAGE-1", "PAGE-2", "RANGE-1"] + SLICED, name, exp, request=req,
+                  meta={"scenario_id": scenario, "step": i})
+            got += exp["entries"]
+            if len(exp["entries"]) < n:
+                break
+            after = cursor_after(exp["entries"][-1])
+            i += 1
+        assert got == full, f"range pagination of {name} does not concatenate"
+    return g
+
+
 def build_all(lock):
-    groups = [repeated_group(), open_group(lock), range_group(), prefix_group(), list_group(), pagination_group(),
+    groups = [repeated_group(), open_group(lock), sliced_range(range_group()), prefix_group(),
+              sliced_list(list_group()), sliced_pagination(pagination_group()),
               projection_group(), planning_group(), requests_group()] + refusal_groups(lock)
     groups.append(rulings_group(lock, groups))
     core, core_files = load_core()
@@ -1208,7 +1371,7 @@ def main():
         "status": "draft",
         "specification": "spec/format-1.md",
         "format_version": 0,
-        "draft_revision": 1,
+        "draft_revision": 2,
         "mandatory_targets": ["reader"],
         "mandatory_capabilities": ["open", "range", "list", "projection"],
         "case_files": case_files,

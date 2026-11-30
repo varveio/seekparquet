@@ -84,20 +84,25 @@ func oracle(t *testing.T, dir string, meta Metadata, column string) ([]oracleRow
 	t.Helper()
 	var rows []oracleRow
 	var extents []chunkExtent
+	seen := map[string]bool{} // a file's chunk extents are listed once, however many entries name it
 	for _, part := range meta.Parts {
-		raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(part.Path)))
+		first := !seen[part.File.Path]
+		seen[part.File.Path] = true
+		raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(part.File.Path)))
 		must(t, err)
 		// Use the reader's footer decoding and normalization: STAMP-2
 		// permits valueless metadata that parquet-go's decoder rejects.
 		// Pages are still decoded independently through parquet-go below.
 		lim := Limits{}.withDefaults()
-		f, _, err := readFooter(ctx, part.Path, bytes.NewReader(raw), int64(len(raw)), &lim, nil, 0, 1, false)
+		f, _, err := readFooter(ctx, part.File.Path, bytes.NewReader(raw), int64(len(raw)), &lim, nil, 0, 1, false)
 		must(t, err)
 		keyLeaf, ok := f.Schema().Lookup(meta.Key.Column)
 		if !ok {
-			t.Fatalf("%s: no key column", part.Path)
+			t.Fatalf("%s: no key column", part.File.Path)
 		}
 		valueLeaf, hasValue := f.Schema().Lookup(column)
+		// The entry selects the file's rows FirstRow to FirstRow+Rows-1.
+		fileRow := int64(0)
 		for g, rg := range f.RowGroups() {
 			keys := columnValues(t, rg.ColumnChunks()[keyLeaf.ColumnIndex])
 			var values []parquet.Value
@@ -108,9 +113,15 @@ func oracle(t *testing.T, dir string, meta Metadata, column string) ([]oracleRow
 				if m.DictionaryPageOffset != 0 {
 					start = m.DictionaryPageOffset
 				}
-				extents = append(extents, chunkExtent{part.Path, start, start + m.TotalCompressedSize})
+				if first {
+					extents = append(extents, chunkExtent{part.File.Path, start, start + m.TotalCompressedSize})
+				}
 			}
 			for i, k := range keys {
+				fileRow++
+				if fileRow <= part.FirstRow || fileRow > part.FirstRow+part.Rows {
+					continue
+				}
 				row := oracleRow{key: bytes.Clone(k.ByteArray())}
 				if n := len(rows); n > 0 && bytes.Equal(rows[n-1].key, row.key) {
 					row.offset = rows[n-1].offset + 1
@@ -123,6 +134,18 @@ func oracle(t *testing.T, dir string, meta Metadata, column string) ([]oracleRow
 		}
 	}
 	return rows, extents
+}
+
+// projectedMatches reports whether a plan's exact projected bytes n agree
+// with the bytes its scan asked for. They are equal unless a file is named
+// by several entries: ProjectedBytes then counts an extent two entries
+// share once for each (proposal 0002), the conformance planning cases pin
+// that sum, and a scan may read the extent once, so n is at least served.
+func projectedMatches(d *Dataset, n, served int64) bool {
+	if len(d.Metadata().Files()) == len(d.Metadata().Parts) {
+		return n == served
+	}
+	return n >= served
 }
 
 func columnValues(t *testing.T, chunk parquet.ColumnChunk) []parquet.Value {
@@ -252,7 +275,7 @@ func checkPlan(t *testing.T, d *Dataset, src *extentSource, rows []oracleRow, ex
 		t.Fatalf("%s: sum %d, want %d", name, sum, wantSum)
 	}
 	served := scannedBytes(t, name, d, reads, extents)
-	if n, exact := plan.ProjectedBytes(); exact && n != served {
+	if n, exact := plan.ProjectedBytes(); exact && !projectedMatches(d, n, served) {
 		t.Fatalf("%s: projected %d bytes, Scan asked for %d", name, n, served)
 	} else if !exact && n != 0 {
 		t.Fatalf("%s: projected %d bytes of a chunk without an OffsetIndex", name, n)
