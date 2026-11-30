@@ -322,7 +322,8 @@ or `CheckKeys` checks the rest.
 ## Value budgets and statuses
 
 `FoldOptions.ValueBudgetBytes` bounds the compressed extents of the projected pages and dictionaries a fold
-reads, each counted once however many spans share it. Zero is unlimited; a negative budget is an invalid
+reads, each counted once however many spans share it, and once for each manifest entry whose rows it holds:
+two sliced entries of one file that share a page charge it twice, as `Plan.ProjectedBytes` counts it. Zero is unlimited; a negative budget is an invalid
 request, refused before any read. Planning metadata and the key pages read to check keys are not charged,
 and a fold with no columns is not budgeted.
 

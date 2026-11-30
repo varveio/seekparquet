@@ -62,7 +62,8 @@ New and changed requirements:
   selected first or last key differs from its bounds, or that breaks PART-8, is `bounds_mismatch`.
 
 The rows of a dataset are the selected rows of its entries, in entry order. A row of a file that no entry
-selects is not a row of the dataset: no query returns it, counts it or checks it.
+selects is not a row of the dataset: no query returns it or counts it. A query that decodes a key page still
+checks every key on it (CHECK-2), the keys of such rows included.
 
 ### Files and footers (§4, STAMP)
 
