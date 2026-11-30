@@ -403,9 +403,11 @@ func (r *reader) buildListGroup(ctx context.Context, ref groupRef, opt ListIndex
 		// The rows of the page the part selects.
 		from, to := k.next, k.limit
 		// Sequential builds need only the preceding page for order validation.
-		log.spans[0] = log.spans[len(log.spans)-1]
-		clear(log.spans[1:])
-		log.spans = log.spans[:1]
+		if len(log.spans) > 0 { // none for a part of one key page (keyPages.unlogged)
+			log.spans[0] = log.spans[len(log.spans)-1]
+			clear(log.spans[1:])
+			log.spans = log.spans[:1]
+		}
 		pages++
 		if pg == k.first {
 			g.base = bytes.Clone(k.page.key(from))

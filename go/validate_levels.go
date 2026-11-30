@@ -5,7 +5,6 @@ package seekparquet
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -15,7 +14,6 @@ import (
 	"io"
 	"io/fs"
 	"math/bits"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -295,12 +293,10 @@ func (v *validator) profile(lr *LevelReport) error {
 // key (PART-8).
 func (v *validator) profileSliced(lr *LevelReport, p *dataFile) error {
 	unique := p.r.key.Unique
-	// The entries by their first row and by their end, each met in turn as
-	// the walk reaches its rows.
-	byStart := slices.Clone(p.entries)
-	slices.SortStableFunc(byStart, func(a, b *part) int { return cmp.Compare(a.firstRow, b.firstRow) })
-	byEnd := slices.Clone(p.entries)
-	slices.SortStableFunc(byEnd, func(a, b *part) int { return cmp.Compare(a.firstRow+a.rows, b.firstRow+b.rows) })
+	// The entries of a file are in the order of their rows, without overlap
+	// (PART-7), so their first rows ascend and so do their ends: each is
+	// met in turn as the walk reaches its rows, in the list as it is.
+	byStart, byEnd := p.entries, p.entries
 	starting, ending, ended := 0, 0, 0
 	var previous []byte
 

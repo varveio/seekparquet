@@ -119,6 +119,13 @@ type valueScan struct {
 	scratch []pageScratch
 	pages   []*columnPages
 	g       groupRef // the row group pages belong to
+	// part is the part of row group g. keySlot is the projection slot of
+	// the key column when the part is sliced and the scan projects it, -1
+	// otherwise, and keyPage the first row of the key page checked last,
+	// -1 for none (checkKeyPage).
+	part    *part
+	keySlot int
+	keyPage int64
 }
 
 // span hands fn the rows [start, end) in batches.
@@ -174,6 +181,7 @@ func (v *valueScan) open(p *part, g groupRef) error {
 		return nil
 	}
 	v.g = g
+	v.part, v.keySlot, v.keyPage = p, -1, -1
 	if err := p.checkProjection(v.columns); err != nil {
 		return err
 	}
@@ -181,6 +189,9 @@ func (v *valueScan) open(p *part, g groupRef) error {
 		if first := slices.Index(v.columns[:c], name); first >= 0 {
 			v.pages[c], v.b.kinds[c] = v.pages[first], v.b.kinds[first]
 			continue
+		}
+		if p.sliced && name == v.r.key.Column {
+			v.keySlot = c
 		}
 		cp, err := p.openColumn(v.ctx, p.groups[g.index].physical, name, v.st, &v.scratch[c])
 		if err != nil {
@@ -232,16 +243,47 @@ func (v *valueScan) load(row, to int64) (int64, error) {
 	if len(v.pages) == 0 || slices.Contains(v.pages, nil) {
 		k = min(k, int64(maxValueBatch))
 	}
-	for _, cp := range v.pages {
+	for c, cp := range v.pages {
 		if cp == nil {
 			continue
 		}
 		if err := cp.load(row); err != nil {
 			return 0, err
 		}
+		if c == v.keySlot && cp.first != v.keyPage {
+			if err := v.checkKeyPage(cp); err != nil {
+				return 0, err
+			}
+			v.keyPage = cp.first
+		}
 		k = min(k, cp.first+int64(len(cp.values))-row)
 	}
 	return k, nil
+}
+
+// checkKeyPage checks the ends of sliced parts on the key page cp holds,
+// which the scan decoded as a projected column of a sliced part: the
+// scan's own part's (part.checkEnds), and the others' the file's handle
+// has not checked on that page (checkPageEnds). The scan reads no key page
+// to check keys, but a key page it decodes for its values shows a part's
+// first and last keys and the rows around them as any decoded key page
+// does (CHECK-2, PART-8).
+func (v *valueScan) checkKeyPage(cp *columnPages) error {
+	p := v.part
+	physical := cp.c.physical
+	i := -1 // the page's number, known when the chunk has an OffsetIndex
+	if cp.locs != nil {
+		i = pageAt(cp.locs, cp.first)
+	}
+	key := func(j int) []byte { return cp.values[j].ByteArray() }
+	fileRow := p.starts[sort.SearchInts(p.physicals, physical)] + cp.first
+	if err := p.checkEnds(physical, i, fileRow, len(cp.values), key); err != nil {
+		return err
+	}
+	if i < 0 {
+		return nil
+	}
+	return p.checkPageEnds(physical, i, len(cp.locs), cp.first, len(cp.values), key)
 }
 
 // wave reads a bounded wave of projected pages from row on. It uses the

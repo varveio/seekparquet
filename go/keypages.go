@@ -37,6 +37,12 @@ type keyPages struct {
 	at, next, limit int
 	// log holds the pages the request decoded, shared by its walkers.
 	log *pageLog
+	// unlogged is set when the part's rows lie in this one key page of its
+	// file: a sliced part's, which has no other page to be ordered with.
+	// Its keys are held between its bounds (checkPartBounds), and the
+	// manifest orders the bounds of parts (PART-4), so the log, which
+	// would hold a record for every such part of a page, keeps none.
+	unlogged bool
 	// reuse, when set, is called before a page is decoded into the
 	// chunk's scratch, overwriting the page before it.
 	reuse func()
@@ -71,7 +77,8 @@ func (r *reader) loadKeyPages(ctx context.Context, g groupRef, log *pageLog, st 
 		c.memo = log.pageMemo()
 	}
 	first, end := index.selected(grp)
-	return &keyPages{r: r, part: p, g: g, grp: grp, index: index, chunk: c, first: first, end: end, at: -1, log: log}, nil
+	unlogged := p.sliced && len(p.groups) == 1 && end-first == 1 && p.minKey != nil && p.maxKey != nil
+	return &keyPages{r: r, part: p, g: g, grp: grp, index: index, chunk: c, first: first, end: end, at: -1, log: log, unlogged: unlogged}, nil
 }
 
 // seek returns the first key at or after from (after it when !inclusive)
@@ -175,6 +182,36 @@ func (k *keyPages) decode(i int) error {
 	from, to := int(max(k.grp.lo-meta.first, 0)), int(min(k.grp.hi-meta.first, int64(n)))
 	k.page, k.at, k.next, k.limit = page, i, from, to
 	c.stats.KeysDecoded += int64(n)
+	if err := c.checkKeyPage(i, &meta, page); err != nil {
+		return err
+	}
+	if err := k.checkPartBounds(i); err != nil {
+		return err
+	}
+	if p.sliced {
+		if err := p.checkPageEnds(c.physical, i, len(k.index.pages), meta.first, n, page.key); err != nil {
+			return err
+		}
+	}
+	first, last := k.selected()
+	if !k.unlogged {
+		if err := k.log.add(pageSpan{g: k.g, page: i, part: p.name, physical: c.physical, firstRow: meta.first + int64(from), first: first, last: last}); err != nil {
+			return err
+		}
+	}
+	if i == k.first && !k.deferFirst {
+		return k.r.noteFirst(k.g, first)
+	}
+	return nil
+}
+
+// checkKeyPage checks the keys of key page i of the chunk's row group as
+// decoded, whatever part reads them (CHECK-2): one non-empty key per row
+// (KEY-2), valid UTF-8 for a STRING key (KEY-6), in the declared order
+// (KEY-3), inside the page's ColumnIndex bounds (RG-5).
+func (c *chunk) checkKeyPage(i int, meta *keyPage, page pageKeys) error {
+	p := c.p
+	n := page.len()
 	var previous []byte
 	for j := range n {
 		key := page.key(j)
@@ -184,24 +221,13 @@ func (k *keyPages) decode(i int) error {
 			e.Row = row
 			return e
 		}
-		if j > 0 && k.r.outOfOrder(previous, key) {
+		if j > 0 && p.r.outOfOrder(previous, key) {
 			return keyOrder(p.name, c.physical, row, key)
 		}
 		previous = key
 	}
-	first, last := page.key(0), page.key(n-1)
-	if bytes.Compare(first, meta.lo) < 0 || bytes.Compare(last, meta.hi) > 0 {
+	if bytes.Compare(page.key(0), meta.lo) < 0 || bytes.Compare(page.key(n-1), meta.hi) > 0 {
 		return refusePart(CodeInvalidPageIndex, p.name, c.physical, "key page %d holds a key outside its ColumnIndex bounds", i)
-	}
-	if err := k.checkPartBounds(i); err != nil {
-		return err
-	}
-	first, last = k.selected()
-	if err := k.log.add(pageSpan{g: k.g, page: i, part: p.name, physical: c.physical, firstRow: meta.first + int64(from), first: first, last: last}); err != nil {
-		return err
-	}
-	if i == k.first && !k.deferFirst {
-		return k.r.noteFirst(k.g, first)
 	}
 	return nil
 }
