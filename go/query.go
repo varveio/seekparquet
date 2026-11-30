@@ -609,6 +609,10 @@ func (r *reader) project(ctx context.Context, rows []*Row, at []position, column
 	for _, row := range rows {
 		row.Columns, row.Values = columns, make([]Value, len(columns))
 	}
+	// The chunks opened last, which the next part's rows of the same row
+	// group are read on from.
+	var open openChunks
+	pages := make([]*columnPages, len(columns))
 	for i := 0; i < len(rows) && len(columns) > 0; {
 		j := i + 1
 		for j < len(rows) && at[j].g == at[i].g {
@@ -625,12 +629,17 @@ func (r *reader) project(ctx context.Context, rows []*Row, at []position, column
 			w.release(math.MaxInt64)
 			r.projectWindows(w, p, at[i:j], columns)
 		}
+		physical := p.groups[at[i].g.index].physical
+		reopen := !open.serve(p.dataFile, physical, pages, at[i].row)
 		for c, name := range columns {
-			cp, err := p.openColumn(ctx, p.groups[at[i].g.index].physical, name, st, &scratch[c])
-			if err != nil {
-				return err
+			if reopen {
+				cp, err := p.openColumn(ctx, physical, name, st, &scratch[c])
+				if err != nil {
+					return err
+				}
+				pages[c] = cp
 			}
-			if err := projectColumn(rows[i:j], at[i:j], c, cp); err != nil {
+			if err := projectColumn(rows[i:j], at[i:j], c, pages[c]); err != nil {
 				return err
 			}
 		}

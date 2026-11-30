@@ -8,6 +8,8 @@ import (
 	"math/rand"
 	"testing"
 
+	"github.com/parquet-go/parquet-go/format"
+
 	"github.com/varveio/seekparquet/go/internal/testutil"
 )
 
@@ -120,5 +122,98 @@ func TestSlicedFoldAdmissionPricesEachPartOnce(t *testing.T) {
 	}
 	if a > 2*100 || b > 2*200 {
 		t.Fatalf("row groups priced: %d for 100 entries, %d for 200, want at most two an entry", a, b)
+	}
+}
+
+// TestSlicedProjectionWalksChunkOnce: the parts that select rows of one
+// row group one after the other read its projected chunks on from where
+// the part before left them. A column without an OffsetIndex (COL-4),
+// whose pages are found by walking their headers from the chunk's start,
+// is walked once for n one-row entries, a page each, not once an entry: a
+// scan, a page of rows and a fold read a number of headers in proportion
+// to n.
+func TestSlicedProjectionWalksChunkOnce(t *testing.T) {
+	build := func(n int) *slicedDataset {
+		g := slicedGroups(rand.New(rand.NewSource(71)), n, true, 0)
+		segments := make([]slicedSegment, n)
+		for i := range segments {
+			segments[i] = slicedSegment{groups: g[i : i+1], file: 0, selected: true}
+		}
+		ds := buildSlicedWith(t, true, segments, func(int) testutil.Part { return testutil.Part{PageBytes: 1} })
+		// The size column loses its page indexes; the manifest is written
+		// again for the file's new size.
+		must(t, testutil.RewriteFooter(partFile(ds.dir, 0), func(m *format.FileMetaData) error {
+			for i := range m.RowGroups {
+				for j := range m.RowGroups[i].Columns {
+					if c := &m.RowGroups[i].Columns[j]; c.MetaData.PathInSchema[0] == "size" {
+						c.ColumnIndexOffset, c.ColumnIndexLength, c.OffsetIndexOffset, c.OffsetIndexLength = 0, 0, 0, 0
+					}
+				}
+			}
+			return nil
+		}))
+		ds.writeManifest(t, ds.manifest, ds.entries)
+		return ds
+	}
+	columns := []string{"size"}
+	reads := map[string]func(t *testing.T, d *Dataset, n int) int64{
+		"scan": func(t *testing.T, d *Dataset, n int) int64 {
+			var st ReadStats
+			sum := int64(0)
+			must(t, d.Scan(ctx, Query{Columns: columns}, &st, func(b *Batch) error {
+				for i := range b.Len() {
+					sum += b.Column(0).Int64(i)
+				}
+				return nil
+			}))
+			if sum != int64(n*(n-1)/2) {
+				t.Fatalf("the scan sums %d", sum)
+			}
+			return st.ValuePagesDecoded + st.SourceReads
+		},
+		"rows": func(t *testing.T, d *Dataset, n int) int64 {
+			var st ReadStats
+			rows, err := d.Rows(ctx, Query{Limit: int64(n), Columns: columns}, &st)
+			must(t, err)
+			sum := int64(0)
+			for i := range rows {
+				sum += rows[i].Values[0].Int64()
+			}
+			if len(rows) != n || sum != int64(n*(n-1)/2) {
+				t.Fatalf("%d rows summing %d", len(rows), sum)
+			}
+			return st.ValuePagesDecoded + st.SourceReads
+		},
+		"fold": func(t *testing.T, d *Dataset, n int) int64 {
+			must(t, d.Verify(ctx, nil))
+			total := Fold[int64]{
+				Columns: columns,
+				Add: func(acc *int64, rows *ValueBatch) error {
+					for i := range rows.Len() {
+						*acc += rows.Column(0).Int64(i)
+					}
+					return nil
+				},
+				Merge: func(into, from *int64) { *into += *from },
+			}
+			var st ReadStats
+			out, err := FoldRows(ctx, d, []RowSpan{d.r.rowSpan(0, int64(n))}, total, FoldOptions{}, &st)
+			must(t, err)
+			if len(out) != 1 || out[0].Status != FoldExact || out[0].Value != int64(n*(n-1)/2) {
+				t.Fatalf("the fold is %+v", out)
+			}
+			return st.ValuePagesDecoded + st.SourceReads
+		},
+	}
+	small, large := build(100), build(200)
+	for name, read := range reads {
+		t.Run(name, func(t *testing.T) {
+			a := read(t, open(t, small.dir, OpenOptions{ManifestPath: small.manifest}), 100)
+			b := read(t, open(t, large.dir, OpenOptions{ManifestPath: large.manifest}), 200)
+			t.Logf("value pages decoded and source reads: %d for 100 entries, %d for 200", a, b)
+			if b > 3*a || b > 20*200 {
+				t.Fatalf("value pages decoded and source reads: %d for 100 entries, %d for 200", a, b)
+			}
+		})
 	}
 }

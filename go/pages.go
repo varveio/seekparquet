@@ -1399,6 +1399,39 @@ type columnPages struct {
 	planned bool
 }
 
+// openChunks names the physical row group whose projected chunks a read
+// holds open, so that the next part selecting rows of the same row group
+// reads on from them: a file that several parts name has its chunks opened,
+// their dictionaries read and, without an OffsetIndex, their page headers
+// walked once for the parts that follow each other in a row group, not
+// once for each.
+type openChunks struct {
+	file     *dataFile
+	physical int
+}
+
+// serve reports whether pages, opened for the row group c names, can serve
+// row of a physical row group of file: it is that row group, and every
+// page held begins at or before row, so a walk goes forward. Otherwise it
+// makes c name the row group, for the caller to open its chunks, and reports
+// false; a caller that fails to open them calls reset.
+func (c *openChunks) serve(file *dataFile, physical int, pages []*columnPages, row int64) bool {
+	if c.file == file && c.physical == physical {
+		forward := true
+		for _, cp := range pages {
+			forward = forward && (cp == nil || row >= cp.first)
+		}
+		if forward {
+			return true
+		}
+	}
+	c.file, c.physical = file, physical
+	return false
+}
+
+// reset makes c name no row group.
+func (c *openChunks) reset() { c.file = nil }
+
 // openColumn opens the chunk of the named column in a physical row group,
 // with its OffsetIndex when it has one; nil when the part lacks the column
 // (COL-2).

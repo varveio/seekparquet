@@ -126,6 +126,7 @@ type valueScan struct {
 	part    *part
 	keySlot int
 	keyPage int64
+	chunks  openChunks
 }
 
 // span hands fn the rows [start, end) in batches.
@@ -142,10 +143,10 @@ func (v *valueScan) span(start, end int64, fn func(*ValueBatch) error) error {
 		j := sort.Search(len(p.groups), func(j int) bool { return p.groups[j].end() > start })
 		for ; j < len(p.groups) && p.groups[j].start < end; j++ {
 			grp := p.groups[j]
-			if err := v.open(p, groupRef{i, j}); err != nil {
+			from, to := grp.row(max(start, grp.start)), grp.row(min(end, grp.end()))
+			if err := v.open(p, groupRef{i, j}, from); err != nil {
 				return err
 			}
-			from, to := grp.row(max(start, grp.start)), grp.row(min(end, grp.end()))
 			for row := from; row < to; {
 				k, err := v.load(row, to)
 				if err != nil {
@@ -176,13 +177,21 @@ func (v *valueScan) span(start, end int64, fn func(*ValueBatch) error) error {
 
 // open opens the projected chunks of row group g of part p, unless they
 // are open.
-func (v *valueScan) open(p *part, g groupRef) error {
+func (v *valueScan) open(p *part, g groupRef, row int64) error {
 	if g == v.g {
+		return nil
+	}
+	if v.chunks.serve(p.dataFile, p.groups[g.index].physical, v.pages, row) {
+		// The next part's rows of the row group the chunks are open on: a
+		// key page checked for the file's parts is checked for this one.
+		v.g, v.part = g, p
 		return nil
 	}
 	v.g = g
 	v.part, v.keySlot, v.keyPage = p, -1, -1
 	if err := p.checkProjection(v.columns); err != nil {
+		v.g = groupRef{-1, 0}
+		v.chunks.reset()
 		return err
 	}
 	for c, name := range v.columns {
@@ -196,6 +205,7 @@ func (v *valueScan) open(p *part, g groupRef) error {
 		cp, err := p.openColumn(v.ctx, p.groups[g.index].physical, name, v.st, &v.scratch[c])
 		if err != nil {
 			v.g = groupRef{-1, 0}
+			v.chunks.reset()
 			return err
 		}
 		v.b.kinds[c] = KindNone

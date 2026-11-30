@@ -217,6 +217,7 @@ type batcher struct {
 	keys    pageScratch
 	pages   []*columnPages
 	g       groupRef // the row group pages belong to
+	open    openChunks
 }
 
 func newBatcher(ctx context.Context, columns []string, st *ReadStats, planned bool) *batcher {
@@ -239,6 +240,27 @@ func (w *batcher) newScan(r *reader, end []byte, kr keyReuse) *scan {
 	return s
 }
 
+// openColumns opens the projected chunks of a physical row group of p.
+func (w *batcher) openColumns(p *part, physical int) error {
+	b := &w.b
+	if err := p.checkProjection(b.columns); err != nil {
+		return err
+	}
+	for c, name := range b.columns {
+		cp, err := p.openColumn(w.ctx, physical, name, w.st, &w.scratch[c])
+		if err != nil {
+			return err
+		}
+		b.kinds[c] = KindNone
+		if cp != nil {
+			cp.planned = w.planned
+			b.kinds[c] = kindOf(cp.c.col.typ.Kind())
+		}
+		w.pages[c] = cp
+	}
+	return nil
+}
+
 // walk hands fn batches of at most n rows from the scan's current row on,
 // ending early when the scan is exhausted (at its upper bound or the end of
 // the dataset). It leaves the scan on the last row it handed over, unless it
@@ -253,20 +275,14 @@ func (w *batcher) walk(s *scan, n int64, fn func(*Batch) error) error {
 		if s.g != w.g {
 			w.g = s.g
 			p := s.r.parts[w.g.part]
-			if err := p.checkProjection(b.columns); err != nil {
-				return err
-			}
-			for c, name := range b.columns {
-				cp, err := p.openColumn(w.ctx, p.groups[w.g.index].physical, name, w.st, &w.scratch[c])
-				if err != nil {
+			physical := p.groups[w.g.index].physical
+			// The next part's rows of the row group the chunks are open
+			// on are read on from them; otherwise the chunks are opened.
+			if !w.open.serve(p.dataFile, physical, w.pages, s.row) {
+				if err := w.openColumns(p, physical); err != nil {
+					w.open.reset()
 					return err
 				}
-				b.kinds[c] = KindNone
-				if cp != nil {
-					cp.planned = w.planned
-					b.kinds[c] = kindOf(cp.c.col.typ.Kind())
-				}
-				w.pages[c] = cp
 			}
 		}
 		// Load only the page containing the first row in each slot, then
