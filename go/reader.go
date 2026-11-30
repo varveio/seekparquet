@@ -1008,18 +1008,12 @@ func (r *reader) fetchProbes(ctx context.Context, p *part, file io.ReaderAt, siz
 	}
 	errs := readRanges(ctx, rangeFile{file: file, name: p.name, concurrency: r.width()}, ranges, st)
 	for k, pr := range kept {
-		// The probe's own range, or when that failed the first other that
-		// holds it, as the range merged with the head may.
+		// The range read for the probe. One that failed, with the source
+		// or the context, is not looked for elsewhere: the probe is
+		// speculation, and Verify reads its page on demand.
 		j := keptRange[k]
 		if errs != nil && errs[j] != nil {
-			for j = 0; j < len(ranges); j++ {
-				if rg := ranges[j]; errs[j] == nil && rg.Off <= pr.off && pr.off+pr.size <= rg.Off+int64(len(rg.Buf)) {
-					break
-				}
-			}
-			if j == len(ranges) {
-				continue
-			}
+			continue
 		}
 		rg := ranges[j]
 		page := rg.Buf[pr.off-rg.Off : pr.off-rg.Off+pr.size]
