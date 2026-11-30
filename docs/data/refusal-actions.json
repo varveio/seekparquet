@@ -6,11 +6,11 @@
       "action": "Check the path points at the directory or prefix that holds manifest.json. If a producer is still writing, wait for its commit."
     },
     "invalid_manifest": {
-      "cause": "A hand-written or hand-edited manifest: a missing or misspelled member, unpadded or URL-safe base64 in a key bound, a part path outside the root, part bounds out of order or overlapping.",
+      "cause": "A hand-written or hand-edited manifest: a missing or misspelled member, unpadded or URL-safe base64 in a key bound, a part path outside the root, part bounds out of order or overlapping. In draft revision 2: first_row without file_rows, a range past file_rows, a path named by both a sliced and an unsliced entry, or entries of one file that disagree on bytes, file_rows or sha256, or whose ranges overlap or descend (PART-1, PART-6, PART-7).",
       "action": "Check the manifest against spec/manifest.schema.json, then the rules of §3. The error detail may identify a member or describe a manifest-wide parsing problem."
     },
     "unsupported_version": {
-      "cause": "The dataset was written for a different draft revision or format version than this reader supports.",
+      "cause": "The dataset was written for a different draft revision or format version than this reader supports. A reader of draft revision 1 only, such as the Java reader, refuses every draft revision 2 manifest, including one without sliced entries.",
       "action": "Use a reader release that supports the dataset's version pair, or rewrite the dataset with a producer of this reader's version."
     },
     "missing_part": {
@@ -18,7 +18,7 @@
       "action": "Restore the part, or rewrite the dataset. A producer must make every part durable before it commits the manifest (COMMIT-1)."
     },
     "part_mismatch": {
-      "cause": "A part was replaced or rewritten after the manifest was committed, or the producer recorded the size or row count before the file was finished.",
+      "cause": "A part was replaced or rewritten after the manifest was committed, or the producer recorded the size or row count before the file was finished. For a sliced entry, the footer's row count is compared with file_rows, not rows.",
       "action": "Treat the dataset as damaged and rewrite it. Parts are immutable once committed (COMMIT-2); a producer records each part's size and rows from the sealed file."
     },
     "invalid_footer": {
@@ -62,8 +62,8 @@
       "action": "Rewrite or restore the part. Validate at the full level to check all stored columns. A failed run reports the fault encountered, not every damaged page."
     },
     "bounds_mismatch": {
-      "cause": "The manifest's min_key or max_key was taken from intended bounds or from shortened page index bounds, not from the part's actual first and last keys.",
-      "action": "Write the manifest's bounds from the first and last keys actually written to each part (PART-3)."
+      "cause": "The manifest's min_key or max_key was taken from intended bounds or from shortened page index bounds, not from the part's actual first and last keys. For a sliced entry: bounds not taken from its first and last selected rows, or a range that divides a key group (PART-8).",
+      "action": "Write the manifest's bounds from the first and last keys actually written to each part (PART-3), or selected by each sliced entry. Cut a sliced entry only between different keys, as Go Dataset.ReplaceSpans does."
     },
     "digest_mismatch": {
       "cause": "A part changed after its digest was recorded, or the digest was computed over different bytes.",

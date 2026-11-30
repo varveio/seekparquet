@@ -66,7 +66,9 @@ when the plan was built, and a later check does not update the plan. For an exac
 which checks those parts, or call `Verify` first. An exact count does not certify keys or values.
 
 An exact count comes from row positions and the row counts of checked footers. It decodes no key between a
-span's ends, so it does not check their order; [check keys](#check-keys) shows a count that does.
+span's ends, so it does not check their order; [check keys](#check-keys) shows a count that does. Positions
+count only the rows of the dataset: rows of a file that no [sliced entry](../concepts.md#row-range-entries)
+selects are never counted.
 
 A boundary of a row span can be unknown, and unknown never means empty or zero:
 
@@ -399,8 +401,9 @@ prefix's `size` at **1 physical request, 1 round, 6,153 bytes**, for both its sc
 complete prefixes than fit admits exactly nine. These describe that test's fixture, not arbitrary prefixes.
 
 `ProjectedBytes()` counts unique compressed projected page and dictionary extents, once each for the selected
-union. It excludes footers, page indexes and the key reads a scan makes for its own keys; a projected key
-column counts like any other. It is not a transfer estimate or a request count. A chunk without an OffsetIndex
+union, and once for each sliced entry of one file that shares an extent, as a scan reads it for each. It
+excludes footers, page indexes and the key reads a scan makes for its own keys; a projected key column counts
+like any other. It is not a transfer estimate or a request count. A chunk without an OffsetIndex
 makes it inexact: check the boolean. Byte caching is the storage layer's, for `FoldRows` and `Plan.Scan` alike.
 
 ## Respect the dataset lifetime

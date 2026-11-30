@@ -10,6 +10,8 @@ Examples are in Go; each section ends with how the Java reader differs, and the
 
 Share a dataset across goroutines; completed part checks and decoded indexes are shared
 ([`Dataset`](https://pkg.go.dev/github.com/varveio/seekparquet/go#Dataset)). Close it when the snapshot leaves service.
+A new version of a dataset is a new manifest: open it as another `Dataset`, by `OpenOptions.ManifestPath` when it
+is not `manifest.json` ([replacing a key range](replacing.md#store-the-manifest-and-open-it)).
 
 | Retained state | Lifetime and accounting |
 |---|---|
@@ -21,7 +23,7 @@ Share a dataset across goroutines; completed part checks and decoded indexes are
 
 See [`Limits`](https://pkg.go.dev/github.com/varveio/seekparquet/go#Limits) for exclusions. There is no aggregate bound on dataset metadata.
 Footers and open part files have no eviction policy; index budgets do not bound them.
-An `OpenDir` dataset holds one file descriptor per retained part and its root.
+An `OpenDir` dataset holds one file descriptor per retained part file, however many entries name it, and its root.
 `Verify` touches all parts. A broad scan or verification can exhaust descriptors even when each part is small
 ([part ownership](../../go/reader.go), [local files](../../go/dir.go)).
 Size for the largest touched-part set; opening a fresh dataset for the same broad operation does not reduce that set.

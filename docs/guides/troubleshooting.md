@@ -109,14 +109,14 @@ The dataset root has no manifest.json. Detected at the latest on open ([LAYOUT-1
 
 The manifest is not valid: unparseable JSON, duplicate member names (including inside extensions), a missing, extra or ill-typed member, an extensions member that is not an object, a wrong format name, malformed base64, a part with no rows, or a part path that breaks PART-1. Also part bounds in the manifest that are not ascending and disjoint (PART-4). A missing or malformed key declaration is also invalid_manifest. Detected at the latest on open ([MAN-1](../../spec/format-1.md#man-1), [MAN-2](../../spec/format-1.md#man-2), [MAN-3](../../spec/format-1.md#man-3), [MAN-4](../../spec/format-1.md#man-4), [PART-1](../../spec/format-1.md#part-1), [PART-2](../../spec/format-1.md#part-2), [PART-3](../../spec/format-1.md#part-3), [MAN-6](../../spec/format-1.md#man-6), [MAN-7](../../spec/format-1.md#man-7), [PART-4](../../spec/format-1.md#part-4), [MAN-8](../../spec/format-1.md#man-8), [EXT-4](../../spec/format-1.md#ext-4)).
 
-- **Usual cause:** A hand-written or hand-edited manifest: a missing or misspelled member, unpadded or URL-safe base64 in a key bound, a part path outside the root, part bounds out of order or overlapping.
+- **Usual cause:** A hand-written or hand-edited manifest: a missing or misspelled member, unpadded or URL-safe base64 in a key bound, a part path outside the root, part bounds out of order or overlapping. In draft revision 2: first_row without file_rows, a range past file_rows, a path named by both a sliced and an unsliced entry, or entries of one file that disagree on bytes, file_rows or sha256, or whose ranges overlap or descend (PART-1, PART-6, PART-7).
 - **What to do:** Check the manifest against spec/manifest.schema.json, then the rules of §3. The error detail may identify a member or describe a manifest-wide parsing problem.
 
 ### `unsupported_version`
 
 The manifest's format_version and draft_revision pair is not one the reader supports. Detected at the latest on open ([MAN-4](../../spec/format-1.md#man-4), [MAN-5](../../spec/format-1.md#man-5), [VER-1](../../spec/format-1.md#ver-1)).
 
-- **Usual cause:** The dataset was written for a different draft revision or format version than this reader supports.
+- **Usual cause:** The dataset was written for a different draft revision or format version than this reader supports. A reader of draft revision 1 only, such as the Java reader, refuses every draft revision 2 manifest, including one without sliced entries.
 - **What to do:** Use a reader release that supports the dataset's version pair, or rewrite the dataset with a producer of this reader's version.
 
 ### `missing_part`
@@ -130,7 +130,7 @@ A part the manifest lists does not exist. Detected at the latest on first touch 
 
 A part's size in bytes, or its footer's row count, differs from its manifest entry. Detected at the latest on first touch of the part ([CHECK-1](../../spec/format-1.md#check-1)).
 
-- **Usual cause:** A part was replaced or rewritten after the manifest was committed, or the producer recorded the size or row count before the file was finished.
+- **Usual cause:** A part was replaced or rewritten after the manifest was committed, or the producer recorded the size or row count before the file was finished. For a sliced entry, the footer's row count is compared with file_rows, not rows.
 - **What to do:** Treat the dataset as damaged and rewrite it. Parts are immutable once committed (COMMIT-2); a producer records each part's size and rows from the sealed file.
 
 ### `invalid_footer`
@@ -207,8 +207,8 @@ Corruption in the Parquet data itself: a page that does not decompress or decode
 
 A part's actual first or last key differs from its manifest bounds. Detected at the latest on validation, profile level ([PART-3](../../spec/format-1.md#part-3), [PART-4](../../spec/format-1.md#part-4)).
 
-- **Usual cause:** The manifest's min_key or max_key was taken from intended bounds or from shortened page index bounds, not from the part's actual first and last keys.
-- **What to do:** Write the manifest's bounds from the first and last keys actually written to each part (PART-3).
+- **Usual cause:** The manifest's min_key or max_key was taken from intended bounds or from shortened page index bounds, not from the part's actual first and last keys. For a sliced entry: bounds not taken from its first and last selected rows, or a range that divides a key group (PART-8).
+- **What to do:** Write the manifest's bounds from the first and last keys actually written to each part (PART-3), or selected by each sliced entry. Cut a sliced entry only between different keys, as Go Dataset.ReplaceSpans does.
 
 ### `digest_mismatch`
 

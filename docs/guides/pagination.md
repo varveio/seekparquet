@@ -158,7 +158,7 @@ Include these fields and check them on the next call:
 
 | Field | What to compare |
 |---|---|
-| Snapshot | Your immutable snapshot identifier; optionally an opaque `Metadata.ManifestIdentity` from `ManifestReader` |
+| Snapshot | Your immutable snapshot identifier; optionally an opaque `Metadata.ManifestIdentity` from `ManifestReader`, empty for a manifest opened by `OpenOptions.ManifestPath` |
 | Manifest digest | A digest of `Metadata.Manifest` when the Source supplies no suitable snapshot identity |
 | Query | Operation, span or prefix, delimiter, end bound, and other parameters affecting membership or order |
 | Cursor token | The result of `Cursor.Encode` |
