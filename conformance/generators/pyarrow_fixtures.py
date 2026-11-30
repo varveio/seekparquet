@@ -532,8 +532,8 @@ BASIC_VARIANTS = [
     ("sorting-columns-descending", "sorting_columns declares key descending.", {"sorting": "descending"}),
     ("sorting-columns-other-first", "sorting_columns names column size first, then key.",
      {"sorting": "other_first"}),
-    ("unsupported-version-draft-2", "Manifest and stamps say format_version 0, draft_revision 2.",
-     {"version": (0, 2)}),
+    ("unsupported-version-draft-3", "Manifest and stamps say format_version 0, draft_revision 3.",
+     {"version": (0, 3)}),
     ("unsupported-version-1", "Manifest and stamps say format_version 1 (reserved until format 1 is final).",
      {"version": (1, None)}),
 ]

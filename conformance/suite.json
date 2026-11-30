@@ -193,7 +193,15 @@
     {
       "id": "validate-full/unknown-codec-99-projected",
       "reason": "renamed to validate-full/unknown-codec-99; validation has no projection"
+    },
+    {
+      "id": "refusals-open/unsupported-version-draft-2",
+      "reason": "draft revision 2 is defined (proposal 0002); renamed to refusals-open/unsupported-version-draft-3"
+    },
+    {
+      "id": "validate-structural/unsupported-version-draft-2",
+      "reason": "draft revision 2 is defined (proposal 0002); renamed to validate-structural/unsupported-version-draft-3"
     }
   ],
-  "content_sha256": "b8d210aad764558ea12c8f874794d0ce6892298f014cd8b9cc96132a24313d49"
+  "content_sha256": "167927b61930361b7991139b615182e93b4699a09ca393e36cb515f21e8ce752"
 }

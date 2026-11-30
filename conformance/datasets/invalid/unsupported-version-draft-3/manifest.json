@@ -1,7 +1,7 @@
 {
   "format": "seekparquet",
   "format_version": 0,
-  "draft_revision": 2,
+  "draft_revision": 3,
   "schema_id": "conformance/objects/v1",
   "key": {
     "column": "key",

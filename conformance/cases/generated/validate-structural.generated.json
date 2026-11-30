@@ -1029,10 +1029,10 @@
       }
     },
     {
-      "id": "validate-structural/unsupported-version-draft-2",
-      "description": "Manifest and stamps say format_version 0, draft_revision 2.",
+      "id": "validate-structural/unsupported-version-draft-3",
+      "description": "Manifest and stamps say format_version 0, draft_revision 3.",
       "family": "validate-structural/fault-at-lowest-level",
-      "fault_id": "unsupported-version-draft-2",
+      "fault_id": "unsupported-version-draft-3",
       "requirements": [
         "MAN-4",
         "MAN-5",
@@ -1042,7 +1042,7 @@
       "requires": [
         "validate:structural"
       ],
-      "dataset": "datasets/invalid/unsupported-version-draft-2",
+      "dataset": "datasets/invalid/unsupported-version-draft-3",
       "request": {
         "op": "validate",
         "level": "structural"

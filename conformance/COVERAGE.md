@@ -106,6 +106,18 @@ No case. paths are relative to the root: exercised implicitly by every dataset.
 - Core: `open/multipart`, `validate-digest/empty`, `validate-digest/digest-mixed`, `validate-digest/digest-mismatch`, `validate-digest/digest-on-profile-invalid`
 - Generated: `validate-digest/digest` (2)
 
+## PART-6
+
+No case. gap: not yet covered.
+
+## PART-7
+
+No case. gap: not yet covered.
+
+## PART-8
+
+No case. gap: not yet covered.
+
 ## EXT-1
 
 - Evidence: 30 positive, 0 negative.
@@ -448,6 +460,10 @@ No case. statement of what validation cannot show: not testable.
 ## VER-2
 
 No case. process rule for the specification itself: not testable.
+
+## VER-3
+
+No case. gap: not yet covered.
 
 ## Known gaps
 

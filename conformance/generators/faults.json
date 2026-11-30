@@ -353,8 +353,8 @@
       "location": "footer row_groups[*].sorting_columns"
     },
     {
-      "id": "unsupported-version-draft-2",
-      "dataset": "datasets/invalid/unsupported-version-draft-2",
+      "id": "unsupported-version-draft-3",
+      "dataset": "datasets/invalid/unsupported-version-draft-3",
       "reader_detect": "open",
       "validation_level": "structural",
       "codes": [

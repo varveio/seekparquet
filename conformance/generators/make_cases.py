@@ -61,6 +61,10 @@ REMOVED = {
         "renamed to validate-full/unknown-value-encoding-99; validation has no projection",
     "validate-full/unknown-codec-99-projected":
         "renamed to validate-full/unknown-codec-99; validation has no projection",
+    "refusals-open/unsupported-version-draft-2":
+        "draft revision 2 is defined (proposal 0002); renamed to refusals-open/unsupported-version-draft-3",
+    "validate-structural/unsupported-version-draft-2":
+        "draft revision 2 is defined (proposal 0002); renamed to validate-structural/unsupported-version-draft-3",
 }
 
 

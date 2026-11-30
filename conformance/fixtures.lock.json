@@ -1279,27 +1279,27 @@
       ]
     },
     {
-      "name": "unsupported-version-draft-2",
-      "dir": "datasets/invalid/unsupported-version-draft-2",
+      "name": "unsupported-version-draft-3",
+      "dir": "datasets/invalid/unsupported-version-draft-3",
       "valid": false,
-      "description": "Manifest and stamps say format_version 0, draft_revision 2.",
+      "description": "Manifest and stamps say format_version 0, draft_revision 3.",
       "provenance": "native",
       "producer": "pyarrow 26.0.1",
       "rows": "generators/rows/basic.json",
-      "fault_id": "unsupported-version-draft-2",
+      "fault_id": "unsupported-version-draft-3",
       "files": [
         {
-          "path": "datasets/invalid/unsupported-version-draft-2/data/part-00000.parquet",
+          "path": "datasets/invalid/unsupported-version-draft-3/data/part-00000.parquet",
           "bytes": 2828,
-          "sha256": "f98961a15b8c323be511bae203d27a3dfdb42a27d35a95e95607fec65d10759d",
+          "sha256": "dbb5495a06962d9a8bf09cf732670015f55d438a9701f44d56be3491b318ae54",
           "producer": "pyarrow 26.0.1",
           "provenance": "native",
           "command": "python generators/regenerate.py"
         },
         {
-          "path": "datasets/invalid/unsupported-version-draft-2/manifest.json",
+          "path": "datasets/invalid/unsupported-version-draft-3/manifest.json",
           "bytes": 362,
-          "sha256": "3e0dd880a78dc538867458f2d48e542b18d135bf375ec7fe9f823d48df9117f6",
+          "sha256": "c6ecd69c08d0e0ac1ecd62ad581cdb4cf448dd5b8392dc40e44ad9c6ea4a09a8",
           "producer": "generators/pyarrow_fixtures.py",
           "provenance": "generated",
           "command": "python generators/regenerate.py"
