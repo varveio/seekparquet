@@ -165,10 +165,6 @@ type dataFile struct {
 	// rows around them, by them.
 	starts    []int64
 	physicals []int
-	// endsChecked marks, by physical row group, the key pages on which the
-	// ends of the file's parts were checked (checkPageEnds); kept for a
-	// file that several parts name, a row group's marks made on first use.
-	endsChecked []atomic.Pointer[[]atomic.Bool]
 	// utf8Key reports a key column annotated STRING or UTF8 (KEY-6).
 	utf8Key bool
 	// leaves are the top-level non-repeated leaf columns by name, key
@@ -576,9 +572,6 @@ func (r *reader) fill(ctx context.Context, p *dataFile, in fetchedInput, st *Rea
 	whole.groups = groups
 	for i := range selected {
 		p.entries[i].groups = selected[i]
-	}
-	if len(p.entries) > 1 {
-		p.endsChecked = make([]atomic.Pointer[[]atomic.Bool], len(meta.RowGroups))
 	}
 	p.file, p.size, p.starts, p.physicals = in.file, in.size, starts, physicals
 	r.retainTail(p, in.tail)

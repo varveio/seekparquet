@@ -189,7 +189,7 @@ func (k *keyPages) decode(i int) error {
 		return err
 	}
 	if p.sliced {
-		if err := p.checkPageEnds(c.physical, i, len(k.index.pages), meta.first, n, page.key); err != nil {
+		if err := p.checkPageEnds(c.physical, i, meta.first, n, page.key); err != nil {
 			return err
 		}
 	}

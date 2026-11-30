@@ -8,7 +8,6 @@ import (
 	"context"
 	"slices"
 	"sort"
-	"sync/atomic"
 )
 
 // checkCuts applies PART-8 to a checked sliced part where the page of its
@@ -91,7 +90,7 @@ func (p *dataFile) keyAt(ctx context.Context, physical int, index *groupIndex, i
 	if err := c.checkKeyPage(i, meta, page); err != nil {
 		return nil, err
 	}
-	if err := p.checkPageEnds(physical, i, len(index.pages), meta.first, page.len(), page.key); err != nil {
+	if err := p.checkPageEnds(physical, i, meta.first, page.len(), page.key); err != nil {
 		return nil, err
 	}
 	return bytes.Clone(page.key(int(row - meta.first))), nil
@@ -131,23 +130,15 @@ func (p *part) checkEnds(physical, i int, first int64, n int, key func(int) []by
 // physical row group, holding n keys from the row group's row first on. A
 // read decodes the page for one part, and the page shows the ends of the
 // others on it as well. The parts of a file are in the order of their rows
-// (PART-7), so those on the page are found without passing the others, and
-// a page checked once for the file's handle is not checked again, however
-// many parts decode it. A file of one part has no other part to check.
-func (p *dataFile) checkPageEnds(physical, i, pages int, first int64, n int, key func(int) []byte) error {
+// (PART-7), so those on the page are found without passing the others. A
+// file of one part has no other part to check.
+//
+// Nothing is kept of a page checked: every decode of the page checks the
+// parts on it again. Those are at most the page's keys and two more, so
+// the check costs no more than the page's own (chunk.checkKeyPage), and a
+// dataset retains nothing for it, whatever pages its reads decode.
+func (p *dataFile) checkPageEnds(physical, i int, first int64, n int, key func(int) []byte) error {
 	if len(p.entries) < 2 {
-		return nil
-	}
-	slot := &p.endsChecked[physical]
-	checked := slot.Load()
-	if checked == nil {
-		fresh := make([]atomic.Bool, pages)
-		if !slot.CompareAndSwap(nil, &fresh) {
-			fresh = *slot.Load()
-		}
-		checked = &fresh
-	}
-	if i >= len(*checked) || (*checked)[i].Load() {
 		return nil
 	}
 
@@ -161,6 +152,5 @@ func (p *dataFile) checkPageEnds(physical, i, pages int, first int64, n int, key
 			return err
 		}
 	}
-	(*checked)[i].Store(true)
 	return nil
 }

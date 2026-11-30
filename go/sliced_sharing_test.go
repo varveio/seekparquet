@@ -293,3 +293,37 @@ func TestSlicedPageLogBounded(t *testing.T) {
 		t.Fatalf("%d entries of %d key pages: %d rows scanned, %d page records kept", len(ds.entries), pages, rows, records)
 	}
 }
+
+// TestSlicedPageEndsKeepNothing: checking the ends of a shared file's
+// entries on a decoded key page allocates nothing and keeps nothing,
+// whichever row group the page is in and however many key pages it has:
+// what a dataset retains of a file does not grow with the pages its reads
+// decode.
+func TestSlicedPageEndsKeepNothing(t *testing.T) {
+	g := slicedGroups(rand.New(rand.NewSource(51)), 600, true, 0)
+	// One file of many row groups, each of many one-key pages, with two
+	// one-row entries: its first row and its last.
+	ds := buildSlicedWith(t, true, []slicedSegment{
+		{groups: g[:1], file: 0, selected: true}, {groups: g[1:599], file: 0}, {groups: g[599:], file: 0, selected: true},
+	}, func(int) testutil.Part { return testutil.Part{PageBytes: 1, GroupRows: 30} })
+	d := open(t, ds.dir, OpenOptions{ManifestPath: ds.manifest})
+	must(t, d.Verify(ctx, nil))
+	f := d.r.files[0]
+	if len(f.entries) != 2 || len(f.physicals) != 20 {
+		t.Fatalf("the fixture has %d entries of %d row groups", len(f.entries), len(f.physicals))
+	}
+
+	// A page of each row group in turn, none decoded before: the first
+	// page of the file holds an entry's end, the others none.
+	key := func(int) []byte { return g[0][0].Key }
+	group := 0
+	allocs := testing.AllocsPerRun(len(f.physicals)-1, func() {
+		if err := f.checkPageEnds(f.physicals[group], 0, 0, 1, key); err != nil {
+			t.Error(err)
+		}
+		group++
+	})
+	if allocs != 0 {
+		t.Fatalf("checking a decoded page of a row group allocates %v times", allocs)
+	}
+}
