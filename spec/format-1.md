@@ -504,9 +504,10 @@ A reader checks what it reads. It does not certify data it skips.
   within the page and lie within the page's bounds (RG-5), and that the page's keys are consistent with the
   dataset order of every other page it has decoded in the same request, whatever order it decoded them in. A
   page read again, or served from a cache of already checked pages, needs no new check. A reader that
-  decodes the keys at an end of a sliced entry's range MUST check the entry's bound at that end (PART-3) and
-  PART-8 with them (`bounds_mismatch`). Order checks across consecutive entries use the last selected key of
-  one entry and the first selected key of the next, not the first and last keys of the pages that hold them.
+  decodes the key page at an end of a sliced entry's range MUST check the entry's bound at that end (PART-3),
+  and PART-8 there when that page also holds the row on the other side of the end (`bounds_mismatch`). Order
+  checks across consecutive entries use the last selected key of one entry and the first selected key of the
+  next, not the first and last keys of the pages that hold them.
   A failure is reported with its code and ends the request; the reader MAY also mark the dataset unusable.
 - <a id="check-3"></a>[CHECK-3] A reader MAY offer an explicit verification that checks every part now (the part checks of
   CHECK-1), and MAY check more, for example by decoding the first key of every row group, or each part's

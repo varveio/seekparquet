@@ -77,10 +77,14 @@ selects is not a row of the dataset: no query returns it, counts it or checks it
 
 - [CHECK-1] Opening stays footer-only. On first touching a file the reader checks it once, however many
   entries name it.
-- [CHECK-2] A reader that reads keys of a sliced entry checks the entry's bounds and PART-8 with the keys it
-  decodes at the entry's ends. Order checks across consecutive entries use the last selected key of one
-  entry and the first selected key of the next, not the first and last keys of the pages that hold them.
-- Validation (`structural` and above) checks every file once and every entry's bounds and PART-8.
+- [CHECK-2] A reader that decodes the key page at an end of a sliced entry checks the entry's bound at that
+  end, and PART-8 there when the same page holds the row on the other side of the cut. Order checks across
+  consecutive entries use the last selected key of one entry and the first selected key of the next, not the
+  first and last keys of the pages that hold them.
+- Validation at the `structural` level checks every file once. The `profile` level and above check every
+  entry's bounds and PART-8. An explicit verification (CHECK-3) checks them too: where the page at an entry's
+  end does not hold the row on the other side of the cut, Go's `Verify` decides PART-8 from that row's page
+  bounds, or by decoding its page.
 
 ### Query results (§5 to §7)
 
@@ -124,15 +128,25 @@ Go reader:
 - State that belongs to a file (its handle, footer, page-index caches and digest check) is kept once per
   file and shared by its entries. An entry adds a row offset, and every place that assumes a row group
   starts at the file's first row, or uses a page's first and last key as an entry's, clips to the entry's rows.
-- `OpenOptions.Manifest` names the manifest to open under the root. Empty means `manifest.json`.
+- `OpenOptions.Manifest` names the manifest to open under the root. Empty means `manifest.json`. A manifest
+  at another path is read as a file of the `Source`, not through a `ManifestReader`, which reads
+  `manifest.json` only.
+- `Plan.ProjectedBytes` counts a page extent once per entry when two entries of one file share it, as a scan
+  reads it once for each.
 
 Go writer:
 
 - `Dataset.ReplaceRanges(ctx, spans, part, st)` returns the manifest of the dataset with the rows of each key
   span replaced by the rows of the file at `part` whose keys lie in that span. An empty `part` leaves the
-  spans empty. It finds the row at each cut by reading the key page there, removes entries that are wholly
-  replaced, joins adjacent row ranges of one file into one entry, and returns revision 2 only when an entry is
-  sliced. It writes nothing: the caller stores the manifest.
+  spans empty. It writes nothing: the caller stores the manifest.
+- Every span selects a non-empty key range, the spans ascend without overlapping, and every row of `part`
+  lies in some span; otherwise the request is invalid.
+- It finds the row at each cut by reading the key page there, and fails at a cut that divides a group of
+  equal keys (PART-8). It removes entries that are wholly replaced, and joins adjacent row ranges of one
+  file into one entry only when their extensions are equal.
+- The entries for `part` carry no `sha256`. Entries kept from the dataset keep theirs.
+- The result is revision 2 when an entry is sliced or `part` is stamped revision 2, and the dataset's revision
+  otherwise.
 
 Java reader: reads sliced entries; it gains the row offset it needs to count inside a sliced file.
 
