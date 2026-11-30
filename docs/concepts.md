@@ -17,7 +17,8 @@ Statements are of three kinds, and the page says which:
 A **dataset** is a directory, or an object-store prefix, that holds a `manifest.json` and the Parquet files
 the manifest lists ([LAYOUT-1](../spec/format-1.md#layout-1)). Those files are the dataset's **parts**. Every
 part is an ordinary Parquet file ([§5](../spec/format-1.md#5-part-files)), so other Parquet readers can read
-its rows as a table.
+its rows as a table. In draft revision 2 a manifest entry may select only some of a file's rows; see
+[row-range entries](#row-range-entries).
 
 ```mermaid
 flowchart LR
@@ -38,7 +39,7 @@ The format rules that make this a SeekParquet dataset and not just a set of Parq
 
 - One **key column**, a byte string named by the manifest, sorts every row of the dataset in unsigned byte
   order: within pages, across pages, row groups and parts ([KEY-3](../spec/format-1.md#key-3)).
-- The parts are **key-disjoint** and listed in key order, each with its exact first and last key
+- The part entries are **key-disjoint** and listed in key order, each with its exact first and last key
   ([PART-3](../spec/format-1.md#part-3), [PART-4](../spec/format-1.md#part-4)), row count and size
   ([§3.3](../spec/format-1.md#33-parts)).
 - In every non-empty row group, the key column has a **page index**: a ColumnIndex (bounds per page) and an
@@ -57,6 +58,53 @@ have ([COL-2](../spec/format-1.md#col-2)).
 
 Recommendation: key pages of at most 1,024 rows ([GEO-1](../spec/format-1.md#geo-1)). Readers accept any page
 size.
+
+## Row-range entries
+
+Format rules of draft revision 2 ([VER-3](../spec/format-1.md#ver-3)). Each element of the manifest's `parts` is
+a **part entry**. In draft revision 1 an entry selects every row of its file. In draft revision 2 it may
+select a contiguous range of its file's rows instead: a **sliced entry**, which adds `first_row` and
+`file_rows` ([§3.3](../spec/format-1.md#33-parts)).
+
+Take a dataset of one part, `data/part-00000.parquet`, holding four rows. The rows under `logs/2026/03/` are
+produced again, as three rows in a new file. The next version's manifest lists three entries:
+
+| Entry | `path` | `first_row` | `rows` | `file_rows` | Selected keys |
+|---|---|---|---|---|---|
+| 0 | `data/part-00000.parquet` | 0 | 1 | 4 | `logs/2026/02/a.gz` |
+| 1 | `data/replace-00001.parquet` | | 3 | | `logs/2026/03/a.gz` to `logs/2026/03/c.gz` |
+| 2 | `data/part-00000.parquet` | 3 | 1 | 4 | `logs/2026/04/a.gz` |
+
+Entry 1 selects its whole file, so it is not sliced. Rows 1 and 2 of `data/part-00000.parquet`, the earlier
+rows under `logs/2026/03/`, are not rows of this dataset.
+
+The rules:
+
+- The **rows of a dataset** are the selected rows of its entries, in entry order. A row that no entry selects
+  is not a row of the dataset: no query returns it or counts it, and offsets count only rows of the dataset
+  ([§3.3](../spec/format-1.md#33-parts)).
+- One file may be named by several sliced entries, but not by a sliced entry and an unsliced one
+  ([PART-1](../spec/format-1.md#part-1)).
+- `first_row` and `file_rows` appear together, and an entry's range lies inside its file
+  ([PART-6](../spec/format-1.md#part-6)).
+- Entries that name one file agree on its size, row count and digest. Their ranges ascend and do not overlap
+  ([PART-7](../spec/format-1.md#part-7)).
+- Entries stay in key order with disjoint bounds ([PART-4](../spec/format-1.md#part-4)), so one file's ranges
+  may interleave with other files' rows, as entries 0 to 2 do above.
+- A range never divides a key group: the key just before it is less than its first key, and the key just after
+  it is greater than its last ([PART-8](../spec/format-1.md#part-8)).
+- A file named by a sliced entry is a whole, valid part file ([§5](../spec/format-1.md#5-part-files)). Under a
+  draft revision 2 manifest, its stamps may give draft revision 1 or 2
+  ([STAMP-2](../spec/format-1.md#stamp-2)).
+
+Sliced entries let a new version of a dataset reuse the files of an earlier one. A dataset stays one immutable
+snapshot ([COMMIT-3](../spec/format-1.md#commit-3)): a new version is a new manifest, and no file changes.
+Replacing a key range then writes the new rows and a manifest, not the parts around them. Implementation
+behavior, Go only: `Dataset.ReplaceSpans` returns that manifest; see [replacing a key range](guides/replacing.md).
+
+What sliced entries change in the checks is in [what is checked, and when](#what-is-checked-and-when). A tool that
+reads every Parquet file under the root, without the manifest, also reads the rows no entry selects
+([§4](../spec/format-1.md#4-commit-and-immutability)).
 
 ## Keys and order
 
@@ -116,8 +164,9 @@ Every query can **project** columns by name. Each projected column of each row i
 Implementation behavior, Go only: keys locate rows, and a **row position** names a place in the dataset's row
 order. Go `RowPosition` is a boundary before a row, or at the dataset's end; its `Ordinal()` is a zero-based
 dataset coordinate, distinct from a row's offset in its key group, and its zero value is unknown. Positions
-belong to the `Dataset` handle that made them. A **row span**, Go `RowSpan`, selects from `Start` inclusive
-to `End` exclusive; unlike the key-based `Span`, its zero value is invalid input.
+belong to the `Dataset` handle that made them. Positions count only the rows of the dataset: a row of a file
+that no entry selects has none ([row-range entries](#row-range-entries)). A **row span**, Go `RowSpan`,
+selects from `Start` inclusive to `End` exclusive; unlike the key-based `Span`, its zero value is invalid input.
 
 A listing gives each entry its candidate rows as a row span (`ListEntry.Rows`), with the boundaries its
 traversal established without extra reads. A cursor or end bound inside a common prefix leaves only part of the
@@ -250,10 +299,10 @@ flowchart LR
 | Stage | Kind | Checks | Does not show |
 |---|---|---|---|
 | Open | format rule ([CHECK-1](../spec/format-1.md#check-1)) | the manifest is valid and its version pair is supported | anything about the parts |
-| First touch | format rule ([CHECK-1](../spec/format-1.md#check-1)) | the part exists, has the manifest's size and row count, a readable self-contained footer, matching stamps, a valid key column, consistent columns across checked parts, and `sorting_columns` on every non-empty row group | anything inside its pages |
-| Read through keys | format rule ([CHECK-2](../spec/format-1.md#check-2)) | each key page index it uses; each key page it decodes: row count, non-empty keys, UTF-8 where KEY-6 applies, order within and across decoded pages, within the page's bounds | rows it does not decode ([CHECK-4](../spec/format-1.md#check-4)) |
-| Verify | optional ([CHECK-3](../spec/format-1.md#check-3)); implementation behavior: Go `Dataset.Verify`, Java `Dataset.verify` | every part now, as first touch would; then each non-empty row group's key page index and first key page, and each part's last key page; each part's first and last key against the manifest | every row; values; digests |
-| Validate | a separate procedure ([§8](../spec/format-1.md#8-validation)); Go only | the scope of the requested level: structural metadata and the key pages' indexed headers; every key at profile; every stored column at full; declared digests at digest | anything outside that level's scope; how the dataset was published ([VAL-3](../spec/format-1.md#val-3)) |
+| First touch | format rule ([CHECK-1](../spec/format-1.md#check-1)) | once per file, however many entries name it: the part exists, has the manifest's size and row count (`file_rows` for a sliced entry), a readable self-contained footer, matching stamps, a valid key column, consistent columns across checked parts, and `sorting_columns` on every non-empty row group | anything inside its pages |
+| Read through keys | format rule ([CHECK-2](../spec/format-1.md#check-2)) | each key page index it uses; each key page it decodes: row count, non-empty keys, UTF-8 where KEY-6 applies, order within and across decoded pages, within the page's bounds; every key on a decoded page, the keys of unselected rows included; at the end of a sliced entry, the entry's bound and, when the page also holds the row across the cut, [PART-8](../spec/format-1.md#part-8) | rows it does not decode ([CHECK-4](../spec/format-1.md#check-4)) |
+| Verify | optional ([CHECK-3](../spec/format-1.md#check-3)); implementation behavior: Go `Dataset.Verify`, Java `Dataset.verify` | every part now, as first touch would; then each non-empty row group's key page index and first key page, and each part's last key page; each part's first and last key against the manifest; Go: of a sliced entry, the rows just outside its range ([PART-8](../spec/format-1.md#part-8)) | every row; values; digests |
+| Validate | a separate procedure ([§8](../spec/format-1.md#8-validation)); Go only | the scope of the requested level: structural metadata and the key pages' indexed headers; every key at profile, with every entry's bounds and [PART-8](../spec/format-1.md#part-8); every stored column at full; declared digests at digest, once per file ([VAL-2](../spec/format-1.md#val-2)) | anything outside that level's scope; how the dataset was published ([VAL-3](../spec/format-1.md#val-3)) |
 
 A **check** is what a read does as it goes. **Verify** checks every part when you call it. **Validate**
 checks the scope of a level; see [validating](guides/validating.md).
@@ -309,10 +358,11 @@ the [limits reference](reference/limits.md) for defaults and resource bounds.
 - <a id="limit"></a>**limit**: A resource bound that fails the operation exceeding it. Not a refusal. See [limits](reference/limits.md).
 - <a id="list-index"></a>**list index**: An optional in-memory structure the Go and Java readers can build to answer wide listings. Not part of the format.
 - <a id="logical-read"></a>**logical read**: One byte range the reader asks its storage for.
-- <a id="manifest"></a>**manifest**: `manifest.json`: the dataset's commit, listing its parts with exact bounds, rows and sizes.
+- <a id="manifest"></a>**manifest**: `manifest.json`: the dataset's commit, listing its part entries with exact bounds, rows and sizes.
 - <a id="offset"></a>**offset**: A row's zero-based position in its whole key group.
 - <a id="page-index"></a>**page index**: Parquet's ColumnIndex (bounds per page) and OffsetIndex (location and first row per page).
-- <a id="part"></a>**part**: One Parquet file of a dataset, covering a key range disjoint from the others.
+- <a id="part"></a>**part**: One Parquet file of a dataset. Unless sliced entries name it, it covers a key range disjoint from the other parts'.
+- <a id="part-entry"></a>**part entry**: One element of the manifest's `parts`: the rows it selects of one part file, with their exact bounds and count.
 - <a id="physical-request"></a>**physical request**: What the storage sends over the network for one or more logical reads.
 - <a id="refusal"></a>**refusal**: The reader's report, with a stable code, of a fault in the data or of a dataset version it does not support.
 - <a id="result-limit"></a>**result limit**: The most entries one query returns. Not a resource [limit](#limit).
@@ -321,6 +371,7 @@ the [limits reference](reference/limits.md) for defaults and resource bounds.
 - <a id="row-group"></a>**row group**: Parquet's horizontal slice of a part.
 - <a id="row-position"></a>**row position**: A dataset-bound boundary before a row, or at the dataset's end; unknown for the zero Go `RowPosition`.
 - <a id="row-span"></a>**row span**: Rows between an inclusive start position and an exclusive end position.
+- <a id="sliced-entry"></a>**sliced entry**: A part entry that selects a contiguous range of its file's rows, with `first_row` and `file_rows` (draft revision 2).
 - <a id="speculative-read"></a>**speculative read**: A read made before it is known to be needed, such as a tail read or listing read-ahead.
 - <a id="tail-read"></a>**tail read**: A read of the end of a part, which holds its footer.
 - <a id="unsupported"></a>**unsupported**: A feature, in the data or a request, that the reader does not implement. Says nothing about the rest of the data.
