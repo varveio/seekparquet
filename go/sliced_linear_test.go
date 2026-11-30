@@ -263,3 +263,45 @@ func TestSlicedListIndexBuildSharesRowGroup(t *testing.T) {
 		}
 	}
 }
+
+// TestPlanEndAtRowGroupFirstKey: with unique keys, a selection end equal to
+// a row group's first key is placed without decoding a key page once reads
+// decoded the first keys the routing to that row group compares: after
+// Verify, which decodes them all, and after an earlier plan of the same
+// ends. The end is searched for among the first keys, not looked for in
+// every row group.
+func TestPlanEndAtRowGroupFirstKey(t *testing.T) {
+	keys := make([]string, 400)
+	for i := range keys {
+		keys[i] = fmt.Sprintf("key/%05d", i)
+	}
+	dir := write(t, parts(testutil.Part{GroupRows: 10, PageBytes: 64}, keys))
+	var sels []Selection
+	for g := 1; g+3 < 40; g += 4 {
+		sels = append(sels, Selection{Span: Span{Start: []byte(keys[10*g]), End: []byte(keys[10*(g+3)])}})
+	}
+	plan := func(d *Dataset) (int64, int64) {
+		var st ReadStats
+		plan, err := d.Plan(ctx, sels, nil, &st)
+		must(t, err)
+		n, exact := plan.Count()
+		if !exact {
+			t.Fatal("the plan's count is not exact")
+		}
+		return n, st.KeyPagesDecoded
+	}
+	want := int64(30 * len(sels))
+
+	d := verified(t, dir, OpenOptions{})
+	if n, decoded := plan(d); n != want || decoded != 0 {
+		t.Fatalf("after Verify the plan counts %d rows with %d key pages decoded, want %d and none", n, decoded, want)
+	}
+	d = open(t, dir, OpenOptions{})
+	n, cold := plan(d)
+	if n != want || cold == 0 {
+		t.Fatalf("the first plan counts %d rows with %d key pages decoded, want %d and some", n, cold, want)
+	}
+	if n, decoded := plan(d); n != want || decoded != 0 {
+		t.Fatalf("the same plan again counts %d rows with %d key pages decoded, want %d and none", n, decoded, want)
+	}
+}

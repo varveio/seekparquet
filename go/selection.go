@@ -131,8 +131,10 @@ type span struct {
 // Planning first resolves each end from metadata already available: an
 // unbounded start is the first row; the manifest bounds place an end that
 // falls between parts, or past the last; when keys are unique, a row
-// group's first key a read already decoded places an end equal to it. It
-// decodes no key page for such an end, though it checks the part holding
+// group's first key a read already decoded places an end equal to it, when
+// reads also decoded the first keys the routing to that row group compares
+// (as Verify, or an earlier read of that end, does). It decodes no key
+// page for such an end, though it checks the part holding
 // the selection's first row. Otherwise it decodes what Rows starting at
 // that end would: the key pages that locate the first row of the selection
 // or the first row after it, through the routing and the key page index,
@@ -292,7 +294,9 @@ func (plan *Plan) union(spans []span) {
 // key's is the first row; the manifest bounds prove a part's first row, or
 // the dataset's end; when keys are unique, a checked part's row-group first
 // key decoded equal to key proves its group's first row, or the row after
-// it. Otherwise ok is false, and the caller decodes the key pages.
+// it, when the first keys the routing search compares on its way to that
+// group are decoded too. Otherwise ok is false, and the caller decodes the
+// key pages.
 func (r *reader) cut(key []byte, inclusive bool) (ordinal int64, ok bool) {
 	switch {
 	case key == nil && inclusive:
@@ -315,16 +319,36 @@ func (r *reader) cut(key []byte, inclusive bool) (ordinal int64, ok bool) {
 		return 0, false
 	}
 	// Unique first keys ascend strictly: the group whose first key is key
-	// begins with key's row, and every row before it is below key.
-	for _, g := range p.groups {
-		if first := g.first.Load(); first != nil && bytes.Equal(*first, key) {
-			if inclusive {
-				return g.start, true
-			}
-			return g.start + 1, true
+	// begins with key's row, and every row before it is below key. It is
+	// looked for as the routing search (groupFor) looks for key's group,
+	// among the first keys reads decoded: a first key the search needs and
+	// no read decoded leaves the end to the caller, whose routing decodes
+	// it. A part of many row groups is then searched, not passed over, for
+	// every end.
+	a, b := 1, len(p.groups)
+	for a < b {
+		mid := int(uint(a+b) >> 1)
+		first := p.groups[mid].first.Load()
+		if first == nil {
+			return 0, false
+		}
+		if bytes.Compare(*first, key) > 0 {
+			b = mid
+		} else {
+			a = mid + 1
 		}
 	}
-	return 0, false
+	if b == 0 {
+		return 0, false
+	}
+	g := p.groups[a-1]
+	if first := g.first.Load(); first == nil || !bytes.Equal(*first, key) {
+		return 0, false
+	}
+	if inclusive {
+		return g.start, true
+	}
+	return g.start + 1, true
 }
 
 // testPriced, when set by a test, is called for each row group a plan
