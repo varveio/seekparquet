@@ -132,8 +132,9 @@ file, as follows:
 | `sha256` | The digest of the whole file. |
 
 The **rows of a dataset** are the selected rows of its entries, in entry order. A row of a file that no entry
-selects is not a row of the dataset: no query returns it, counts it or checks it, and offsets (PAGE-1) count
-only rows of the dataset.
+selects is not a row of the dataset: no query returns it or counts it, and offsets (PAGE-1) count only rows of
+the dataset. A query that decodes a key page still checks every key on it (CHECK-2), the keys of such rows
+included.
 
 - <a id="part-1"></a>[PART-1] `path` is a sequence of segments separated by `/`. Each segment is non-empty, is neither `.` nor
   `..`, and contains no `\` and no control character (U+0000 to U+001F and U+007F). The path does not begin
