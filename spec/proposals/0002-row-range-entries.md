@@ -148,9 +148,11 @@ Go writer:
 - Every span selects a non-empty key range, the spans ascend without overlapping, and every row of the file
   lies in some span; otherwise the request is invalid.
 - The file may be one the manifest already names, as a content-addressed name is when the same rows replace
-  the same span again, when every entry naming it lies wholly inside the spans, so that the new entries are
-  the file's only ones (PART-7), and the file's size, row count and, when both give one, digest agree with
-  those entries; otherwise the request is invalid.
+  the same span again, when every entry naming it lies wholly inside the spans together, so that the new
+  entries are the file's only ones (PART-7), and the file's size, row count and, when both give one, digest
+  agree with those entries; otherwise the request is invalid. Only these declared facts are compared: that
+  the bytes under the path are the bytes the manifest listed is the caller's and the storage's guarantee
+  (COMMIT-2), and without digests a changed file of the same size and row count is not detected.
 - It finds the row at each cut by reading the key page there, and fails at a cut that divides a group of
   equal keys (PART-8). It removes entries that are wholly replaced, and joins adjacent row ranges of one
   file into one entry only when their extensions are equal.

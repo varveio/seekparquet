@@ -43,10 +43,14 @@ type Replacement struct {
 // rep.Path is; otherwise the request is ErrInvalidRequest. rep.Path may
 // name a file d's manifest already names, as a content-addressed name
 // does when the same rows replace the same span again, when every entry
-// naming it lies wholly inside the spans, so that the result's entries of
-// the file are the new ones only (PART-7), and the file's size and row
-// count, and its digest when both rep and those entries give one, agree
-// with those entries; otherwise the request is ErrInvalidRequest. The
+// naming it lies wholly inside the spans together, so that the result's
+// entries of the file are the new ones only (PART-7), and the file's size
+// and row count, and its digest when both rep and those entries give one,
+// agree with those entries; otherwise the request is ErrInvalidRequest.
+// Only those declared facts are compared: that the bytes under the path
+// are the bytes the manifest listed is the caller's and the storage's
+// guarantee (COMMIT-2), and without digests a changed file of the same
+// size and row count is not detected. The
 // file must be a valid part file stamped with d's schema id and key
 // declaration and a format version d's manifest can hold, or it is refused
 // with a *RefusalError as a read would refuse it. When it contributes
