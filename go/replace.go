@@ -9,15 +9,19 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"math"
 	"slices"
+	"sort"
 	"unicode/utf8"
+
+	"github.com/parquet-go/parquet-go"
 
 	"github.com/varveio/seekparquet/go/internal/manifest"
 )
 
-// Replacement names the part file whose rows take the place of the
-// replaced spans. The zero Replacement leaves every span empty.
+// Replacement names one part file whose rows take the place of rows of the
+// replaced spans.
 type Replacement struct {
 	// Path is the file's slash-separated path under the dataset root.
 	Path string
@@ -28,76 +32,92 @@ type Replacement struct {
 }
 
 // ReplaceSpans returns the manifest of d with the rows of each key span
-// replaced by the rows of rep's file whose keys lie in that span. It writes
+// replaced by the rows of reps' files whose keys lie in that span. It writes
 // nothing: the caller marshals the result with MarshalManifest and stores
 // it.
 //
 // spans must be non-empty, each selecting some keys, in ascending key order
-// and not overlapping; otherwise the request is ErrInvalidRequest. Spans
-// select whole groups of equal keys, so no cut divides a group (PART-8):
-// equal keys read on both sides of a cut mean the file holding it breaks
-// the key order, and it is refused with bounds_mismatch.
+// and not overlapping; otherwise the request is ErrInvalidRequest.
 //
-// rep.Path is a path relative to the dataset root, valid UTF-8 and valid as
-// a part path (PART-1), and opened through the Source d was opened from;
-// rep.SHA256 is empty or 64 lowercase hexadecimal digits, and empty when
-// rep.Path is; otherwise the request is ErrInvalidRequest. rep.Path may
-// name a file d's manifest already names, as a content-addressed name
-// does when the same rows replace the same span again, when every entry
-// naming it lies wholly inside the spans together, so that the result's
-// entries of the file are the new ones only (PART-7), and the file's size
-// and row count, and its digest when both rep and those entries give one,
-// agree with those entries; otherwise the request is ErrInvalidRequest.
-// Only those declared facts are compared: that the bytes under the path
-// are the bytes the manifest listed is the caller's and the storage's
-// guarantee (COMMIT-2), and without digests a changed file of the same
-// size and row count is not detected. The
-// file must be a valid part file stamped with d's schema id and key
+// reps are the files of the new rows in ascending key order, as a writer
+// that cuts its output into several part files writes them. One file may
+// hold rows of several spans, and the rows of one span may lie in several
+// consecutive files. Empty reps leave every span empty. Each Path is a path
+// relative to the dataset root, valid UTF-8, valid as a part path (PART-1)
+// and distinct from the others, and is opened through the Source d was
+// opened from; each SHA256 is empty or 64 lowercase hexadecimal digits;
+// otherwise the request is ErrInvalidRequest.
+//
+// How the files fit the spans and each other is the request's: every row of
+// every file must lie in some span, and the last key of each file with rows
+// must be below the first key of the next file with rows, so that the files
+// do not overlap and no group of equal keys is divided between two of them
+// (PART-8); otherwise the request is ErrInvalidRequest. What one file holds
+// is checked as a read checks it: spans select whole groups of equal keys,
+// so no cut divides a group, and equal keys read on both sides of a cut, in
+// d or in one file, mean the file holding it breaks the key order its pages
+// and bounds gave the reader, and it is refused with bounds_mismatch.
+//
+// A path may name a file d's manifest already names, as a content-addressed
+// name does when the same rows replace the same span again, when every
+// entry naming it lies wholly inside the spans together, so that the
+// result's entries of the file are the new ones only (PART-7), and the
+// file's size and row count, and its digest when both its Replacement and
+// those entries give one, agree with those entries; otherwise the request
+// is ErrInvalidRequest. Only those declared facts are compared: that the
+// bytes under the path are the bytes the manifest listed is the caller's
+// and the storage's guarantee (COMMIT-2), and without digests a changed
+// file of the same size and row count is not detected.
+//
+// Each file must be a valid part file stamped with d's schema id and key
 // declaration and a format version d's manifest can hold, or it is refused
-// with a *RefusalError as a read would refuse it. When it contributes
-// rows, each of its top-level columns must agree in physical type,
-// repetition and nesting (COL-5) with the column of that name in one file
-// the result keeps from d, or the request is refused with
-// inconsistent_column. That file is the first kept file d has already
-// checked, such as the file at a cut, or else the first kept file, which
-// is then checked as a read first touching it would. The other kept files
-// are not compared: the files of a valid dataset agree with each other,
-// so the one file stands for them in the columns it has. A column that
-// only other kept files have is compared by the first read that touches
-// such a file and the new one, which refuses the later of the two, as a
-// read of any dataset whose files disagree does. The call's reads thus do
-// not grow with the number of files d names. Every row of the file must
-// lie in some span, or the request is ErrInvalidRequest. An empty file
-// leaves every span empty. A result of more rows in all than a reader
-// opens is refused with an error wrapping ErrLimitExceeded
-// (LimitDatasetRows).
+// with a *RefusalError as a read would refuse it. Each file with rows must
+// agree in each top-level column's physical type, repetition and nesting
+// (COL-5) with the column of that name in one file the result keeps from d,
+// or the request is refused with inconsistent_column. That file is the
+// first kept file d has already checked, such as the file at a cut, or else
+// the first kept file, which is then checked as a read first touching it
+// would. When the result keeps no file of d, each file with rows is
+// compared with the first file of reps with rows instead. Other pairs of
+// files are not compared: the files of a valid dataset agree with each
+// other, so the one file stands for them in the columns it has. A column
+// that only other files have is compared by the first read that touches two
+// such files, which refuses the later of the two, as a read of any dataset
+// whose files disagree does. The call's reads thus do not grow with the
+// number of files d names. A file of no rows contributes none. A result of
+// more rows in all than a reader opens is refused with an error wrapping
+// ErrLimitExceeded (LimitDatasetRows).
 //
-// For each span, d's rows in the span are dropped and the file's rows in
-// the span take their place; a span with no rows in the file is emptied.
-// The result carries d's Key, SchemaID and Extensions unchanged and lists,
-// in key order: d's entries outside every span, unchanged; d's entries cut
-// at a span's edge, as sliced entries of the rows that remain, with their
-// exact first and last keys and the entry's file and extensions; and
-// sliced entries of the file's rows in each span, with the file's size, row
-// count and rep.SHA256. Entries wholly inside a span are left out. Entries
-// of one file whose row ranges end up next to each other are joined when
-// their extensions are equal, and an entry that selects its whole file is
-// not sliced. The result's Version is draft revision 2 when an entry is
-// sliced or the file is stamped revision 2, and d's otherwise.
+// For each span, d's rows in the span are dropped and the files' rows in
+// the span take their place, in the files' order; a span with no rows in
+// any file is emptied. The result carries d's Key, SchemaID and Extensions
+// unchanged and lists, in key order: d's entries outside every span,
+// unchanged; d's entries cut at a span's edge, as sliced entries of the
+// rows that remain, with their exact first and last keys and the entry's
+// file and extensions; and sliced entries of each file's rows in each span,
+// with the file's size and row count and its Replacement's SHA256. Entries
+// wholly inside a span are left out. Entries of one file whose row ranges
+// end up next to each other are joined when their extensions are equal,
+// and an entry that selects its whole file is not sliced. The result's
+// Version is draft revision 2 when an entry is sliced or a file of reps is
+// stamped revision 2, and d's otherwise.
 //
-// It finds each cut's row by reading the key pages at the cut, in d and in
-// the file, and the file's footer; it reads no value page. st, when not
-// nil, is reset on entry and receives the sum of those reads, including on
-// error. Close waits for ReplaceSpans to return, and ends its reads, the
-// opening of the file included, as it ends any read's.
-func (d *Dataset) ReplaceSpans(ctx context.Context, spans []Span, rep Replacement, st *ReadStats) (_ Manifest, err error) {
+// It reads each file's footer and the key pages at its first and last rows,
+// and finds each cut's row by reading the key pages at the cut, in d and in
+// the files; it reads no value page. It opens the files one at a time,
+// closing each before it opens the next. st, when not nil, is reset on
+// entry and receives the sum of those reads, including on error. Close
+// waits for ReplaceSpans to return, and ends its reads, the opening of the
+// files included, as it ends any read's.
+func (d *Dataset) ReplaceSpans(ctx context.Context, spans []Span, reps []Replacement, st *ReadStats) (_ Manifest, err error) {
 	st, spare := takeStats(st)
 	defer dropStats(spare)
 
-	if err := checkReplaceSpans(spans); err != nil {
+	ranges, err := checkReplaceSpans(spans)
+	if err != nil {
 		return Manifest{}, err
 	}
-	if err := d.checkReplacement(rep); err != nil {
+	if err := checkReplacements(reps); err != nil {
 		return Manifest{}, err
 	}
 	rctx, err := d.r.begin(ctx)
@@ -105,88 +125,99 @@ func (d *Dataset) ReplaceSpans(ctx context.Context, spans []Span, rep Replacemen
 		return Manifest{}, err
 	}
 	defer rctx.done(ctx, &err, st)
-	return d.replaceSpans(rctx, spans, rep, st)
+	return d.replaceSpans(rctx, spans, ranges, reps, st)
 }
 
 // replaceSpans is ReplaceSpans within its operation, ctx.
-func (d *Dataset) replaceSpans(ctx context.Context, spans []Span, rep Replacement, st *ReadStats) (Manifest, error) {
+func (d *Dataset) replaceSpans(ctx context.Context, spans []Span, ranges []keyRange, reps []Replacement, st *ReadStats) (Manifest, error) {
 	dropped, err := spanRows(ctx, d, spans, st)
 	if err != nil {
 		return Manifest{}, err
 	}
-	var patch *replacement
-	if rep.Path != "" {
-		if patch, err = d.openReplacement(ctx, rep, spans, st); err != nil {
-			return Manifest{}, err
-		}
-		defer patch.close()
-	}
-
-	pieces, err := d.replacedPieces(dropped, patch)
+	files, added, err := d.readReplacements(ctx, spans, ranges, reps, st)
 	if err != nil {
 		return Manifest{}, err
 	}
-	if err := d.checkNamedReplacement(pieces, patch); err != nil {
+
+	pieces, err := d.replacedPieces(dropped, added)
+	if err != nil {
+		return Manifest{}, err
+	}
+	if err := d.checkNamedReplacements(pieces, files); err != nil {
 		return Manifest{}, err
 	}
 	if err := checkPiecesTotal(pieces); err != nil {
 		return Manifest{}, err
 	}
-	if err := d.checkReplacementColumns(ctx, pieces, patch, st); err != nil {
+	if err := d.checkReplacementColumns(ctx, pieces, files, st); err != nil {
 		return Manifest{}, err
 	}
-	if err := d.boundPieces(ctx, pieces, patch, st); err != nil {
+	if err := d.boundPieces(ctx, pieces, st); err != nil {
 		return Manifest{}, err
 	}
-	return d.replacedManifest(pieces, patch), nil
+	return d.replacedManifest(pieces, files), nil
 }
 
-// replacement is the part file of a ReplaceSpans request, opened as a
-// dataset of its own: its rows in each span, its row count, its stamps and
-// the signature of each top-level column by name (COL-5).
+// replacement is one part file of a ReplaceSpans request, read and closed:
+// its size, row count, stamps and top-level columns, and the key of its
+// last row, nil when it has none.
 type replacement struct {
 	path    string
 	sha256  string
-	ds      *Dataset
 	size    int64
 	rows    int64
 	footer  Footer
-	columns map[string]string
-	// selected are its rows in each span, in span order.
-	selected []rowRange
+	columns columnSet
+	last    []byte
 }
 
-func (p *replacement) close() { _ = p.ds.Close() }
+// columnSet is the signature of each top-level column of one file by name
+// (COL-5), with the names in schema order.
+type columnSet struct {
+	file       string
+	names      []string
+	signatures map[string]string
+}
 
-// rowPiece is a range of rows that becomes a manifest entry: the rows [lo, hi)
-// of d when entry is d's entry holding them, or of the replacement part
-// when entry is -1, with the keys of its first and last rows.
+// rowPiece is a range of rows that becomes a manifest entry, with the keys
+// of its first and last rows: the rows [lo, hi) of d when entry is d's
+// entry holding them, or, when entry is -1, of the request's file at index
+// file, its rows in span span.
 type rowPiece struct {
 	entry          int
+	file, span     int
 	lo, hi         int64
 	minKey, maxKey []byte
 }
 
+// keyRange is a span's keys as the interval [low, high): its smallest
+// possible key and its exclusive upper bound, nil for none.
+type keyRange struct {
+	low, high []byte
+}
+
 // checkReplaceSpans requires spans to be non-empty, each to select some
-// keys, and each to end at or before the next one's first key.
-func checkReplaceSpans(spans []Span) error {
+// keys, and each to end at or before the next one's first key, and returns
+// their key ranges.
+func checkReplaceSpans(spans []Span) ([]keyRange, error) {
 	if len(spans) == 0 {
-		return invalidRequest("no spans to replace")
+		return nil, invalidRequest("no spans to replace")
 	}
+	ranges := make([]keyRange, len(spans))
 	for i := range spans {
 		low, high := keyInterval(&spans[i])
 		if high != nil && bytes.Compare(low, high) >= 0 {
-			return invalidRequest("span %d selects no keys", i)
+			return nil, invalidRequest("span %d selects no keys", i)
 		}
-		if i == 0 {
-			continue
+		if i > 0 {
+			previous := ranges[i-1].high
+			if previous == nil || bytes.Compare(previous, low) > 0 {
+				return nil, invalidRequest("span %d does not begin after span %d ends", i, i-1)
+			}
 		}
-		_, previous := keyInterval(&spans[i-1])
-		if previous == nil || bytes.Compare(previous, low) > 0 {
-			return invalidRequest("span %d does not begin after span %d ends", i, i-1)
-		}
+		ranges[i] = keyRange{low, high}
 	}
-	return nil
+	return ranges, nil
 }
 
 // keyInterval returns the span's keys as the interval [low, high): its
@@ -205,55 +236,80 @@ func keyInterval(sp *Span) (low, high []byte) {
 	return low, end
 }
 
-// checkReplacement requires rep to be the zero Replacement, or a valid part
-// path with an optional well-formed digest. A path d's manifest names is
-// checked once the result's pieces are built (checkNamedReplacement).
-func (d *Dataset) checkReplacement(rep Replacement) error {
-	if rep.Path == "" {
-		if rep.SHA256 != "" {
-			return invalidRequest("a replacement digest without a path")
+// checkReplacements requires each Replacement to name a valid part path,
+// distinct from the others, with an optional well-formed digest. A path d's
+// manifest names is checked once the result's pieces are built
+// (checkNamedReplacements).
+func checkReplacements(reps []Replacement) error {
+	paths := make(map[string]bool, len(reps))
+	for i, rep := range reps {
+		switch {
+		case rep.Path == "":
+			return invalidRequest("replacement %d has no path", i)
+		case !utf8.ValidString(rep.Path):
+			return invalidRequest("part path %q is not valid UTF-8", rep.Path)
+		case paths[rep.Path]:
+			return invalidRequest("part %s is named by more than one replacement", rep.Path)
 		}
-		return nil
-	}
-	if !utf8.ValidString(rep.Path) {
-		return invalidRequest("part path %q is not valid UTF-8", rep.Path)
-	}
-	if err := manifest.CheckPath(rep.Path); err != nil {
-		return invalidRequest("part path %q: %v", rep.Path, err)
-	}
-	if rep.SHA256 != "" && !manifest.IsSHA256(rep.SHA256) {
-		return invalidRequest("part %s: sha256 %q is not 64 lowercase hexadecimal digits", rep.Path, rep.SHA256)
+		if err := manifest.CheckPath(rep.Path); err != nil {
+			return invalidRequest("part path %q: %v", rep.Path, err)
+		}
+		if rep.SHA256 != "" && !manifest.IsSHA256(rep.SHA256) {
+			return invalidRequest("part %s: sha256 %q is not 64 lowercase hexadecimal digits", rep.Path, rep.SHA256)
+		}
+		paths[rep.Path] = true
 	}
 	return nil
 }
 
-// checkNamedReplacement allows a replacement file that entries of d
+// checkNamedReplacements allows a replacement file that entries of d
 // already name only when the spans drop every one of those entries, so
 // that no piece retained from d names it, and the file agrees with them in
 // size, row count and, when both give one, digest; those entries agree
 // with each other (PART-7).
-func (d *Dataset) checkNamedReplacement(pieces []rowPiece, patch *replacement) error {
-	if patch == nil {
+func (d *Dataset) checkNamedReplacements(pieces []rowPiece, files []replacement) error {
+	if len(files) == 0 {
 		return nil
 	}
-	named := slices.IndexFunc(d.meta.Parts, func(e PartEntry) bool { return e.File.Path == patch.path })
-	if named < 0 {
+	byPath := make(map[string]int, len(files))
+	for i := range files {
+		byPath[files[i].path] = i
+	}
+	named := map[int]PartFile{}
+	for _, e := range d.meta.Parts {
+		if i, ok := byPath[e.File.Path]; ok {
+			if _, seen := named[i]; !seen {
+				named[i] = e.File
+			}
+		}
+	}
+	if len(named) == 0 {
 		return nil
 	}
 	for _, pc := range pieces {
-		if pc.entry >= 0 && d.meta.Parts[pc.entry].File.Path == patch.path {
-			return invalidRequest("part %s is already in the manifest, in an entry outside the spans", patch.path)
+		if pc.entry < 0 {
+			continue
+		}
+		path := d.meta.Parts[pc.entry].File.Path
+		if _, ok := byPath[path]; ok {
+			return invalidRequest("part %s is already in the manifest, in an entry outside the spans", path)
 		}
 	}
 
-	file := d.meta.Parts[named].File
-	switch {
-	case file.Bytes != patch.size:
-		return invalidRequest("part %s is in the manifest with %d bytes, the file has %d", patch.path, file.Bytes, patch.size)
-	case file.Rows != patch.rows:
-		return invalidRequest("part %s is in the manifest with %d rows, the file has %d", patch.path, file.Rows, patch.rows)
-	case file.SHA256 != "" && patch.sha256 != "" && file.SHA256 != patch.sha256:
-		return invalidRequest("part %s is in the manifest with sha256 %s, the replacement gives %s", patch.path, file.SHA256, patch.sha256)
+	for i := range files {
+		file, ok := named[i]
+		if !ok {
+			continue
+		}
+		rep := &files[i]
+		switch {
+		case file.Bytes != rep.size:
+			return invalidRequest("part %s is in the manifest with %d bytes, the file has %d", rep.path, file.Bytes, rep.size)
+		case file.Rows != rep.rows:
+			return invalidRequest("part %s is in the manifest with %d rows, the file has %d", rep.path, file.Rows, rep.rows)
+		case file.SHA256 != "" && rep.sha256 != "" && file.SHA256 != rep.sha256:
+			return invalidRequest("part %s is in the manifest with sha256 %s, the replacement gives %s", rep.path, file.SHA256, rep.sha256)
+		}
 	}
 	return nil
 }
@@ -274,20 +330,41 @@ func spanRows(ctx context.Context, ds *Dataset, spans []Span, st *ReadStats) ([]
 	return plan.inputs, nil
 }
 
-// openReplacement opens rep's file through d's Source as a one-part
-// dataset, checks its stamps against d, and plans spans on it, requiring
-// every row of it to lie in some span.
-func (d *Dataset) openReplacement(ctx context.Context, rep Replacement, spans []Span, st *ReadStats) (_ *replacement, err error) {
-	part := rep.Path
-	f, err := d.src.Open(ctx, part)
+// readReplacements reads the files of reps in order, each opened and
+// closed before the next, and returns them with the pieces of their rows,
+// in key order.
+func (d *Dataset) readReplacements(ctx context.Context, spans []Span, ranges []keyRange, reps []Replacement, st *ReadStats) ([]replacement, []rowPiece, error) {
+	files := make([]replacement, len(reps))
+	var added []rowPiece
+	var previous *replacement // the last file with rows
+	for i, rep := range reps {
+		pieces, err := d.readReplacement(ctx, i, rep, &files[i], spans, ranges, previous, st)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(pieces) > 0 {
+			added = append(added, pieces...)
+			previous = &files[i]
+		}
+	}
+	return files, added, nil
+}
+
+// readReplacement opens rep's file through d's Source as a one-part
+// dataset, sets *file from it and checks its stamps against d. When the
+// file has rows, it returns the pieces of its rows in the spans
+// (filePieces). It closes the file before it returns. index is rep's place
+// in the request.
+func (d *Dataset) readReplacement(ctx context.Context, index int, rep Replacement, file *replacement, spans []Span, ranges []keyRange, previous *replacement, st *ReadStats) ([]rowPiece, error) {
+	f, err := d.src.Open(ctx, rep.Path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) && !errors.Is(err, ErrObjectChanged) {
-			return nil, sourceError(part, err)
+			return nil, sourceError(rep.Path, err)
 		}
 		return nil, err
 	}
 	st.PartsOpened++
-	footer, _, err := readFooter(ctx, part, f, f.Size(), &d.r.limits, st, 0, 1, false)
+	footer, _, err := readFooter(ctx, rep.Path, f, f.Size(), &d.r.limits, st, 0, 1, false)
 	if err != nil {
 		_ = f.Close()
 		return nil, err
@@ -297,116 +374,206 @@ func (d *Dataset) openReplacement(ctx context.Context, rep Replacement, spans []
 		_ = f.Close()
 		return nil, err
 	}
-	r, err := openParts(ctx, []partInput{{name: part, file: f, size: f.Size(), footer: footer}}, d.meta.Key, OpenOptions{Limits: d.r.limits, Read: d.r.policy})
+	r, err := openParts(ctx, []partInput{{name: rep.Path, file: f, size: f.Size(), footer: footer}}, d.meta.Key, OpenOptions{Limits: d.r.limits, Read: d.r.policy})
 	if err != nil {
 		return nil, err // openParts closed f
 	}
-	p := &replacement{path: part, sha256: rep.SHA256, ds: &Dataset{r: r}, size: f.Size(), rows: r.rows, footer: stamps, columns: map[string]string{}}
-	top, _ := topLevel(footer.Metadata().Schema)
-	for name, e := range top {
-		p.columns[name] = e.signature
-	}
-	defer func() {
-		if err != nil {
-			p.close()
-		}
-	}()
+	ds := &Dataset{r: r}
+	defer func() { _ = ds.Close() }()
 
-	if err := d.checkReplacementStamps(p); err != nil {
+	*file = replacement{path: rep.Path, sha256: rep.SHA256, size: f.Size(), rows: r.rows, footer: stamps, columns: columnSetOf(rep.Path, footer)}
+	if err := d.checkReplacementStamps(file); err != nil {
 		return nil, err
 	}
-	if p.selected, err = spanRows(ctx, p.ds, spans, st); err != nil {
-		return nil, err
+	if file.rows == 0 {
+		return nil, nil
 	}
-	var selected int64
-	for _, rr := range p.selected {
-		selected += rr.end - rr.start
-	}
-	if selected != p.rows {
-		return nil, invalidRequest("part %s has %d of its %d rows outside every span", part, p.rows-selected, p.rows)
-	}
-	return p, nil
+	return filePieces(ctx, ds, file, index, spans, ranges, previous, st)
 }
 
-// checkReplacementStamps requires the part's stamps to agree with d's
+// filePieces returns the pieces of the rows of file, open as ds, in each
+// span, and sets file.last. It reads the keys of the file's first and last
+// rows, requires the first to be above previous's last key, when previous
+// is not nil, and plans on ds only the spans that can hold keys between
+// them, requiring every row to lie in one. It then reads the keys at each
+// piece's edges, and on both sides of each cut inside the file, requiring
+// them to differ (checkCuts).
+func filePieces(ctx context.Context, ds *Dataset, file *replacement, index int, spans []Span, ranges []keyRange, previous *replacement, st *ReadStats) ([]rowPiece, error) {
+	keys, err := keysAt(ctx, ds, []int64{0, file.rows - 1}, st)
+	if err != nil {
+		return nil, err
+	}
+	first, last := keys[0], keys[file.rows-1]
+	if previous != nil && bytes.Compare(previous.last, first) >= 0 {
+		return nil, invalidRequest("part %s does not begin after part %s ends", file.path, previous.path)
+	}
+	file.last = last
+
+	// The spans that can hold the file's keys: from the first that ends
+	// above its first key to the last that begins at or below its last.
+	lo := sort.Search(len(ranges), func(i int) bool {
+		return ranges[i].high == nil || bytes.Compare(ranges[i].high, first) > 0
+	})
+	hi := lo
+	for hi < len(ranges) && bytes.Compare(ranges[hi].low, last) <= 0 {
+		hi++
+	}
+	var selected []rowRange
+	if hi > lo {
+		if selected, err = spanRows(ctx, ds, spans[lo:hi], st); err != nil {
+			return nil, err
+		}
+	}
+	var pieces []rowPiece
+	var rows int64
+	for i, rr := range selected {
+		if rr.end > rr.start {
+			pieces = append(pieces, rowPiece{entry: -1, file: index, span: lo + i, lo: rr.start, hi: rr.end})
+			rows += rr.end - rr.start
+		}
+	}
+	if rows != file.rows {
+		return nil, invalidRequest("part %s has %d of its %d rows outside every span", file.path, file.rows-rows, file.rows)
+	}
+
+	var cuts, ends []int64
+	for _, pc := range pieces {
+		cuts = appendCut(cuts, pc.lo, 0, file.rows)
+		cuts = appendCut(cuts, pc.hi, 0, file.rows)
+		ends = append(ends, pc.lo, pc.hi-1)
+	}
+	unread := slices.DeleteFunc(append(aroundCuts(cuts), ends...), func(o int64) bool { return keys[o] != nil })
+	more, err := keysAt(ctx, ds, unread, st)
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(keys, more)
+	if err := checkCuts(keys, cuts, func(int64) string { return file.path }); err != nil {
+		return nil, err
+	}
+	for i := range pieces {
+		pieces[i].minKey, pieces[i].maxKey = keys[pieces[i].lo], keys[pieces[i].hi-1]
+	}
+	return pieces, nil
+}
+
+// checkReplacementStamps requires the file's stamps to agree with d's
 // manifest: its schema id and key declaration, and a draft revision of d's
 // format version, which draft revision 2 holds whatever d's revision.
-func (d *Dataset) checkReplacementStamps(p *replacement) error {
-	got, want := p.footer, d.meta
+func (d *Dataset) checkReplacementStamps(file *replacement) error {
+	got, want := file.footer, d.meta
 	switch {
 	case got.SchemaID != want.SchemaID:
-		return refusePart(CodeStampMismatch, p.path, -1, "%s is %q, the manifest's %q", StampSchemaID, got.SchemaID, want.SchemaID)
+		return refusePart(CodeStampMismatch, file.path, -1, "%s is %q, the manifest's %q", StampSchemaID, got.SchemaID, want.SchemaID)
 	case got.Key != want.Key:
-		return refusePart(CodeStampMismatch, p.path, -1, "the key is %+v, the manifest's %+v", got.Key, want.Key)
+		return refusePart(CodeStampMismatch, file.path, -1, "the key is %+v, the manifest's %+v", got.Key, want.Key)
 	case got.Version.FormatVersion != want.Version.FormatVersion:
-		return refusePart(CodeStampMismatch, p.path, -1, "%s is %d, the manifest's %d", StampFormatVersion, got.Version.FormatVersion, want.Version.FormatVersion)
+		return refusePart(CodeStampMismatch, file.path, -1, "%s is %d, the manifest's %d", StampFormatVersion, got.Version.FormatVersion, want.Version.FormatVersion)
 	}
 	return nil
 }
 
-// checkReplacementColumns requires, when the part contributes rows, each
+// checkReplacementColumns requires, when the files contribute rows, each
 // top-level column of one file of d that pieces keep to agree with the
-// part's column of that name, if it has one (COL-5): the first kept file d
-// has already checked, such as one at a cut, or else the first kept file,
-// checked as a read first touching it would. One file stands for the
-// others, which in a valid dataset agree with it, so that the call's
-// reads do not grow with the files d names.
-func (d *Dataset) checkReplacementColumns(ctx context.Context, pieces []rowPiece, patch *replacement, st *ReadStats) error {
+// column of that name of each file with rows, if it has one (COL-5): the
+// first kept file d has already checked, such as one at a cut, or else the
+// first kept file, checked as a read first touching it would. One file
+// stands for the others, which in a valid dataset agree with it, so that
+// the call's reads do not grow with the files d names. When pieces keep no
+// file of d, the first file with rows stands for them instead.
+func (d *Dataset) checkReplacementColumns(ctx context.Context, pieces []rowPiece, files []replacement, st *ReadStats) error {
 	if !slices.ContainsFunc(pieces, func(pc rowPiece) bool { return pc.entry < 0 }) {
 		return nil
 	}
+	kept, err := d.keptPart(ctx, pieces, st)
+	if err != nil {
+		return err
+	}
+
+	var want *columnSet
+	if kept != nil {
+		columns := columnSetOf(kept.name, kept.footer)
+		want = &columns
+	}
+	for i := range files {
+		file := &files[i]
+		switch {
+		case file.rows == 0:
+		case want == nil:
+			want = &file.columns
+		default:
+			if err := want.check(file); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// keptPart returns the file of d whose columns the replacement files are
+// compared with: the first that pieces keep and d has already checked, or
+// else the first that pieces keep, checked now; nil when they keep none.
+func (d *Dataset) keptPart(ctx context.Context, pieces []rowPiece, st *ReadStats) (*part, error) {
 	first := -1
 	for _, pc := range pieces {
 		switch {
 		case pc.entry < 0:
 			continue
 		case d.r.parts[pc.entry].ready.Load():
-			return patch.checkColumns(d.r.parts[pc.entry])
+			return d.r.parts[pc.entry], nil
 		case first < 0:
 			first = pc.entry
 		}
 	}
 	if first < 0 {
-		return nil
+		return nil, nil
 	}
-
-	p, err := d.r.part(ctx, first, st)
-	if err != nil {
-		return err
-	}
-	return patch.checkColumns(p)
+	return d.r.part(ctx, first, st)
 }
 
-// checkColumns requires each top-level column of p's file that the
-// replacement also has to agree with the replacement's (COL-5).
-func (patch *replacement) checkColumns(p *part) error {
-	top, _ := topLevel(p.footer.Metadata().Schema)
-	for _, f := range p.footer.Schema().Fields() {
-		want, ok := patch.columns[f.Name()]
-		if ok && want != top[f.Name()].signature {
-			return refusePart(CodeInconsistentColumn, patch.path, -1,
-				"column %s differs in physical type, repetition or nesting from part %s", f.Name(), p.name)
+// columnSetOf returns the top-level columns of the footer of the file name.
+func columnSetOf(name string, footer *parquet.File) columnSet {
+	top, _ := topLevel(footer.Metadata().Schema)
+	c := columnSet{file: name, signatures: make(map[string]string, len(top))}
+	for _, f := range footer.Schema().Fields() {
+		c.names = append(c.names, f.Name())
+		c.signatures[f.Name()] = top[f.Name()].signature
+	}
+	return c
+}
+
+// check requires each column of c that file also has to agree with file's
+// column of that name (COL-5).
+func (c *columnSet) check(file *replacement) error {
+	for _, name := range c.names {
+		if got, ok := file.columns.signatures[name]; ok && got != c.signatures[name] {
+			return refusePart(CodeInconsistentColumn, file.path, -1,
+				"column %s differs in physical type, repetition or nesting from part %s", name, c.file)
 		}
 	}
 	return nil
 }
 
 // replacedPieces returns the pieces of the result in key order: d's rows
-// before the first dropped range, the part's rows in the first span, d's
+// before the first dropped range, the added pieces of the first span, d's
 // rows between the first and second dropped ranges, and so on, d's rows
-// split at its entries' edges. Empty pieces are left out.
-func (d *Dataset) replacedPieces(dropped []rowRange, patch *replacement) ([]rowPiece, error) {
+// split at its entries' edges. added is in key order, so in span order.
+// Empty pieces are left out.
+func (d *Dataset) replacedPieces(dropped []rowRange, added []rowPiece) ([]rowPiece, error) {
 	var pieces []rowPiece
-	at := int64(0)
+	at, next := int64(0), 0
 	for i, rr := range dropped {
 		if rr.start < at || rr.end < rr.start {
 			return nil, fmt.Errorf("seekparquet: span %d resolves to rows %d to %d, before row %d", i, rr.start, rr.end, at)
 		}
 		pieces = d.appendRetained(pieces, at, rr.start)
-		if patch != nil && patch.selected[i].end > patch.selected[i].start {
-			pieces = append(pieces, rowPiece{entry: -1, lo: patch.selected[i].start, hi: patch.selected[i].end})
+		for ; next < len(added) && added[next].span == i; next++ {
+			pieces = append(pieces, added[next])
 		}
 		at = rr.end
+	}
+	if next != len(added) {
+		return nil, fmt.Errorf("seekparquet: a replacement piece of span %d is out of span order", added[next].span)
 	}
 	return d.appendRetained(pieces, at, d.r.rows), nil
 }
@@ -440,56 +607,44 @@ func checkPiecesTotal(pieces []rowPiece) error {
 	return nil
 }
 
-// boundPieces sets each piece's first and last keys: an entry's own bounds
-// where the piece begins or ends with it, and otherwise the keys read at
-// the cut, in one keys-only scan of d and one of the part. At every cut it
-// also reads the row on the other side, and requires the two keys to
-// differ, so that no cut divides a group of equal keys (PART-8).
-func (d *Dataset) boundPieces(ctx context.Context, pieces []rowPiece, patch *replacement, st *ReadStats) error {
-	var cutsD, cutsPart, endsPart []int64
+// boundPieces sets the first and last keys of each piece of d: an entry's
+// own bounds where the piece begins or ends with it, and otherwise the keys
+// read at the cut, in one keys-only scan of d. At every cut it also reads
+// the row on the other side, and requires the two keys to differ, so that
+// no cut divides a group of equal keys (PART-8). The pieces of the
+// replacement files have their keys already (filePieces).
+func (d *Dataset) boundPieces(ctx context.Context, pieces []rowPiece, st *ReadStats) error {
+	var cuts []int64
 	for _, pc := range pieces {
 		if pc.entry < 0 {
-			cutsPart = appendCut(cutsPart, pc.lo, 0, patch.rows)
-			cutsPart = appendCut(cutsPart, pc.hi, 0, patch.rows)
-			endsPart = append(endsPart, pc.lo, pc.hi-1)
 			continue
 		}
 		lo := d.r.parts[pc.entry].start
 		hi := lo + d.meta.Parts[pc.entry].Rows
-		cutsD = appendCut(cutsD, pc.lo, lo, hi)
-		cutsD = appendCut(cutsD, pc.hi, lo, hi)
+		cuts = appendCut(cuts, pc.lo, lo, hi)
+		cuts = appendCut(cuts, pc.hi, lo, hi)
 	}
 
-	keysD, err := keysAt(ctx, d, aroundCuts(cutsD), st)
+	keys, err := keysAt(ctx, d, aroundCuts(cuts), st)
 	if err != nil {
 		return err
 	}
-	if err := checkCuts(keysD, cutsD, func(c int64) string { return d.r.parts[d.r.partAt(c)].name }); err != nil {
+	if err := checkCuts(keys, cuts, func(c int64) string { return d.r.parts[d.r.partAt(c)].name }); err != nil {
 		return err
-	}
-	var keysPart map[int64][]byte
-	if patch != nil {
-		if keysPart, err = keysAt(ctx, patch.ds, append(aroundCuts(cutsPart), endsPart...), st); err != nil {
-			return err
-		}
-		if err := checkCuts(keysPart, cutsPart, func(int64) string { return patch.path }); err != nil {
-			return err
-		}
 	}
 
 	for i := range pieces {
 		pc := &pieces[i]
 		if pc.entry < 0 {
-			pc.minKey, pc.maxKey = keysPart[pc.lo], keysPart[pc.hi-1]
 			continue
 		}
 		entry, start := d.meta.Parts[pc.entry], d.r.parts[pc.entry].start
 		pc.minKey, pc.maxKey = entry.MinKey, entry.MaxKey
 		if pc.lo != start {
-			pc.minKey = keysD[pc.lo]
+			pc.minKey = keys[pc.lo]
 		}
 		if pc.hi != start+entry.Rows {
-			pc.maxKey = keysD[pc.hi-1]
+			pc.maxKey = keys[pc.hi-1]
 		}
 	}
 	return nil
@@ -566,10 +721,10 @@ func keysAt(ctx context.Context, ds *Dataset, ordinals []int64, st *ReadStats) (
 
 // replacedManifest returns the manifest of pieces: one entry per piece,
 // pieces of one file whose rows meet joined.
-func (d *Dataset) replacedManifest(pieces []rowPiece, patch *replacement) Manifest {
+func (d *Dataset) replacedManifest(pieces []rowPiece, files []replacement) Manifest {
 	var parts []PartEntry
 	for _, pc := range pieces {
-		next := d.pieceEntry(pc, patch)
+		next := d.pieceEntry(pc, files)
 		if n := len(parts); n > 0 && joins(parts[n-1], next) {
 			parts[n-1].Rows += next.Rows
 			parts[n-1].MaxKey = next.MaxKey
@@ -579,16 +734,18 @@ func (d *Dataset) replacedManifest(pieces []rowPiece, patch *replacement) Manife
 	}
 
 	out := Manifest{Key: d.meta.Key, Version: d.meta.Version, SchemaID: d.meta.SchemaID, Parts: parts, Extensions: bytes.Clone(d.meta.Extensions)}
-	if slices.ContainsFunc(parts, PartEntry.Sliced) || patch != nil && patch.footer.Version.DraftRevision > out.Version.DraftRevision {
+	revised := slices.ContainsFunc(files, func(f replacement) bool { return f.footer.Version.DraftRevision > out.Version.DraftRevision })
+	if revised || slices.ContainsFunc(parts, PartEntry.Sliced) {
 		out.Version = Version{FormatVersion: 0, DraftRevision: 2}
 	}
 	return out
 }
 
 // pieceEntry returns the entry of one piece.
-func (d *Dataset) pieceEntry(pc rowPiece, patch *replacement) PartEntry {
+func (d *Dataset) pieceEntry(pc rowPiece, files []replacement) PartEntry {
 	if pc.entry < 0 {
-		return PartEntry{File: PartFile{Path: patch.path, Rows: patch.rows, Bytes: patch.size, SHA256: patch.sha256},
+		f := &files[pc.file]
+		return PartEntry{File: PartFile{Path: f.path, Rows: f.rows, Bytes: f.size, SHA256: f.sha256},
 			FirstRow: pc.lo, Rows: pc.hi - pc.lo, MinKey: bytes.Clone(pc.minKey), MaxKey: bytes.Clone(pc.maxKey)}
 	}
 	entry := d.meta.Parts[pc.entry]

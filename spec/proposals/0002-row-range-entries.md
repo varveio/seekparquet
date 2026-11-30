@@ -148,23 +148,28 @@ Go reader:
 
 Go writer:
 
-- `Dataset.ReplaceSpans(ctx, spans, rep, st)` returns the manifest of the dataset with the rows of each key
-  span replaced by the rows of the file `rep.Path` names whose keys lie in that span. The zero `Replacement`
-  leaves the spans empty. It writes nothing: the caller stores the manifest.
-- Every span selects a non-empty key range, the spans ascend without overlapping, and every row of the file
-  lies in some span; otherwise the request is invalid.
-- The file may be one the manifest already names, as a content-addressed name is when the same rows replace
+- `Dataset.ReplaceSpans(ctx, spans, reps, st)` returns the manifest of the dataset with the rows of each key
+  span replaced by the rows of the files `reps` names whose keys lie in that span. A writer that cuts its
+  output into several part files passes them all, in key order: one file may hold rows of several spans, and
+  the rows of one span may lie in several consecutive files. Empty `reps` leave the spans empty. It writes
+  nothing: the caller stores the manifest.
+- Every span selects a non-empty key range, and the spans ascend without overlapping. The files' paths are
+  distinct, every row of every file lies in some span, and the last key of each file with rows is below the
+  first key of the next file with rows, so that no group of equal keys is divided between two files
+  (PART-8). Otherwise the request is invalid.
+- A file may be one the manifest already names, as a content-addressed name is when the same rows replace
   the same span again, when every entry naming it lies wholly inside the spans together, so that the new
   entries are the file's only ones (PART-7), and the file's size, row count and, when both give one, digest
   agree with those entries; otherwise the request is invalid. Only these declared facts are compared: that
   the bytes under the path are the bytes the manifest listed is the caller's and the storage's guarantee
   (COMMIT-2), and without digests a changed file of the same size and row count is not detected.
-- It finds the row at each cut by reading the key page there, and fails at a cut that divides a group of
-  equal keys (PART-8). It removes entries that are wholly replaced, and joins adjacent row ranges of one
-  file into one entry only when their extensions are equal.
-- The entries for the file carry `rep.SHA256` as their `sha256` when it is set, unchecked against the file
-  (PART-5). Entries kept from the dataset keep theirs.
-- The result is revision 2 when an entry is sliced or the file is stamped revision 2, and the dataset's revision
+- It reads each file's footer and the keys of its first and last rows, and finds the row at each cut by
+  reading the key page there; it fails at a cut that divides a group of equal keys (PART-8). It opens the
+  files one at a time. It removes entries that are wholly replaced, and joins adjacent row ranges of one file
+  into one entry only when their extensions are equal.
+- The entries for each file carry its `Replacement.SHA256` as their `sha256` when it is set, unchecked
+  against the file (PART-5). Entries kept from the dataset keep theirs.
+- The result is revision 2 when an entry is sliced or a file is stamped revision 2, and the dataset's revision
   otherwise.
 
 Java reader: reads sliced entries; it gains the row offset it needs to count inside a sliced file.

@@ -131,7 +131,7 @@
         {"concept": "Publish a part durably", "go": "local.PublishPart", "java": null},
         {"concept": "Commit a manifest", "go": "local.Commit", "java": null},
         {"concept": "Encode a manifest", "go": "MarshalManifest", "java": null},
-        {"concept": "Replace key spans with the rows of a part file", "go": "Dataset.ReplaceSpans", "java": null, "note": "Returns a draft revision 2 manifest when an entry is sliced; Java reads draft revision 1 only."},
+        {"concept": "Replace key spans with the rows of part files", "go": "Dataset.ReplaceSpans", "java": null, "note": "Returns a draft revision 2 manifest when an entry is sliced; Java reads draft revision 1 only."},
         {"concept": "The part file that replaces the spans", "go": "Replacement", "java": null},
         {"concept": "Validate a manifest at another path", "go": "ValidateOptions.ManifestPath", "java": null},
         {"concept": "Validate a local directory", "go": "ValidateDir", "java": null},

@@ -10,10 +10,10 @@ Replacing is Go only, and its result is usually format 1, draft revision 2 (on d
 
 ## The workflow
 
-1. **Write the new rows** of the key ranges as one part file under the dataset root, with the existing
-   writer.
+1. **Write the new rows** of the key ranges as one or more part files under the dataset root, in key order,
+   with the existing writer.
 2. **Call [`Dataset.ReplaceSpans`](https://pkg.go.dev/github.com/varveio/seekparquet/go#Dataset.ReplaceSpans)**
-   with the key spans and the file. It returns the manifest of the next
+   with the key spans and the files. It returns the manifest of the next
    version and writes nothing.
 3. **Store the manifest** atomically under a name of your own, and open it with
    [`OpenOptions.ManifestPath`](https://pkg.go.dev/github.com/varveio/seekparquet/go#OpenOptions).
@@ -69,7 +69,7 @@ defer d.Close()
 var st seekparquet.ReadStats
 m, err := d.ReplaceSpans(ctx,
 	[]seekparquet.Span{seekparquet.PrefixSpan([]byte("logs/2026/03/"))},
-	seekparquet.Replacement{Path: part.File.Path, SHA256: part.File.SHA256},
+	[]seekparquet.Replacement{{Path: part.File.Path, SHA256: part.File.SHA256}},
 	&st)
 if err != nil {
 	log.Fatal(err)
@@ -95,31 +95,33 @@ Here `newLogs` writes a dataset of one part in a new temporary directory with `l
 struct with a `[]byte` field tagged `parquet:"key"` and an `int64` field tagged `parquet:"size"`. `logKey` and
 `logSchemaID` are the dataset's key declaration and schema id ([source](../../go/example_rowrange_test.go)).
 
-The file must be a valid part file under the dataset root, opened through the dataset's `Source`. Its stamps
-give the dataset's schema id and key declaration ([STAMP-1](../../spec/format-1.md#stamp-1)). Every row of the
-file must lie in some span.
+Each file must be a valid part file under the dataset root, opened through the dataset's `Source`. Its stamps
+give the dataset's schema id and key declaration ([STAMP-1](../../spec/format-1.md#stamp-1)). Every row of
+every file must lie in some span.
 
-For each span, the dataset's rows in the span are dropped and the file's rows in the span take their place.
+For each span, the dataset's rows in the span are dropped and the files' rows in the span take their place.
 The result lists, in key order:
 
 - the dataset's entries outside every span, unchanged;
 - the entries a span's edge cuts, as sliced entries of the rows that remain, with their exact first and last
   keys and their extensions;
-- the file's rows in each span, as entries of the file.
+- each file's rows in each span, as entries of that file.
 
 Entries wholly inside a span are left out. Entries of one file whose ranges end up next to each other are
 joined when their extensions are equal. An entry that selects its whole file is not sliced, like the
 replacement file's entry above. The result keeps the dataset's key, schema id and extensions.
 
-`Replacement.SHA256` is optional. `ReplaceSpans` copies it onto the file's entries without reading the file
+`Replacement.SHA256` is optional. `ReplaceSpans` copies it onto that file's entries without reading the file
 ([PART-5](../../spec/format-1.md#part-5)); pass the digest `PartWriter.Seal` returned. Entries kept from the
 dataset keep their own digests.
 
 ## Choose the spans
 
 A span is a `Span`: `KeySpan` for one key, `PrefixSpan` for the keys under a prefix, or `Start` and `End` for
-a range. Pass several spans in ascending key order, without overlap, to replace them with one file. The
-zero `Replacement` deletes the rows of the spans.
+a range. Pass several spans in ascending key order, without overlap: one file may hold the rows of several
+of them. Pass several files when the new rows are cut into several, as a writer that bounds the size of
+its part files cuts them: in ascending key order, without overlap. Pass no files to delete the rows of the
+spans.
 
 **Go**
 
@@ -145,7 +147,7 @@ if err != nil {
 	log.Fatal(err)
 }
 m, err := d.ReplaceSpans(ctx, []seekparquet.Span{seekparquet.KeySpan([]byte("logs/2026/03/b.gz"))},
-	seekparquet.Replacement{Path: one.File.Path}, nil)
+	[]seekparquet.Replacement{{Path: one.File.Path}}, nil)
 if err != nil {
 	log.Fatal(err)
 }
@@ -161,16 +163,34 @@ if err != nil {
 m, err = d.ReplaceSpans(ctx, []seekparquet.Span{
 	seekparquet.PrefixSpan([]byte("logs/2026/02/")),
 	seekparquet.PrefixSpan([]byte("logs/2026/04/")),
-}, seekparquet.Replacement{Path: two.File.Path}, nil)
+}, []seekparquet.Replacement{{Path: two.File.Path}}, nil)
 if err != nil {
 	log.Fatal(err)
 }
 fmt.Println("two spans:")
 show(m)
 
-// The zero Replacement deletes the rows of the spans.
+// Several files, in ascending key order and not overlapping, as a
+// writer that cuts its output into parts of a bounded size writes them:
+// the files hold the new rows of one span in turn.
+first, err := writeLogPart(root, "data/replace-00003.parquet", 2, "logs/2026/03/a.gz", "logs/2026/03/b.gz")
+if err != nil {
+	log.Fatal(err)
+}
+second, err := writeLogPart(root, "data/replace-00004.parquet", 2, "logs/2026/03/c.gz", "logs/2026/03/d.gz")
+if err != nil {
+	log.Fatal(err)
+}
 m, err = d.ReplaceSpans(ctx, []seekparquet.Span{seekparquet.PrefixSpan([]byte("logs/2026/03/"))},
-	seekparquet.Replacement{}, nil)
+	[]seekparquet.Replacement{{Path: first.File.Path}, {Path: second.File.Path}}, nil)
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println("two files:")
+show(m)
+
+// No files: the rows of the spans are deleted.
+m, err = d.ReplaceSpans(ctx, []seekparquet.Span{seekparquet.PrefixSpan([]byte("logs/2026/03/"))}, nil, nil)
 if err != nil {
 	log.Fatal(err)
 }
@@ -185,6 +205,11 @@ show(m)
 //   data/replace-00002.parquet rows 0 to 1: logs/2026/02/a.gz to logs/2026/02/a.gz
 //   data/part-00000.parquet rows 1 to 3: logs/2026/03/a.gz to logs/2026/03/b.gz
 //   data/replace-00002.parquet rows 1 to 2: logs/2026/04/b.gz to logs/2026/04/b.gz
+// two files:
+//   data/part-00000.parquet rows 0 to 1: logs/2026/02/a.gz to logs/2026/02/a.gz
+//   data/replace-00003.parquet rows 0 to 2: logs/2026/03/a.gz to logs/2026/03/b.gz
+//   data/replace-00004.parquet rows 0 to 2: logs/2026/03/c.gz to logs/2026/03/d.gz
+//   data/part-00000.parquet rows 3 to 4: logs/2026/04/a.gz to logs/2026/04/a.gz
 // deleted:
 //   data/part-00000.parquet rows 0 to 1: logs/2026/02/a.gz to logs/2026/02/a.gz
 //   data/part-00000.parquet rows 3 to 4: logs/2026/04/a.gz to logs/2026/04/a.gz
@@ -193,9 +218,10 @@ show(m)
 
 **Java:** not available.
 
-A span with no rows in the file is emptied, as `logs/2026/04/a.gz` is above. Spans select whole key groups,
-so a cut never divides one ([PART-8](../../spec/format-1.md#part-8)). With repeated keys, the file holds every
-row of a replaced key that the new version keeps.
+A span with no rows in any file is emptied, as `logs/2026/04/a.gz` is above. Spans select whole key groups,
+so a cut never divides one ([PART-8](../../spec/format-1.md#part-8)). The files must not divide one either:
+the last key of each file with rows is below the first key of the next file with rows. With repeated keys,
+one file holds every row of a replaced key that the new version keeps.
 
 ## Store the manifest and open it
 
@@ -218,7 +244,7 @@ if err != nil {
 }
 defer d.Close()
 m, err := d.ReplaceSpans(ctx, []seekparquet.Span{seekparquet.PrefixSpan([]byte("logs/2026/03/"))},
-	seekparquet.Replacement{Path: part.File.Path, SHA256: part.File.SHA256}, nil)
+	[]seekparquet.Replacement{{Path: part.File.Path, SHA256: part.File.SHA256}}, nil)
 if err != nil {
 	log.Fatal(err)
 }
@@ -321,7 +347,7 @@ if err != nil {
 }
 defer d.Close()
 m, err := d.ReplaceSpans(ctx, []seekparquet.Span{seekparquet.PrefixSpan([]byte("logs/2026/03/"))},
-	seekparquet.Replacement{Path: part.File.Path}, nil)
+	[]seekparquet.Replacement{{Path: part.File.Path}}, nil)
 if err != nil {
 	log.Fatal(err)
 }
@@ -355,12 +381,13 @@ the file's size. Rows that no entry selects still occupy storage, as above: two 
 | Condition | Error |
 |---|---|
 | no spans; a span that selects no keys; spans not in ascending order, or overlapping | `ErrInvalidRequest` |
-| a row of the file outside every span | `ErrInvalidRequest` |
+| a row of a file outside every span | `ErrInvalidRequest` |
+| files not in ascending key order, overlapping, or dividing a group of equal keys between two of them | `ErrInvalidRequest` |
 | a path the manifest already names in an entry outside the spans | `ErrInvalidRequest` |
 | a path the manifest names inside the spans, with another size, row count, or digest | `ErrInvalidRequest` |
-| a path that is not a valid part path or not UTF-8; a digest that is not 64 lowercase hexadecimal digits, or without a path | `ErrInvalidRequest` |
+| a `Replacement` without a path; a path given twice; a path that is not a valid part path or not UTF-8; a digest that is not 64 lowercase hexadecimal digits | `ErrInvalidRequest` |
 | a file that is missing or not a valid part file, or is stamped with another schema id or key declaration | the `*RefusalError` a read would give, such as `missing_part` or `stamp_mismatch` |
-| a column of the file whose physical type, repetition or nesting differs from the same column of the file the result keeps that the call compares, as below ([COL-5](../../spec/format-1.md#col-5)) | `*RefusalError` with `inconsistent_column` |
+| a column of a file whose physical type, repetition or nesting differs from the same column of the file the call compares it with, as below ([COL-5](../../spec/format-1.md#col-5)) | `*RefusalError` with `inconsistent_column` |
 | more rows in all than a signed 64-bit count holds | `*LimitError` for `DatasetRows`, wrapping `ErrLimitExceeded` |
 
 **Go**
@@ -382,11 +409,11 @@ defer d.Close()
 march := []seekparquet.Span{seekparquet.PrefixSpan([]byte("logs/2026/03/"))}
 
 // A row of the file, logs/2026/05/a.gz, lies outside every span.
-_, err = d.ReplaceSpans(ctx, march, seekparquet.Replacement{Path: part.File.Path}, nil)
+_, err = d.ReplaceSpans(ctx, march, []seekparquet.Replacement{{Path: part.File.Path}}, nil)
 fmt.Println("row outside the spans:", errors.Is(err, seekparquet.ErrInvalidRequest))
 
 // The manifest names the file in an entry outside the spans.
-_, err = d.ReplaceSpans(ctx, march, seekparquet.Replacement{Path: "data/part-00000.parquet"}, nil)
+_, err = d.ReplaceSpans(ctx, march, []seekparquet.Replacement{{Path: "data/part-00000.parquet"}}, nil)
 fmt.Println("file named outside the spans:", errors.Is(err, seekparquet.ErrInvalidRequest))
 
 // The file stores size as INT32; the part the result keeps, as INT64.
@@ -400,7 +427,7 @@ narrow, err := writePart(root, "data/replace-00002.parquet", schema, []parquet.R
 if err != nil {
 	log.Fatal(err)
 }
-_, err = d.ReplaceSpans(ctx, march, seekparquet.Replacement{Path: narrow.File.Path}, nil)
+_, err = d.ReplaceSpans(ctx, march, []seekparquet.Replacement{{Path: narrow.File.Path}}, nil)
 fmt.Println("another column type:", seekparquet.RefusalCodeOf(err))
 // Output:
 // row outside the spans: true
@@ -414,6 +441,9 @@ fmt.Println("another column type:", seekparquet.RefusalCodeOf(err))
 The reasons:
 
 - A row outside every span is a row the request does not replace. Widen the spans to cover it.
+- The files are the request's: each is valid on its own, and their order is the caller's, so files out of
+  order are an invalid request. A file whose own keys break the order the reader routed by is refused with
+  `bounds_mismatch`, as below.
 - A file named by sliced entries is not also named by an unsliced one
   ([PART-1](../../spec/format-1.md#part-1)), and its entries agree on its size, row count and digest
   ([PART-7](../../spec/format-1.md#part-7)). A file the manifest already names is accepted only when every entry naming it lies inside the spans, for example when the same
@@ -422,22 +452,23 @@ The reasons:
 - A reader checks column consistency across the files it touches, so a result that mixes column types would be
   refused when read.
 
-`ReplaceSpans` also reads the keys on both sides of each cut, and fails if they are equal
-([PART-8](../../spec/format-1.md#part-8)).
+`ReplaceSpans` also reads the keys on both sides of each cut, in the dataset and in each file, and fails with
+`bounds_mismatch` if they are equal ([PART-8](../../spec/format-1.md#part-8)).
 
 ## What it reads
 
-`ReplaceSpans` reads the file's footer. It finds each cut as a read seeking that key would, opening the
-dataset's files at the cuts and decoding key pages of the dataset and of the file. It reads no value page.
-Its reads do not grow with the number of files the dataset names. Pass a `*ReadStats` to see what it read, as
-the first example does.
+`ReplaceSpans` reads each file's footer and the keys of its first and last rows, opening the files one at a
+time. It finds each cut as a read seeking that key would, opening the dataset's files at the cuts and decoding
+key pages of the dataset and of the files. It reads no value page. Its reads do not grow with the number of
+files the dataset names. Pass a `*ReadStats` to see what it read, as the first example does.
 
-When the file contributes rows, its columns are compared with those of one file the result keeps: the first
-the dataset has already checked, such as the file at a cut, or else the first it keeps, checked as a first
-touch does. The files of a valid dataset agree with each other ([COL-5](../../spec/format-1.md#col-5)), so
-that file stands for the others in the columns it has. A column that only other files have is compared by
-the first read that touches such a file and the new one, which refuses the later of the two, as for any
-dataset whose files disagree.
+The columns of each file with rows are compared with those of one file the result keeps: the first the
+dataset has already checked, such as the file at a cut, or else the first it keeps, checked as a first touch
+does. When the result keeps no file of the dataset, they are compared with the first file with rows instead.
+The files of a valid dataset agree with each other ([COL-5](../../spec/format-1.md#col-5)), so that file
+stands for the others in the columns it has. A column that only other files have is compared by the first
+read that touches two such files, which refuses the later of the two, as for any dataset whose files
+disagree.
 
 ## What it does not do
 
@@ -454,7 +485,7 @@ dataset whose files disagree.
 
 ## Compatibility
 
-- The result is draft revision 2 when an entry is sliced or the file is stamped draft revision 2. Otherwise it
+- The result is draft revision 2 when an entry is sliced or a file is stamped draft revision 2. Otherwise it
   keeps the dataset's revision: a replacement of a draft revision 1 dataset that leaves no entry sliced stays
   draft revision 1, as [VER-3](../../spec/format-1.md#ver-3) recommends.
 - A reader that supports only draft revision 1 refuses a draft revision 2 manifest with `unsupported_version`,

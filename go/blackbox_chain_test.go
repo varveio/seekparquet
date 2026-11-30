@@ -205,10 +205,12 @@ func (c *bbChain) step(ctx context.Context) {
 	}
 	repl := c.rowsFor(keys)
 	part := ""
+	var reps []seekparquet.Replacement
 	if len(repl) > 0 {
 		c.nextPart++
 		part = fmt.Sprintf("data/r%03d.parquet", c.nextPart)
 		c.writePart(part, repl)
+		reps = []seekparquet.Replacement{{Path: part}}
 	}
 
 	var rows []bbRow
@@ -221,7 +223,7 @@ func (c *bbChain) step(ctx context.Context) {
 	slices.SortStableFunc(rows, func(a, b bbRow) int { return bytes.Compare([]byte(a.Key), []byte(b.Key)) })
 
 	desc := fmt.Sprintf("step %d: spans %s, part %q (%d rows)", len(c.versions), bbSpansString(spans), part, len(repl))
-	m, err := d.ReplaceSpans(ctx, spans, seekparquet.Replacement{Path: part}, nil)
+	m, err := d.ReplaceSpans(ctx, spans, reps, nil)
 	if err != nil {
 		t.Fatalf("%s: ReplaceSpans: %v", desc, err)
 	}
