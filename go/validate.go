@@ -185,9 +185,9 @@ func ValidateDir(ctx context.Context, path string, opt ValidateOptions) (*Valida
 // below keep their result. An unsupported feature, a limit or a storage
 // error leaves the level incomplete, never failed (VAL-1).
 //
-// The error is non-nil only for an unknown level or a negative limit, both
-// ErrInvalidRequest and returned before any I/O, or when ctx ends; the
-// report then holds the levels that finished.
+// The error is non-nil only for an unknown level, a negative limit or an
+// invalid ManifestPath, each ErrInvalidRequest and returned before any I/O,
+// or when ctx ends; the report then holds the levels that finished.
 func Validate(ctx context.Context, src Source, opt ValidateOptions) (*ValidationReport, error) {
 	levels, err := opt.levels()
 	if err != nil {
@@ -196,10 +196,13 @@ func Validate(ctx context.Context, src Source, opt ValidateOptions) (*Validation
 	return runValidation(ctx, src, opt, levels)
 }
 
-// levels checks opt and returns the levels it asks for, in the order they
-// run. Its error wraps ErrInvalidRequest.
+// levels checks opt, its manifest path included, and returns the levels
+// it asks for, in the order they run. Its error wraps ErrInvalidRequest.
 func (opt ValidateOptions) levels() ([]ValidationLevel, error) {
 	if err := opt.Limits.check(); err != nil {
+		return nil, err
+	}
+	if _, err := manifestPath(opt.ManifestPath); err != nil {
 		return nil, err
 	}
 	switch opt.Level {
