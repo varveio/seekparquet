@@ -230,7 +230,7 @@ func TestInspectRefusals(t *testing.T) {
 		"twice":            {func(kv map[string][]string) { kv[StampKeyUnique] = []string{"true", "true"} }, CodeStampMismatch},
 		"leading zero":     {func(kv map[string][]string) { kv[StampDraftRevision] = []string{"01"} }, CodeStampMismatch},
 		"unique spelling":  {func(kv map[string][]string) { kv[StampKeyUnique] = []string{"TRUE"} }, CodeStampMismatch},
-		"later revision":   {func(kv map[string][]string) { kv[StampDraftRevision] = []string{"2"} }, CodeUnsupportedVersion},
+		"later revision":   {func(kv map[string][]string) { kv[StampDraftRevision] = []string{"3"} }, CodeUnsupportedVersion},
 		"final with draft": {func(kv map[string][]string) { kv[StampFormatVersion] = []string{"1"} }, CodeStampMismatch},
 		"no key column":    {func(kv map[string][]string) { kv[StampKeyColumn] = []string{"nope"} }, CodeInvalidKeyColumn},
 	} {
