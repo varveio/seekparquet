@@ -4,6 +4,7 @@
 package seekparquet
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -22,11 +23,14 @@ import (
 	"github.com/varveio/seekparquet/go/internal/testutil"
 )
 
-// This file builds datasets of sliced entries for tests (draft revision 2):
-// part files written by the test writer from known sorted rows, and
-// manifests, made here, whose entries select row ranges of them. What a
-// dataset holds is known from the rows alone: no expectation comes from
-// the reader.
+// This file holds the helpers of the row-range tests (draft revision 2)
+// that look inside the package: datasets of sliced entries, with part
+// files written by the test writer from known sorted rows and manifests,
+// made here, whose entries select row ranges of them; the reads that
+// compare such a dataset with its rows; and the model of
+// Dataset.ReplaceSpans. What a dataset holds is known from the rows alone:
+// no expectation comes from the reader. The black-box tests, which use the
+// public API only, have their own helpers in blackbox_helpers_test.go.
 
 // slicedRow is one row as a test expects it and as a read returns it: its
 // key, its offset in its group of equal keys, and its values.
@@ -261,6 +265,7 @@ type sliceStore struct {
 	reads   atomic.Int64
 }
 
+// loadSliceStore returns a sliceStore of every file under dir.
 func loadSliceStore(t testing.TB, dir string, ranged bool) *sliceStore {
 	t.Helper()
 	s := &sliceStore{objects: map[string][]byte{}, ranged: ranged, opens: map[string]int{}, footers: map[string]int{}}
@@ -318,6 +323,7 @@ func (s *sliceStore) footerReads() map[string]int {
 	return out
 }
 
+// sliceFile is a file of a sliceStore, counting its reads.
 type sliceFile struct {
 	s    *sliceStore
 	path string
@@ -356,6 +362,7 @@ func (f *sliceFile) ReadAt(p []byte, off int64) (int, error) {
 	return n, nil
 }
 
+// sliceRangeFile is a sliceFile read as a RangeReader.
 type sliceRangeFile struct{ *sliceFile }
 
 func (f sliceRangeFile) ReadRanges(_ context.Context, ranges []ReadRange) error {
@@ -368,4 +375,298 @@ func (f sliceRangeFile) ReadRanges(_ context.Context, ranges []ReadRange) error 
 		copy(r.Buf, f.data[r.Off:])
 	}
 	return nil
+}
+
+// slicedColumns are the value columns of a slicedRow, projected by reads.
+var slicedColumns = []string{"size", "name"}
+
+// readRow converts a row a read returned.
+func readRow(t testing.TB, row Row) slicedRow {
+	t.Helper()
+	size, ok := row.Value("size")
+	name, ok2 := row.Value("name")
+	if !ok || !ok2 || size.IsNull() || size.Absent() || name.Absent() {
+		t.Fatalf("row %q lacks a projected value", row.Key)
+	}
+	out := slicedRow{key: string(row.Key), off: row.Offset, size: size.Int64(), name: "<null>"}
+	if !name.IsNull() {
+		out.name = string(name.Bytes())
+	}
+	return out
+}
+
+// sameRows fails the test unless got is want.
+func sameRows(t testing.TB, what string, got, want []slicedRow) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("%s: %d rows, want %d", what, len(got), len(want))
+	}
+	for i := range got {
+		if got[i] != want[i] {
+			t.Fatalf("%s: row %d is %+v, want %+v", what, i, got[i], want[i])
+		}
+	}
+}
+
+// within returns the positions [lo, hi) of the rows of want that sp
+// selects: bounds select whole groups of equal keys.
+func within(want []slicedRow, sp Span) (lo, hi int) {
+	lo = slices.IndexFunc(want, func(r slicedRow) bool { return inSpan(sp, r.key) })
+	if lo < 0 {
+		return 0, 0
+	}
+	for hi = lo; hi < len(want) && inSpan(sp, want[hi].key); hi++ {
+	}
+	return lo, hi
+}
+
+// slicedScan returns the rows Dataset.Scan hands over for q, counting the
+// scan's work in st when st is not nil.
+func slicedScan(t testing.TB, d *Dataset, q Query, st *ReadStats) []slicedRow {
+	t.Helper()
+	var got []slicedRow
+	must(t, d.Scan(ctx, q, st, func(b *Batch) error {
+		for i := range b.Len() {
+			got = append(got, readRow(t, b.Row(i)))
+		}
+		return nil
+	}))
+	return got
+}
+
+// slicedPlanScan returns the rows a plan's scan hands over.
+func slicedPlanScan(t testing.TB, plan *Plan) []slicedRow {
+	t.Helper()
+	var got []slicedRow
+	must(t, plan.Scan(ctx, nil, func(b *Batch) error {
+		for i := range b.Len() {
+			got = append(got, readRow(t, b.Row(i)))
+		}
+		return nil
+	}))
+	return got
+}
+
+// replaceRow is a row of the ReplaceSpans tests: its key and the file and
+// row it was written as, so that a read says where each row came from.
+type replaceRow struct {
+	Key  []byte `parquet:"key"`
+	File string `parquet:"file"`
+	Row  int64  `parquet:"row"`
+}
+
+// modelRow is a row of the replacement model.
+type modelRow struct {
+	key  string
+	file string
+	row  int64
+}
+
+// replaceModel is a dataset as a plain sorted list of rows, the oracle of
+// ReplaceSpans, with the row count of every file written.
+type replaceModel struct {
+	rows     []modelRow
+	fileRows map[string]int64
+}
+
+// modelEntry is what the model expects of one manifest entry. fileRows is
+// 0 for an unsliced entry.
+type modelEntry struct {
+	path           string
+	firstRow, rows int64
+	fileRows       int64
+	minKey, maxKey string
+}
+
+// replaceGeometry gives the test parts small pages and row groups, so that
+// cuts fall inside pages and inside row groups.
+var replaceGeometry = testutil.Part{PageBytes: 96, GroupRows: 16}
+
+// writeReplaceDataset writes a dataset of one part per key list into a new
+// directory and returns the directory and its model.
+func writeReplaceDataset(t testing.TB, repeated bool, parts ...[]string) (string, *replaceModel) {
+	t.Helper()
+	m := &replaceModel{fileRows: map[string]int64{}}
+	d := testutil.Dataset{RepeatedKeys: repeated}
+	for i, keys := range parts {
+		path := testutil.PartPath(i)
+		p := replaceGeometry
+		p.Rows = replaceRows(path, keys)
+		d.Parts = append(d.Parts, p)
+		for j, k := range keys {
+			m.rows = append(m.rows, modelRow{k, path, int64(j)})
+		}
+		m.fileRows[path] = int64(len(keys))
+	}
+	return write(t, d), m
+}
+
+// replaceRows returns the rows of a part of keys written at path.
+func replaceRows(path string, keys []string) []replaceRow {
+	rows := make([]replaceRow, len(keys))
+	for i, k := range keys {
+		rows[i] = replaceRow{Key: []byte(k), File: path, Row: int64(i)}
+	}
+	return rows
+}
+
+// writePatch writes a part of keys, which must be sorted, at path under
+// dir, stamped as testutil stamps a dataset's parts, with schema id
+// schemaID ("" for the default).
+func writePatch(t testing.TB, dir, path string, repeated bool, schemaID string, keys []string) {
+	t.Helper()
+	p := replaceGeometry
+	p.Rows = replaceRows(path, keys)
+	writePatchPart(t, dir, path, repeated, schemaID, p)
+}
+
+// writePatchPart writes the part p at path under dir, as writePatch does.
+func writePatchPart(t testing.TB, dir, path string, repeated bool, schemaID string, p testutil.Part) {
+	t.Helper()
+	tmp := write(t, testutil.Dataset{RepeatedKeys: repeated, SchemaID: schemaID, Parts: []testutil.Part{p}})
+	raw, err := os.ReadFile(partFile(tmp, 0))
+	must(t, err)
+	to := filepath.Join(dir, filepath.FromSlash(path))
+	must(t, os.MkdirAll(filepath.Dir(to), 0o755))
+	must(t, os.WriteFile(to, raw, 0o644))
+}
+
+// inSpan reports whether key lies in sp, from the Span's fields directly.
+func inSpan(sp Span, key string) bool {
+	k := []byte(key)
+	switch {
+	case !bytes.HasPrefix(k, sp.Prefix):
+		return false
+	case sp.Start != nil && bytes.Compare(k, sp.Start) < 0:
+		return false
+	case sp.Start != nil && sp.StartExclusive && bytes.Equal(k, sp.Start):
+		return false
+	case sp.End != nil && bytes.Compare(k, sp.End) >= 0:
+		return false
+	}
+	return true
+}
+
+// replace returns the model with the rows of each span replaced by the
+// rows of the part at path, keys sorted; every key must lie in a span.
+func (m *replaceModel) replace(t testing.TB, spans []Span, path string, keys []string) *replaceModel {
+	t.Helper()
+	out := &replaceModel{fileRows: map[string]int64{}}
+	for f, n := range m.fileRows {
+		out.fileRows[f] = n
+	}
+	for _, r := range m.rows {
+		if !slices.ContainsFunc(spans, func(sp Span) bool { return inSpan(sp, r.key) }) {
+			out.rows = append(out.rows, r)
+		}
+	}
+	for i, k := range keys {
+		if !slices.ContainsFunc(spans, func(sp Span) bool { return inSpan(sp, k) }) {
+			t.Fatalf("model: patch key %q lies in no span", k)
+		}
+		out.rows = append(out.rows, modelRow{k, path, int64(i)})
+	}
+	if path != "" {
+		out.fileRows[path] = int64(len(keys))
+	}
+	slices.SortStableFunc(out.rows, func(a, b modelRow) int { return strings.Compare(a.key, b.key) })
+	return out
+}
+
+// entries returns the manifest entries the model expects: one per maximal
+// run of consecutive rows of one file, unsliced when a file's only run is
+// the whole file.
+func (m *replaceModel) entries() []modelEntry {
+	var out []modelEntry
+	for _, r := range m.rows {
+		if n := len(out); n > 0 && out[n-1].path == r.file && out[n-1].firstRow+out[n-1].rows == r.row {
+			out[n-1].rows++
+			out[n-1].maxKey = r.key
+			continue
+		}
+		out = append(out, modelEntry{path: r.file, firstRow: r.row, rows: 1, fileRows: m.fileRows[r.file], minKey: r.key, maxKey: r.key})
+	}
+	runs := map[string]int{}
+	for _, e := range out {
+		runs[e.path]++
+	}
+	for i := range out {
+		e := &out[i]
+		if runs[e.path] == 1 && e.firstRow == 0 && e.rows == e.fileRows {
+			e.fileRows = 0
+		}
+	}
+	return out
+}
+
+// sliced reports whether the model's manifest has a sliced entry.
+func (m *replaceModel) sliced() bool {
+	return slices.ContainsFunc(m.entries(), func(e modelEntry) bool { return e.fileRows != 0 })
+}
+
+// checkManifest checks that MarshalManifest takes got, compares got with
+// the model's entries, and checks what the model does not say: sizes,
+// version and carried members.
+func checkManifest(t testing.TB, dir string, before Metadata, got Manifest, want *replaceModel) {
+	t.Helper()
+	if _, err := MarshalManifest(got); err != nil {
+		t.Fatalf("MarshalManifest: %v", err)
+	}
+	var entries []modelEntry
+	for _, p := range got.Parts {
+		var fileRows int64 // the model's: 0 for an entry that is not sliced
+		if p.Sliced() {
+			fileRows = p.File.Rows
+		}
+		entries = append(entries, modelEntry{p.File.Path, p.FirstRow, p.Rows, fileRows, string(p.MinKey), string(p.MaxKey)})
+	}
+	if w := want.entries(); !slices.Equal(entries, w) {
+		t.Fatalf("entries:\n got  %v\n want %v", entries, w)
+	}
+	for _, p := range got.Parts {
+		info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(p.File.Path)))
+		must(t, err)
+		if p.File.Bytes != info.Size() {
+			t.Fatalf("%s: bytes %d, the file %d", p.File.Path, p.File.Bytes, info.Size())
+		}
+	}
+	wantVersion := before.Version
+	if want.sliced() {
+		wantVersion = Version{0, 2}
+	}
+	if got.Version != wantVersion || got.Key != before.Key || got.SchemaID != before.SchemaID || !bytes.Equal(got.Extensions, before.Extensions) {
+		t.Fatalf("manifest members: got %+v %+v %q %s, before %+v %+v %q %s", got.Version, got.Key, got.SchemaID, got.Extensions,
+			before.Version, before.Key, before.SchemaID, before.Extensions)
+	}
+}
+
+// scanModel reads every row of d and compares it with the model.
+func scanModel(t testing.TB, d *Dataset, want *replaceModel) {
+	t.Helper()
+	var got []modelRow
+	err := d.Scan(ctx, Query{Columns: []string{"file", "row"}}, nil, func(b *Batch) error {
+		for i := range b.Len() {
+			r := b.Row(i)
+			got = append(got, modelRow{string(r.Key), string(r.Values[0].Bytes()), r.Values[1].Int64()})
+		}
+		return nil
+	})
+	must(t, err)
+	if !slices.Equal(got, want.rows) {
+		t.Fatalf("rows:\n got  %v\n want %v", got, want.rows)
+	}
+}
+
+// reopenReplaced stores m as dir's manifest, closes d and opens the
+// dataset again, verified.
+func reopenReplaced(t testing.TB, dir string, d *Dataset, m Manifest) *Dataset {
+	t.Helper()
+	raw, err := MarshalManifest(m)
+	must(t, err)
+	must(t, d.Close())
+	must(t, os.WriteFile(filepath.Join(dir, ManifestName), raw, 0o644))
+	next, err := OpenDir(ctx, dir, OpenOptions{})
+	must(t, err)
+	must(t, next.Verify(ctx, nil))
+	return next
 }

@@ -54,7 +54,7 @@ func TestSlicedEntriesShareFile(t *testing.T) {
 			wg.Wait()
 
 			var st ReadStats
-			sameRows(t, "the whole dataset", slicedScanStats(t, d, &st), ds.want)
+			sameRows(t, "the whole dataset", slicedScan(t, d, Query{Columns: slicedColumns}, &st), ds.want)
 			must(t, d.Verify(ctx, nil))
 			_, err = d.BuildListIndex(ctx, ListIndexOptions{})
 			must(t, err)
@@ -103,19 +103,6 @@ func TestSlicedEntriesShareFile(t *testing.T) {
 			}
 		})
 	}
-}
-
-// slicedScanStats is slicedScan with the scan's statistics.
-func slicedScanStats(t testing.TB, d *Dataset, st *ReadStats) []slicedRow {
-	t.Helper()
-	var got []slicedRow
-	must(t, d.Scan(ctx, Query{Columns: slicedColumns}, st, func(b *Batch) error {
-		for i := range b.Len() {
-			got = append(got, readRow(t, b.Row(i)))
-		}
-		return nil
-	}))
-	return got
 }
 
 // TestSlicedReadBudget compares the source reads of a prefix count, a fold

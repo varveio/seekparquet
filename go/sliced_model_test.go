@@ -179,74 +179,6 @@ func TestSlicedListSkipsGroup(t *testing.T) {
 	}
 }
 
-var slicedColumns = []string{"size", "name"}
-
-// readRow converts a row a read returned.
-func readRow(t testing.TB, row Row) slicedRow {
-	t.Helper()
-	size, ok := row.Value("size")
-	name, ok2 := row.Value("name")
-	if !ok || !ok2 || size.IsNull() || size.Absent() || name.Absent() {
-		t.Fatalf("row %q lacks a projected value", row.Key)
-	}
-	out := slicedRow{key: string(row.Key), off: row.Offset, size: size.Int64(), name: "<null>"}
-	if !name.IsNull() {
-		out.name = string(name.Bytes())
-	}
-	return out
-}
-
-// sameRows fails the test unless got is want.
-func sameRows(t testing.TB, what string, got, want []slicedRow) {
-	t.Helper()
-	if len(got) != len(want) {
-		t.Fatalf("%s: %d rows, want %d", what, len(got), len(want))
-	}
-	for i := range got {
-		if got[i] != want[i] {
-			t.Fatalf("%s: row %d is %+v, want %+v", what, i, got[i], want[i])
-		}
-	}
-}
-
-// within returns the positions [lo, hi) of the rows of want that sp
-// selects: bounds select whole groups of equal keys.
-func within(want []slicedRow, sp Span) (lo, hi int) {
-	lo = slices.IndexFunc(want, func(r slicedRow) bool { return inSpan(sp, r.key) })
-	if lo < 0 {
-		return 0, 0
-	}
-	for hi = lo; hi < len(want) && inSpan(sp, want[hi].key); hi++ {
-	}
-	return lo, hi
-}
-
-// slicedScan returns the rows Dataset.Scan hands over for q.
-func slicedScan(t testing.TB, d *Dataset, q Query) []slicedRow {
-	t.Helper()
-	var got []slicedRow
-	must(t, d.Scan(ctx, q, nil, func(b *Batch) error {
-		for i := range b.Len() {
-			got = append(got, readRow(t, b.Row(i)))
-		}
-		return nil
-	}))
-	return got
-}
-
-// slicedPlanScan returns the rows a plan's scan hands over.
-func slicedPlanScan(t testing.TB, plan *Plan) []slicedRow {
-	t.Helper()
-	var got []slicedRow
-	must(t, plan.Scan(ctx, nil, func(b *Batch) error {
-		for i := range b.Len() {
-			got = append(got, readRow(t, b.Row(i)))
-		}
-		return nil
-	}))
-	return got
-}
-
 // spanText describes a span in a failure.
 func spanText(sp Span) string {
 	return fmt.Sprintf("{prefix %q, start %q (exclusive %v), end %q}", sp.Prefix, sp.Start, sp.StartExclusive, sp.End)
@@ -299,16 +231,16 @@ func checkSlicedReads(t *testing.T, ds *slicedDataset, d *Dataset, seed int64) {
 	total := int64(len(want))
 
 	t.Run("scan", func(t *testing.T) {
-		sameRows(t, "the whole dataset", slicedScan(t, d, Query{Columns: slicedColumns}), want)
+		sameRows(t, "the whole dataset", slicedScan(t, d, Query{Columns: slicedColumns}, nil), want)
 		for range 30 {
 			sp := randomSpan(rng, ds)
 			lo, hi := within(want, sp)
 			q := Query{Selection: Selection{Span: sp}, Columns: slicedColumns}
-			sameRows(t, "span "+spanText(sp), slicedScan(t, d, q), want[lo:hi])
+			sameRows(t, "span "+spanText(sp), slicedScan(t, d, q, nil), want[lo:hi])
 			if q.Limit = int64(1 + rng.Intn(40)); int64(hi-lo) > q.Limit {
 				hi = lo + int(q.Limit)
 			}
-			sameRows(t, fmt.Sprintf("span %s limit %d", spanText(sp), q.Limit), slicedScan(t, d, q), want[lo:hi])
+			sameRows(t, fmt.Sprintf("span %s limit %d", spanText(sp), q.Limit), slicedScan(t, d, q, nil), want[lo:hi])
 		}
 	})
 
@@ -329,7 +261,7 @@ func checkSlicedReads(t *testing.T, ds *slicedDataset, d *Dataset, seed int64) {
 				}
 				cursor = rows[len(rows)-1].Cursor()
 				at := len(got)
-				resumed := slicedScan(t, d, Query{Selection: Selection{Cursor: cursor}, Limit: 5, Columns: slicedColumns})
+				resumed := slicedScan(t, d, Query{Selection: Selection{Cursor: cursor}, Limit: 5, Columns: slicedColumns}, nil)
 				sameRows(t, fmt.Sprintf("a scan resumed at row %d", at), resumed, want[at:min(at+5, len(want))])
 			}
 			sameRows(t, fmt.Sprintf("pages of %d", limit), got, want)
@@ -512,7 +444,7 @@ func checkSlicedReads(t *testing.T, ds *slicedDataset, d *Dataset, seed int64) {
 			t.Fatalf("the list index failed groups: %+v", stats)
 		}
 		list(t)
-		sameRows(t, "the whole dataset, after the list index", slicedScan(t, d, Query{Columns: slicedColumns}), want)
+		sameRows(t, "the whole dataset, after the list index", slicedScan(t, d, Query{Columns: slicedColumns}, nil), want)
 	})
 }
 
