@@ -84,7 +84,10 @@ func oracle(t *testing.T, dir string, meta Metadata, column string) ([]oracleRow
 	t.Helper()
 	var rows []oracleRow
 	var extents []chunkExtent
+	seen := map[string]bool{} // a file's chunk extents are listed once, however many entries name it
 	for _, part := range meta.Parts {
+		first := !seen[part.File.Path]
+		seen[part.File.Path] = true
 		raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(part.File.Path)))
 		must(t, err)
 		// Use the reader's footer decoding and normalization: STAMP-2
@@ -98,6 +101,8 @@ func oracle(t *testing.T, dir string, meta Metadata, column string) ([]oracleRow
 			t.Fatalf("%s: no key column", part.File.Path)
 		}
 		valueLeaf, hasValue := f.Schema().Lookup(column)
+		// The entry selects the file's rows FirstRow to FirstRow+Rows-1.
+		fileRow := int64(0)
 		for g, rg := range f.RowGroups() {
 			keys := columnValues(t, rg.ColumnChunks()[keyLeaf.ColumnIndex])
 			var values []parquet.Value
@@ -108,9 +113,15 @@ func oracle(t *testing.T, dir string, meta Metadata, column string) ([]oracleRow
 				if m.DictionaryPageOffset != 0 {
 					start = m.DictionaryPageOffset
 				}
-				extents = append(extents, chunkExtent{part.File.Path, start, start + m.TotalCompressedSize})
+				if first {
+					extents = append(extents, chunkExtent{part.File.Path, start, start + m.TotalCompressedSize})
+				}
 			}
 			for i, k := range keys {
+				fileRow++
+				if fileRow <= part.FirstRow || fileRow > part.FirstRow+part.Rows {
+					continue
+				}
 				row := oracleRow{key: bytes.Clone(k.ByteArray())}
 				if n := len(rows); n > 0 && bytes.Equal(rows[n-1].key, row.key) {
 					row.offset = rows[n-1].offset + 1
