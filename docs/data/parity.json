@@ -16,7 +16,11 @@
         {"concept": "Dataset row total", "go": null, "java": "Dataset.rowCount", "note": "In Go, sum PartEntry.Rows over Metadata().Parts."},
         {"concept": "A part's columns", "go": "Dataset.Columns", "java": "Dataset.columns"},
         {"concept": "Close", "go": "Dataset.Close", "java": "Dataset.close"},
-        {"concept": "Supported version pairs", "go": "SupportedVersions", "java": "FormatVersion"}
+        {"concept": "Supported version pairs", "go": "SupportedVersions", "java": "FormatVersion", "note": "Go reads draft revisions 1 and 2; Java reads draft revision 1 only and refuses a draft revision 2 manifest with unsupported_version."},
+        {"concept": "Open a manifest at another path", "go": "OpenOptions.ManifestPath", "java": null, "note": "Go only; Java opens manifest.json."},
+        {"concept": "A manifest entry", "go": "PartEntry", "java": "ManifestPart", "note": "Go's entry may select a row range of its file (draft revision 2); Java reads draft revision 1 only, where each entry selects its whole file."},
+        {"concept": "An entry that selects a row range of its file", "go": "PartEntry.Sliced", "java": null, "note": "Go only; Java reads draft revision 1 only."},
+        {"concept": "Each part file once", "go": "Metadata.Files", "java": null, "note": "Go only; Java reads draft revision 1 only, where each entry names its own file."}
       ]
     },
     {
@@ -127,6 +131,9 @@
         {"concept": "Publish a part durably", "go": "local.PublishPart", "java": null},
         {"concept": "Commit a manifest", "go": "local.Commit", "java": null},
         {"concept": "Encode a manifest", "go": "MarshalManifest", "java": null},
+        {"concept": "Replace key spans with the rows of a part file", "go": "Dataset.ReplaceSpans", "java": null, "note": "Returns a draft revision 2 manifest when an entry is sliced; Java reads draft revision 1 only."},
+        {"concept": "The part file that replaces the spans", "go": "Replacement", "java": null},
+        {"concept": "Validate a manifest at another path", "go": "ValidateOptions.ManifestPath", "java": null},
         {"concept": "Validate a local directory", "go": "ValidateDir", "java": null},
         {"concept": "Validate through a Source", "go": "Validate", "java": null},
         {"concept": "Inspect a part's footer", "go": "InspectFooter", "java": null},
