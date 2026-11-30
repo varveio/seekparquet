@@ -112,8 +112,11 @@ Datasets to add, each with its expected rows taken from the source rows:
 - invalid, refused on open: `first_row` without `file_rows`; a range past `file_rows`; entries of one path
   that disagree on `bytes`, `file_rows` or `sha256`; overlapping or descending row ranges of one path; a path
   both sliced and not sliced; bounds out of order across entries.
-- invalid, refused on read: bounds that are not the selected first and last keys; a cut inside a group of
-  equal keys (PART-8); a footer row count that differs from `file_rows`.
+- invalid, refused on read: bounds that are not the selected first and last keys; a footer row count that
+  differs from `file_rows`.
+- invalid, refused by `Verify` and by validation at the `profile` level: a cut inside a group of equal keys
+  (PART-8). An ordinary read refuses it too when the page it decodes holds the row across the cut, and is not
+  required to decode another page to find out.
 - every existing query case (range, prefix, listing, lookup, cursor) run against the sliced datasets, with
   the same expected rows as an unsliced dataset holding the same rows.
 - a revision 1 reader refuses every revision 2 manifest.
