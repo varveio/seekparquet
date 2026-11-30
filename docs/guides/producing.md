@@ -119,7 +119,8 @@ directory.
 - retry.
 
 A producer that needs any of these, or its own part boundaries and recovery, drives `write` and `local`
-itself.
+itself. To replace the rows of some key ranges in a new version that reuses the existing files, see
+[replacing a key range](replacing.md).
 
 ## Write parts and commit them yourself
 

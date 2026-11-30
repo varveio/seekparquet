@@ -18,6 +18,8 @@ Start with the job you have; [concepts](concepts.md) defines the terms every pag
 ## Produce a dataset
 
 - [Producing datasets](guides/producing.md): the recipe, the Go writer, geometry, and pyarrow.
+- [Replacing a key range](guides/replacing.md): a new version whose key spans hold new rows, reusing the earlier
+  files.
 
 ## Check a dataset or an implementation
 
@@ -37,7 +39,8 @@ Start with the job you have; [concepts](concepts.md) defines the terms every pag
 ## Specification
 
 - [Specification](../spec/format-1.md), the only normative text, and the [implementer's guide](../spec/IMPLEMENTING.md).
-- [Concepts](concepts.md): datasets, keys, queries, cursors, how a read finds rows, what is checked, errors.
+- [Concepts](concepts.md): datasets, row-range entries, keys, queries, cursors, how a read finds rows, what is
+  checked, errors.
 - [Related work](related-work.md) and [workload fit](background/workload-fit.md): when to use SeekParquet and
   what to compare it with.
 

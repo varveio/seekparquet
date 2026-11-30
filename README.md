@@ -80,6 +80,7 @@ Sort rows by key, write parts with the profile's metadata, then publish the mani
 `local` packages enforce the profile; other languages follow the recipe, for example with pyarrow.
 
 - [Producing datasets](docs/guides/producing.md): the recipe, the Go writer, geometry and a pyarrow recipe.
+- [Replacing a key range](docs/guides/replacing.md): a new version of a dataset that reuses the earlier files.
 
 ## Check a dataset or an implementation
 

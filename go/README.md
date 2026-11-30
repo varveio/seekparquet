@@ -2,7 +2,7 @@
 
 The Go module reads, writes and validates [SeekParquet](../README.md) datasets: sorted Parquet parts committed
 by a `manifest.json`. It is the complete implementation: everything the [Java reader](../java/README.md) does,
-plus writing, validation, counting by row position and folds.
+plus writing, replacing key ranges, validation, counting by row position and folds.
 
 | | |
 |---|---|
