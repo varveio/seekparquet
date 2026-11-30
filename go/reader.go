@@ -959,7 +959,9 @@ func (r *reader) fetchProbes(ctx context.Context, p *part, file io.ReaderAt, siz
 	}
 	budget := requestMemoBytes / max(1, int64(len(r.parts)))
 	var ranges []ReadRange
+	// kept are the probes fetched, and keptRange the range read for each.
 	var kept []probe
+	var keptRange []int
 	if wantHead {
 		head = make([]byte, 4)
 		ranges = append(ranges, ReadRange{Off: 0, Buf: head})
@@ -973,8 +975,10 @@ func (r *reader) fetchProbes(ctx context.Context, p *part, file io.ReaderAt, siz
 		total += pr.size
 		if i == 0 && wantHead && pr.off >= 4 && pr.off+pr.size <= headMergeGap {
 			ranges[0].Buf, merged = make([]byte, pr.off+pr.size), true
+			keptRange = append(keptRange, 0)
 		} else {
 			ranges = append(ranges, ReadRange{Off: pr.off, Buf: make([]byte, pr.size)})
+			keptRange = append(keptRange, len(ranges)-1)
 		}
 		kept = append(kept, pr)
 	}
@@ -982,18 +986,26 @@ func (r *reader) fetchProbes(ctx context.Context, p *part, file io.ReaderAt, siz
 		return head, nil
 	}
 	errs := readRanges(ctx, rangeFile{file: file, name: p.name, concurrency: r.width()}, ranges, st)
-	for _, pr := range kept {
-		for j, rg := range ranges {
-			if errs != nil && errs[j] != nil || rg.Off > pr.off || pr.off+pr.size > rg.Off+int64(len(rg.Buf)) {
+	for k, pr := range kept {
+		// The probe's own range, or when that failed the first other that
+		// holds it, as the range merged with the head may.
+		j := keptRange[k]
+		if errs != nil && errs[j] != nil {
+			for j = 0; j < len(ranges); j++ {
+				if rg := ranges[j]; errs[j] == nil && rg.Off <= pr.off && pr.off+pr.size <= rg.Off+int64(len(rg.Buf)) {
+					break
+				}
+			}
+			if j == len(ranges) {
 				continue
 			}
-			page := rg.Buf[pr.off-rg.Off : pr.off-rg.Off+pr.size]
-			if int64(len(rg.Buf)) != pr.size {
-				page = ownCopy(page) // keep the page, not the head before it
-			}
-			memo.put(p.dataFile, pr.off, page, false)
-			break
 		}
+		rg := ranges[j]
+		page := rg.Buf[pr.off-rg.Off : pr.off-rg.Off+pr.size]
+		if int64(len(rg.Buf)) != pr.size {
+			page = ownCopy(page) // keep the page, not the head before it
+		}
+		memo.put(p.dataFile, pr.off, page, false)
 	}
 	if !wantHead {
 		return nil, nil
