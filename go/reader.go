@@ -160,9 +160,15 @@ type dataFile struct {
 	footer *parquet.File
 	key    leaf
 	// starts are the file row indexes of the first rows of the file's
-	// non-empty row groups, and physicals those groups, in file order.
+	// non-empty row groups, and physicals those groups, in file order,
+	// kept for a file of sliced parts only: a part finds its rows, and the
+	// rows around them, by them.
 	starts    []int64
 	physicals []int
+	// endsChecked marks, by physical row group, the key pages on which the
+	// ends of the file's parts were checked (checkPageEnds); kept for a
+	// file that several parts name, a row group's marks made on first use.
+	endsChecked []atomic.Pointer[[]atomic.Bool]
 	// utf8Key reports a key column annotated STRING or UTF8 (KEY-6).
 	utf8Key bool
 	// leaves are the top-level non-repeated leaf columns by name, key
@@ -516,6 +522,10 @@ func (r *reader) fill(ctx context.Context, p *dataFile, in fetchedInput, st *Rea
 	for physical := range meta.RowGroups {
 		p.locs[physical] = make([]atomic.Pointer[[]pageLoc], len(meta.RowGroups[physical].Columns))
 	}
+	// A part that is not sliced takes every non-empty row group whole, in
+	// this one pass. A sliced file keeps where its row groups begin, by
+	// which each of its parts then finds its own (selectGroups).
+	var groups []*group
 	var starts []int64
 	var physicals []int
 	rows := int64(0)
@@ -527,14 +537,23 @@ func (r *reader) fill(ctx context.Context, p *dataFile, in fetchedInput, st *Rea
 		if err := checkSorted(p, physical, rg); err != nil {
 			return err
 		}
-		starts, physicals = append(starts, rows), append(physicals, physical)
+		if whole.sliced {
+			starts, physicals = append(starts, rows), append(physicals, physical)
+		} else {
+			groups = append(groups, &group{physical: physical, hi: rg.NumRows, start: whole.start + rows})
+		}
 		rows += rg.NumRows
 	}
-	selected := make([][]*group, len(p.entries))
-	for i, e := range p.entries {
-		if selected[i], err = e.selectGroups(meta.RowGroups, starts, physicals, footer.NumRows()); err != nil {
-			return err
+	var selected [][]*group
+	if whole.sliced {
+		selected = make([][]*group, len(p.entries))
+		for i, e := range p.entries {
+			if selected[i], err = e.selectGroups(meta.RowGroups, starts, physicals, footer.NumRows()); err != nil {
+				return err
+			}
 		}
+	} else if len(groups) == 0 && (whole.minKey != nil || whole.maxKey != nil) {
+		return refusePart(CodeBoundsMismatch, in.name, -1, "the part holds no rows but has key bounds")
 	}
 	// COL-5 last, so that only parts that passed every other check set the
 	// signatures later parts are held to.
@@ -554,27 +573,27 @@ func (r *reader) fill(ctx context.Context, p *dataFile, in fetchedInput, st *Rea
 	if whole.rows == 0 {
 		whole.rows = footer.NumRows()
 	}
-	for i, e := range p.entries {
-		e.groups = selected[i]
+	whole.groups = groups
+	for i := range selected {
+		p.entries[i].groups = selected[i]
+	}
+	if len(p.entries) > 1 {
+		p.endsChecked = make([]atomic.Pointer[[]atomic.Bool], len(meta.RowGroups))
 	}
 	p.file, p.size, p.starts, p.physicals = in.file, in.size, starts, physicals
 	r.retainTail(p, in.tail)
 	return nil
 }
 
-// selectGroups returns the part's rows by row group, of a file of fileRows
-// rows whose non-empty row groups are physicals and begin at the file rows
-// starts: every one of them for a part that is not sliced, and for a
-// sliced part those holding one of its rows, the first and the last clipped
-// to them. A sliced part's rows must lie in the file (PART-6).
+// selectGroups returns a sliced part's rows by row group, of a file of
+// fileRows rows whose non-empty row groups are physicals and begin at the
+// file rows starts: those holding one of its rows, the first and the last
+// clipped to them. The part's rows must lie in the file (PART-6).
 func (p *part) selectGroups(rowGroups []format.RowGroup, starts []int64, physicals []int, fileRows int64) ([]*group, error) {
-	first, end := int64(0), fileRows
-	if p.sliced {
-		if p.firstRow < 0 || p.rows < 1 || p.firstRow > fileRows-p.rows {
-			return nil, refusePart(CodePartMismatch, p.name, -1, "a manifest entry selects %d rows from row %d of a part of %d rows", p.rows, p.firstRow, fileRows)
-		}
-		first, end = p.firstRow, p.firstRow+p.rows
+	if p.firstRow < 0 || p.rows < 1 || p.firstRow > fileRows-p.rows {
+		return nil, refusePart(CodePartMismatch, p.name, -1, "a manifest entry selects %d rows from row %d of a part of %d rows", p.rows, p.firstRow, fileRows)
 	}
+	first, end := p.firstRow, p.firstRow+p.rows
 	// The first row group that ends after the part's first row.
 	i := sort.Search(len(starts), func(i int) bool { return starts[i]+rowGroups[physicals[i]].NumRows > first })
 	var groups []*group
@@ -586,6 +605,29 @@ func (p *part) selectGroups(rowGroups []format.RowGroup, starts []int64, physica
 		return nil, refusePart(CodeBoundsMismatch, p.name, -1, "the part holds no rows but has key bounds")
 	}
 	return groups, nil
+}
+
+// eachSelected calls fn with each non-empty row group of rowGroups, a
+// file's, that holds rows of the part, and the rows [lo, hi) of it that
+// the part selects, in file order: what selectGroups and fill make of the
+// file the part is checked with, made here from any footer of its path
+// without keeping anything.
+func (p *part) eachSelected(rowGroups []format.RowGroup, fn func(physical int, lo, hi int64)) {
+	start := int64(0)
+	for physical := range rowGroups {
+		n := rowGroups[physical].NumRows
+		if n <= 0 {
+			continue
+		}
+		lo, hi := int64(0), n
+		if p.sliced {
+			lo, hi = max(p.firstRow-start, 0), min(p.firstRow+p.rows-start, n)
+		}
+		if lo < hi {
+			fn(physical, lo, hi)
+		}
+		start += n
+	}
 }
 
 // checkParts checks every part that no read has checked, in manifest order.
@@ -682,8 +724,10 @@ func (r *reader) verifyParts(ctx context.Context, memo *pageMemo, st *ReadStats,
 func (r *reader) verifyPartRange(ctx context.Context, memo *pageMemo, st *ReadStats, want probeSet, first, last int) error {
 	n := last - first
 	window := max(1, r.concurrency)
-	fetched := make([]*fetchedPart, n)
-	done := make([]chan struct{}, n)
+	// The fetches in progress, at most window of them, are held in a ring:
+	// the fetch of part first+i at i%window, from its launch to its check.
+	fetched := make([]*fetchedPart, min(n, window))
+	done := make([]chan struct{}, len(fetched))
 	var wg sync.WaitGroup
 	// The fetches still running when a check fails, or ctx ends, are
 	// stopped (wctx) and waited for.
@@ -717,14 +761,14 @@ func (r *reader) verifyPartRange(ctx context.Context, memo *pageMemo, st *ReadSt
 		if !check && !probes {
 			return
 		}
-		pre := new(fetchedPart)
-		fetched[i], done[i] = pre, make(chan struct{})
+		pre, finished := new(fetchedPart), make(chan struct{})
+		fetched[i%window], done[i%window] = pre, finished
 		wg.Go(func() {
-			defer close(done[i])
+			defer close(finished)
 			if check {
 				r.prefetchPart(wctx, first+i, pre, want)
 			} else { // a checked part's pages go to the request's memo
-				_, _ = r.fetchProbes(wctx, p, p.file, p.size, p.footer, p.retainedBytes, false, want, memo, &pre.st)
+				_, _ = r.fetchProbes(wctx, p, p.file, p.size, p.footer, p.groups, p.retainedBytes, false, want, memo, &pre.st)
 			}
 		})
 	}
@@ -733,10 +777,10 @@ func (r *reader) verifyPartRange(ctx context.Context, memo *pageMemo, st *ReadSt
 		for ; next < n && next < i+window && ctx.Err() == nil; next++ {
 			launch(next)
 		}
-		pre := fetched[i]
+		pre := fetched[i%window]
 		if pre != nil {
-			<-done[i]
-			fetched[i] = nil
+			<-done[i%window]
+			fetched[i%window] = nil
 			st.Add(pre.st)
 			if pre.in.file == nil && pre.err == nil {
 				pre = nil // the pages of a checked part
@@ -780,7 +824,7 @@ func (r *reader) prefetchPart(ctx context.Context, i int, pre *fetchedPart, want
 		}
 		return tail.data[off-tail.off : off-tail.off+length]
 	}
-	head, headErr := r.fetchProbes(ctx, p, in.file, in.size, in.footer, lookup, tail.headDeferred, want, &pre.memo, &pre.st)
+	head, headErr := r.fetchProbes(ctx, p, in.file, in.size, in.footer, nil, lookup, tail.headDeferred, want, &pre.memo, &pre.st)
 	if tail.headDeferred && headErr == nil {
 		at := storageReader{r: bind(ctx, in.file), op: operationOf(ctx), st: &pre.st, name: in.name}
 		headErr = headVerdict(ctx, in.name, at, in.size, head, tail, nil)
@@ -827,8 +871,14 @@ const headMergeGap = 64 << 10
 // fetchProbes reads together, into memo, the key pages Verify will decode
 // in part p whose footer is footer: the page holding the first row p
 // selects of each row group whose first key is not known and, when p has
-// bounds and they were not checked, the page holding its last row; and, with wantHead, the part's 4-byte head, merged into
-// the first group's page when it begins within headMergeGap. Page
+// bounds and they were not checked, the page holding its last row; and,
+// with wantHead, the part's 4-byte head, merged into the first group's
+// page when it begins within headMergeGap. The file is either the handle
+// the part was checked with, given with the part's row groups as checked
+// (published), or a handle of the fetch's own, before any check: the rows
+// to probe are then taken from its own footer alone, since another handle
+// of the path, which a concurrent read may have checked the part with,
+// can lay the same rows out in other row groups. Page
 // locations come from the key OffsetIndexes that lookup finds in retained
 // bytes, decoded but not checked: a page whose location cannot be found
 // this way, or lies outside the file or the page limits, is not fetched,
@@ -837,26 +887,11 @@ const headMergeGap = 64 << 10
 // an allocation of its own. A page that fails is not kept, and fails when
 // Verify reads it; a failed merged range is followed by an exact 4-byte
 // head read, so that only a failure of the head itself is returned.
-func (r *reader) fetchProbes(ctx context.Context, p *part, file io.ReaderAt, size int64, footer *parquet.File, lookup func(off, length int64) []byte, wantHead bool, want probeSet, memo *pageMemo, st *ReadStats) (head []byte, err error) {
+func (r *reader) fetchProbes(ctx context.Context, p *part, file io.ReaderAt, size int64, footer *parquet.File, published []*group, lookup func(off, length int64) []byte, wantHead bool, want probeSet, memo *pageMemo, st *ReadStats) (head []byte, err error) {
 	type probe struct{ off, size int64 }
 	var probes []probe
 	leaf, ok := footer.Schema().Lookup(r.key.Column)
 	groups := footer.Metadata().RowGroups
-	// selected are the part's rows by row group: the check's, or before it
-	// the same selection made from the footer at hand.
-	selected := p.groups
-	if !p.ready.Load() {
-		var starts []int64
-		var physicals []int
-		rows := int64(0)
-		for g := range groups {
-			if groups[g].NumRows > 0 {
-				starts, physicals = append(starts, rows), append(physicals, g)
-				rows += groups[g].NumRows
-			}
-		}
-		selected, _ = p.selectGroups(groups, starts, physicals, rows)
-	}
 	// located returns the key page of row group g holding row, or its last
 	// page.
 	located := func(g int, row int64, last bool) (probe, bool) {
@@ -894,17 +929,28 @@ func (r *reader) fetchProbes(ctx context.Context, p *part, file io.ReaderAt, siz
 		}
 		return probe{loc.Offset, n}, true
 	}
-	for _, grp := range selected {
-		if want == probeNone || grp.first.Load() != nil {
-			continue
-		}
-		if pr, ok := located(grp.physical, grp.lo, false); ok {
+	// The page of the first selected row of each row group whose first key
+	// is not known, and last the part's last row group and row.
+	lastGroup, lastRow := -1, int64(0)
+	first := func(physical int, lo, hi int64) {
+		if pr, ok := located(physical, lo, false); ok {
 			probes = append(probes, pr)
 		}
+		lastGroup, lastRow = physical, hi-1
 	}
-	if want == probeVerify && p.maxKey != nil && p.flags.Load()&partLastChecked == 0 && len(selected) > 0 {
-		grp := selected[len(selected)-1]
-		if pr, ok := located(grp.physical, grp.hi-1, grp.hi == groups[grp.physical].NumRows); ok {
+	switch {
+	case want == probeNone:
+	case published != nil:
+		for _, grp := range published {
+			if lastGroup, lastRow = grp.physical, grp.hi-1; grp.first.Load() == nil {
+				first(grp.physical, grp.lo, grp.hi)
+			}
+		}
+	default:
+		p.eachSelected(groups, first)
+	}
+	if want == probeVerify && p.maxKey != nil && p.flags.Load()&partLastChecked == 0 && lastGroup >= 0 {
+		if pr, ok := located(lastGroup, lastRow, lastRow == groups[lastGroup].NumRows-1); ok {
 			probes = append(probes, pr)
 		}
 	}
