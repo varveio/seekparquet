@@ -50,8 +50,10 @@ func extension(raw json.RawMessage, namespace string) (json.RawMessage, bool) {
 // ParseManifest parses and checks a manifest.json as opening a dataset
 // does (§3): strictly, refusing duplicate member names (MAN-2), undefined
 // members (MAN-3), inexact integers (MAN-6), non-canonical base64 (PART-3),
-// invalid part paths (PART-1) and bounds out of order (PART-4) with a
-// *RefusalError (invalid_manifest), and a version this package does not
+// invalid part paths (PART-1), row ranges that do not fit their file or
+// disagree with another entry of the same file (PART-6, PART-7) and bounds
+// out of order (PART-4) with a *RefusalError (invalid_manifest), and a
+// version this package does not
 // read with unsupported_version (MAN-7). A manifest larger than
 // lim.ManifestBytes, or listing more than lim.Parts parts, is
 // ErrLimitExceeded; zero limits take their defaults, and a negative limit
@@ -122,8 +124,10 @@ func compactExtensions(raw json.RawMessage, where string) (json.RawMessage, erro
 // spaces, with a final newline, its members in the order of the
 // specification's examples (format, format_version, draft_revision,
 // schema_id, parts, extensions, key), draft_revision only on format
-// version 0, keys in canonical standard base64 (PART-3), a part's sha256
-// only when it is set, and extensions, the top-level object and each
+// version 0, keys in canonical standard base64 (PART-3), a part's
+// first_row and file_rows (after bytes) only when the part is sliced
+// (FileRows not 0), its sha256 only when it is set, and extensions, the
+// top-level object and each
 // part's (after sha256), only when they are non-empty objects. Extensions
 // keep their members, their order and the spelling of every string and
 // number; only the whitespace between them is re-indented.
@@ -131,7 +135,8 @@ func compactExtensions(raw json.RawMessage, where string) (json.RawMessage, erro
 // The result is checked as ParseManifest checks a manifest, with no limit
 // on its size or its parts: m must be a manifest this package reads, or
 // MarshalManifest fails with the *RefusalError ParseManifest would give.
-// Agreement with the part files is not checked.
+// A part with FirstRow but no FileRows is refused rather than written
+// without its first row. Agreement with the part files is not checked.
 func MarshalManifest(m Manifest) ([]byte, error) {
 	type key struct {
 		Column string `json:"column"`
@@ -173,6 +178,9 @@ func MarshalManifest(m Manifest) ([]byte, error) {
 		doc.DraftRevision = &m.Version.DraftRevision
 	}
 	for i, p := range m.Parts {
+		if p.FileRows == 0 && p.FirstRow != 0 {
+			return nil, refuse(CodeInvalidManifest, "%s: part %d: first_row without file_rows (PART-6)", ManifestName, i)
+		}
 		ext, err := compactExtensions(p.Extensions, fmt.Sprintf("part %d: ", i))
 		if err != nil {
 			return nil, err

@@ -262,6 +262,24 @@ func TestMarshalManifestRefuses(t *testing.T) {
 		"invalid part extension": {func(m *Manifest) { m.Parts[0].Extensions = json.RawMessage(`{"a":`) }, CodeInvalidManifest},
 		"part extension array":   {func(m *Manifest) { m.Parts[0].Extensions = json.RawMessage(`[1]`) }, CodeInvalidManifest},
 		"part extension dup":     {func(m *Manifest) { m.Parts[0].Extensions = json.RawMessage(`{"a":1,"a":2}`) }, CodeInvalidManifest},
+		"first_row alone":        {func(m *Manifest) { m.Version.DraftRevision = 2; m.Parts[0].FirstRow = 1 }, CodeInvalidManifest},
+		"sliced in revision 1":   {func(m *Manifest) { m.Parts[0].FileRows = 1 }, CodeInvalidManifest},
+		"range past file_rows": {func(m *Manifest) {
+			m.Version.DraftRevision = 2
+			m.Parts[0].FirstRow, m.Parts[0].FileRows = 1, 1
+		}, CodeInvalidManifest},
+		"negative file_rows": {func(m *Manifest) { m.Version.DraftRevision = 2; m.Parts[0].FileRows = -1 }, CodeInvalidManifest},
+		"sliced and not sliced": {func(m *Manifest) {
+			m.Version.DraftRevision = 2
+			m.Parts = append(m.Parts, PartInfo{Path: "data/a.parquet", Rows: 1, Bytes: 1, FirstRow: 0, FileRows: 1,
+				MinKey: []byte("b"), MaxKey: []byte("b")})
+		}, CodeInvalidManifest},
+		"entries disagree": {func(m *Manifest) {
+			m.Version.DraftRevision = 2
+			m.Parts[0].FirstRow, m.Parts[0].FileRows = 0, 2
+			m.Parts = append(m.Parts, PartInfo{Path: "data/a.parquet", Rows: 1, Bytes: 2, FirstRow: 1, FileRows: 2,
+				MinKey: []byte("b"), MaxKey: []byte("b")})
+		}, CodeInvalidManifest},
 	} {
 		m := good()
 		c.edit(&m)
@@ -271,9 +289,41 @@ func TestMarshalManifestRefuses(t *testing.T) {
 	}
 }
 
+// TestManifestSlicedRoundTrip: sliced entries (draft revision 2) marshal
+// with first_row and file_rows after bytes, entries that are not sliced
+// without them, and parse back to the same manifest.
+func TestManifestSlicedRoundTrip(t *testing.T) {
+	sum := strings.Repeat("ab", 32)
+	m := Manifest{Key: Key{Column: "key", Unique: true}, Version: Version{0, 2}, SchemaID: "s",
+		Parts: []PartInfo{
+			{Path: "data/a.parquet", Rows: 2, Bytes: 100, FirstRow: 0, FileRows: 10, MinKey: []byte("a"), MaxKey: []byte("b"), SHA256: sum},
+			{Path: "data/b.parquet", Rows: 3, Bytes: 50, MinKey: []byte("c"), MaxKey: []byte("d")},
+			{Path: "data/a.parquet", Rows: 8, Bytes: 100, FirstRow: 2, FileRows: 10, MinKey: []byte("e"), MaxKey: []byte("f"), SHA256: sum},
+			{Path: "data/c.parquet", Rows: 4, Bytes: 70, FirstRow: 0, FileRows: 4, MinKey: []byte("g"), MaxKey: []byte("h")},
+		}}
+	out, err := MarshalManifest(m)
+	must(t, err)
+	if n := bytes.Count(out, []byte(`"file_rows"`)); n != 3 {
+		t.Errorf("%d file_rows members, want 3:\n%s", n, out)
+	}
+	order := "\"bytes\": 100,\n      \"first_row\": 2,\n      \"file_rows\": 10,\n      \"min_key_base64\""
+	if !bytes.Contains(out, []byte(order)) {
+		t.Errorf("first_row and file_rows not after bytes:\n%s", out)
+	}
+	got, err := ParseManifest(out, Limits{})
+	must(t, err)
+	if !reflect.DeepEqual(got, m) {
+		t.Errorf("round trip changed the manifest: %+v", got)
+	}
+}
+
 func TestFormatConstants(t *testing.T) {
-	if got := SupportedVersions(); len(got) != 1 || got[0] != (Version{FormatVersion, DraftRevision}) {
-		t.Errorf("SupportedVersions() = %v, want the written version only", got)
+	want := []Version{{0, 1}, {0, 2}}
+	if got := SupportedVersions(); !reflect.DeepEqual(got, want) {
+		t.Errorf("SupportedVersions() = %v, want %v", got, want)
+	}
+	if (Version{FormatVersion, DraftRevision}) != (Version{0, 1}) {
+		t.Errorf("written version %d, %d, want draft revision 1", FormatVersion, DraftRevision)
 	}
 }
 
