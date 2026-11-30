@@ -55,14 +55,22 @@ type Replacement struct {
 // file must be a valid part file stamped with d's schema id and key
 // declaration and a format version d's manifest can hold, or it is refused
 // with a *RefusalError as a read would refuse it. When it contributes
-// rows, each of its top-level columns that a file the result keeps from d
-// also has must agree with that file's in physical type, repetition and
-// nesting (COL-5), or the request is refused with inconsistent_column;
-// this checks the footer of every file the result keeps, as a read first
-// touching it would. Every row of the file must lie in some span, or the
-// request is ErrInvalidRequest. An empty file leaves every span empty. A
-// result of more rows in all than a reader opens is refused with an error
-// wrapping ErrLimitExceeded (LimitDatasetRows).
+// rows, each of its top-level columns must agree in physical type,
+// repetition and nesting (COL-5) with the column of that name in one file
+// the result keeps from d, or the request is refused with
+// inconsistent_column. That file is the first kept file d has already
+// checked, such as the file at a cut, or else the first kept file, which
+// is then checked as a read first touching it would. The other kept files
+// are not compared: the files of a valid dataset agree with each other,
+// so the one file stands for them in the columns it has. A column that
+// only other kept files have is compared by the first read that touches
+// such a file and the new one, which refuses the later of the two, as a
+// read of any dataset whose files disagree does. The call's reads thus do
+// not grow with the number of files d names. Every row of the file must
+// lie in some span, or the request is ErrInvalidRequest. An empty file
+// leaves every span empty. A result of more rows in all than a reader
+// opens is refused with an error wrapping ErrLimitExceeded
+// (LimitDatasetRows).
 //
 // For each span, d's rows in the span are dropped and the file's rows in
 // the span take their place; a span with no rows in the file is emptied.
@@ -337,31 +345,47 @@ func (d *Dataset) checkReplacementStamps(p *replacement) error {
 }
 
 // checkReplacementColumns requires, when the part contributes rows, each
-// top-level column of every file of d that pieces keep to agree with the
-// part's column of that name, if it has one (COL-5). Each such file is
-// checked as a read first touching it would check it.
+// top-level column of one file of d that pieces keep to agree with the
+// part's column of that name, if it has one (COL-5): the first kept file d
+// has already checked, such as one at a cut, or else the first kept file,
+// checked as a read first touching it would. One file stands for the
+// others, which in a valid dataset agree with it, so that the call's
+// reads do not grow with the files d names.
 func (d *Dataset) checkReplacementColumns(ctx context.Context, pieces []rowPiece, patch *replacement, st *ReadStats) error {
 	if !slices.ContainsFunc(pieces, func(pc rowPiece) bool { return pc.entry < 0 }) {
 		return nil
 	}
-	checked := map[string]bool{}
+	first := -1
 	for _, pc := range pieces {
-		if pc.entry < 0 || checked[d.meta.Parts[pc.entry].File.Path] {
+		switch {
+		case pc.entry < 0:
 			continue
+		case d.r.parts[pc.entry].ready.Load():
+			return patch.checkColumns(d.r.parts[pc.entry])
+		case first < 0:
+			first = pc.entry
 		}
-		p, err := d.r.part(ctx, pc.entry, st)
-		if err != nil {
-			return err
-		}
-		checked[p.name] = true
+	}
+	if first < 0 {
+		return nil
+	}
 
-		top, _ := topLevel(p.footer.Metadata().Schema)
-		for _, f := range p.footer.Schema().Fields() {
-			want, ok := patch.columns[f.Name()]
-			if ok && want != top[f.Name()].signature {
-				return refusePart(CodeInconsistentColumn, patch.path, -1,
-					"column %s differs in physical type, repetition or nesting from part %s", f.Name(), p.name)
-			}
+	p, err := d.r.part(ctx, first, st)
+	if err != nil {
+		return err
+	}
+	return patch.checkColumns(p)
+}
+
+// checkColumns requires each top-level column of p's file that the
+// replacement also has to agree with the replacement's (COL-5).
+func (patch *replacement) checkColumns(p *part) error {
+	top, _ := topLevel(p.footer.Metadata().Schema)
+	for _, f := range p.footer.Schema().Fields() {
+		want, ok := patch.columns[f.Name()]
+		if ok && want != top[f.Name()].signature {
+			return refusePart(CodeInconsistentColumn, patch.path, -1,
+				"column %s differs in physical type, repetition or nesting from part %s", f.Name(), p.name)
 		}
 	}
 	return nil

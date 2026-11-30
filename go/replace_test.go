@@ -492,6 +492,93 @@ func TestReplaceSpansReadCost(t *testing.T) {
 	t.Logf("decoded %d of %d key pages, %d source bytes", st.KeyPagesDecoded, all.KeyPagesDecoded, st.SourceBytes)
 }
 
+// writeReplaceHistory writes a dataset of one part of the even keys 0 to
+// 1998 and replaces, n times, the ten keys from 20i with a new part of
+// two odd keys, storing and reopening each result, as a caller that
+// replaces one range per call does. The dataset then names n+1 files.
+func writeReplaceHistory(t *testing.T, n int) string {
+	t.Helper()
+	dir, _ := writeReplaceDataset(t, false, evenKeys(0, 2000))
+	for i := range n {
+		path := fmt.Sprintf("patch/p%03d.parquet", i)
+		writePatch(t, dir, path, false, "", []string{replaceKey(20*i + 1), replaceKey(20*i + 3)})
+		d, err := OpenDir(ctx, dir, OpenOptions{})
+		must(t, err)
+		got, err := d.ReplaceSpans(ctx, []Span{keySpan(20*i, 20*i+10)}, Replacement{Path: path}, nil)
+		must(t, err)
+		must(t, d.Close())
+
+		raw, err := MarshalManifest(got)
+		must(t, err)
+		must(t, os.WriteFile(filepath.Join(dir, ManifestName), raw, 0o644))
+	}
+	return dir
+}
+
+// TestReplaceSpansReadsDoNotGrow checks that one more replacement of a
+// freshly opened dataset opens, and reads the footer of, the same files
+// whether 20 or 80 replacements came before it: the file at the cut, or
+// the first file the result keeps when nothing is cut, and the new file.
+// A new file whose column disagrees with the dataset's is refused through
+// that one file.
+func TestReplaceSpansReadsDoNotGrow(t *testing.T) {
+	cases := []struct {
+		name string
+		span Span
+		keys []string
+		// opened is the one file of the dataset the replacement opens.
+		opened string
+	}{
+		{name: "a cut", span: keySpan(1900, 1910), keys: []string{replaceKey(1901), replaceKey(1903)}, opened: testutil.PartPath(0)},
+		{name: "no cut", span: keySpan(1999, 2000), keys: []string{replaceKey(1999)}, opened: "patch/p000.parquet"},
+	}
+	for _, n := range []int{20, 80} {
+		dir := writeReplaceHistory(t, n)
+		for _, c := range cases {
+			writePatch(t, dir, "patch/next.parquet", false, "", c.keys)
+			narrow := replaceGeometry
+			narrow.Rows = []struct {
+				Key  []byte `parquet:"key"`
+				File string `parquet:"file"`
+				Row  int32  `parquet:"row"`
+			}{{Key: []byte(c.keys[0]), File: "patch/narrow.parquet", Row: 0}}
+			writePatchPart(t, dir, "patch/narrow.parquet", false, "", narrow)
+
+			for _, part := range []string{"patch/next.parquet", "patch/narrow.parquet"} {
+				t.Run(fmt.Sprintf("%d earlier/%s/%s", n, c.name, part), func(t *testing.T) {
+					store := loadSliceStore(t, dir, true)
+					d, err := OpenDataset(ctx, store, OpenOptions{})
+					must(t, err)
+					defer func() { must(t, d.Close()) }()
+					if files := len(d.Metadata().Files()); files != n+1 {
+						t.Fatalf("the dataset names %d files, want %d", files, n+1)
+					}
+
+					var st ReadStats
+					_, err = d.ReplaceSpans(ctx, []Span{c.span}, Replacement{Path: part}, &st)
+					switch {
+					case part == "patch/narrow.parquet" && RefusalCodeOf(err) != CodeInconsistentColumn:
+						t.Fatalf("got %v, want %s", err, CodeInconsistentColumn)
+					case part == "patch/next.parquet" && err != nil:
+						t.Fatal(err)
+					}
+
+					want := map[string]int{c.opened: 1, part: 1}
+					if got := store.partOpens(); fmt.Sprint(got) != fmt.Sprint(want) {
+						t.Fatalf("part files opened %v, want %v", got, want)
+					}
+					if got := store.footerReads(); fmt.Sprint(got) != fmt.Sprint(want) {
+						t.Fatalf("footers read %v, want %v", got, want)
+					}
+					if st.PartsOpened != 2 {
+						t.Fatalf("%d parts opened, want 2", st.PartsOpened)
+					}
+				})
+			}
+		}
+	}
+}
+
 // TestReplaceSpansRetainedPiecesAllocateNothing: finding the entries
 // that hold a run of retained rows allocates nothing beyond the pieces
 // themselves, so a replacement of many spans does not redo work over every

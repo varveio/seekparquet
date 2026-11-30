@@ -360,7 +360,7 @@ the file's size. Rows that no entry selects still occupy storage, as above: two 
 | a path the manifest names inside the spans, with another size, row count, or digest | `ErrInvalidRequest` |
 | a path that is not a valid part path or not UTF-8; a digest that is not 64 lowercase hexadecimal digits, or without a path | `ErrInvalidRequest` |
 | a file that is missing or not a valid part file, or is stamped with another schema id or key declaration | the `*RefusalError` a read would give, such as `missing_part` or `stamp_mismatch` |
-| a column of the file whose physical type, repetition or nesting differs from the same column of a file the result keeps ([COL-5](../../spec/format-1.md#col-5)) | `*RefusalError` with `inconsistent_column` |
+| a column of the file whose physical type, repetition or nesting differs from the same column of the file the result keeps that the call compares, as below ([COL-5](../../spec/format-1.md#col-5)) | `*RefusalError` with `inconsistent_column` |
 | more rows in all than a signed 64-bit count holds | `*LimitError` for `DatasetRows`, wrapping `ErrLimitExceeded` |
 
 **Go**
@@ -427,10 +427,17 @@ The reasons:
 
 ## What it reads
 
-`ReplaceSpans` reads the file's footer and, when the file contributes rows, the footer of every file the
-result keeps, as a first touch does. It finds each cut as a read seeking that key would, decoding key pages
-of the dataset and of the file. It reads no value page. Pass a `*ReadStats` to see what it read, as the first
-example does.
+`ReplaceSpans` reads the file's footer. It finds each cut as a read seeking that key would, opening the
+dataset's files at the cuts and decoding key pages of the dataset and of the file. It reads no value page.
+Its reads do not grow with the number of files the dataset names. Pass a `*ReadStats` to see what it read, as
+the first example does.
+
+When the file contributes rows, its columns are compared with those of one file the result keeps: the first
+the dataset has already checked, such as the file at a cut, or else the first it keeps, checked as a first
+touch does. The files of a valid dataset agree with each other ([COL-5](../../spec/format-1.md#col-5)), so
+that file stands for the others in the columns it has. A column that only other files have is compared by
+the first read that touches such a file and the new one, which refuses the later of the two, as for any
+dataset whose files disagree.
 
 ## What it does not do
 
