@@ -10,7 +10,6 @@ package seekparquet_test
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -81,8 +80,8 @@ func (f *bbFixture) slice(path string, first, rows int) bbEntry {
 		"bytes":          f.info[path].File.Bytes,
 		"first_row":      first,
 		"file_rows":      len(src),
-		"min_key_base64": base64.StdEncoding.EncodeToString([]byte(src[first].Key)),
-		"max_key_base64": base64.StdEncoding.EncodeToString([]byte(src[first+rows-1].Key)),
+		"min_key_base64": bbB64(src[first].Key),
+		"max_key_base64": bbB64(src[first+rows-1].Key),
 	}
 }
 
@@ -94,6 +93,8 @@ func (f *bbFixture) whole(path string) bbEntry {
 	return e
 }
 
+// with returns a copy of e with member k set to v, or removed when v is
+// nil.
 func (e bbEntry) with(k string, v any) bbEntry {
 	out := bbEntry{}
 	for a, b := range e {
@@ -107,8 +108,7 @@ func (e bbEntry) with(k string, v any) bbEntry {
 	return out
 }
 
-func bbB64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
-
+// sha returns the hex SHA-256 of the file at path.
 func (f *bbFixture) sha(path string) string {
 	raw, err := os.ReadFile(filepath.Join(f.root, filepath.FromSlash(path)))
 	if err != nil {
@@ -132,9 +132,7 @@ func (f *bbFixture) manifest(t *testing.T, name string, revision int, unique boo
 		"key":            map[string]any{"column": "key", "unique": unique},
 		"parts":          entries,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	bbWriteFile(t, f.root, name, raw)
 	return name
 }

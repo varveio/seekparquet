@@ -11,7 +11,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -238,17 +237,6 @@ func (c *bbChain) step(ctx context.Context) {
 	}
 }
 
-func bbSpansString(spans []seekparquet.Span) string {
-	var b bytes.Buffer
-	for i, s := range spans {
-		if i > 0 {
-			b.WriteString(" ")
-		}
-		fmt.Fprintf(&b, "{prefix %q start %q excl %t end %q nilEnd %t}", s.Prefix, s.Start, s.StartExclusive, s.End, s.End == nil)
-	}
-	return b.String()
-}
-
 // checkManifest checks the properties every version's manifest has, and
 // that its entries select exactly the model's rows.
 func (c *bbChain) checkManifest(desc string, prev, m seekparquet.Manifest, rows []bbRow) {
@@ -364,50 +352,6 @@ func (c *bbChain) checkManifest(desc string, prev, m seekparquet.Manifest, rows 
 	}
 	if m.Version != want {
 		t.Errorf("%s: version %+v, want %+v", desc, m.Version, want)
-	}
-}
-
-// bbScanAll is every row of d, with n, by a streaming scan.
-func bbScanAll(t testing.TB, d *seekparquet.Dataset) []seekparquet.Row {
-	t.Helper()
-	var got []seekparquet.Row
-	err := d.Scan(context.Background(), seekparquet.Query{Columns: []string{"n"}}, nil, func(b *seekparquet.Batch) error {
-		for i := range b.Len() {
-			got = append(got, b.Row(i))
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("scan: %v", err)
-	}
-	return got
-}
-
-// bbAll is the index of every model row.
-func bbAll(rows []bbRow) []int {
-	idx := make([]int, len(rows))
-	for i := range idx {
-		idx[i] = i
-	}
-	return idx
-}
-
-// bbCompareRows compares result rows with model rows; idx
-// names the model rows expected, in order.
-func bbCompareRows(t testing.TB, desc string, got []seekparquet.Row, rows []bbRow, idx []int) {
-	t.Helper()
-	offs := bbOffsets(rows)
-	if len(got) != len(idx) {
-		t.Errorf("%s: %d rows, want %d", desc, len(got), len(idx))
-	}
-	for i := range min(len(got), len(idx)) {
-		w := rows[idx[i]]
-		g := got[i]
-		n, _ := g.Value("n")
-		if string(g.Key) != w.Key || g.Offset != offs[idx[i]] || (len(g.Values) > 0 && n.Int64() != w.N) {
-			t.Errorf("%s: row %d is (%q, %d, %v), want (%q, %d, %d)", desc, i, g.Key, g.Offset, n, w.Key, offs[idx[i]], w.N)
-			return
-		}
 	}
 }
 
@@ -562,41 +506,6 @@ func bbSelString(sels []seekparquet.Selection) string {
 	return bbSpansString(spans)
 }
 
-type bbAcc struct {
-	count, sum, bad int64
-}
-
-// bbFold counts and sums n over spans, and checks each row's ordinal
-// against the model: the row at ordinal o is the model's row o.
-func bbFold(t testing.TB, ctx context.Context, d *seekparquet.Dataset, spans []seekparquet.RowSpan, rows []bbRow) []seekparquet.FoldResult[bbAcc] {
-	t.Helper()
-	f := seekparquet.Fold[bbAcc]{
-		Columns: []string{"n"},
-		Add: func(acc *bbAcc, b *seekparquet.ValueBatch) error {
-			start, ok := b.Start().Ordinal()
-			col := b.Column(0)
-			for i := range b.Len() {
-				acc.count++
-				acc.sum += col.Int64(i)
-				if o := start + int64(i); !ok || o >= int64(len(rows)) || rows[o].N != col.Int64(i) {
-					acc.bad++
-				}
-			}
-			return nil
-		},
-		Merge: func(into, from *bbAcc) {
-			into.count += from.count
-			into.sum += from.sum
-			into.bad += from.bad
-		},
-	}
-	res, err := seekparquet.FoldRows(ctx, d, spans, f, seekparquet.FoldOptions{CheckKeys: true, Workers: 2}, nil)
-	if err != nil {
-		t.Fatalf("FoldRows: %v", err)
-	}
-	return res
-}
-
 func (c *bbChain) checkLists(ctx context.Context, desc string, d *seekparquet.Dataset, rows []bbRow) {
 	t := c.t
 	offs := bbOffsets(rows)
@@ -637,11 +546,6 @@ func (c *bbChain) checkLists(ctx context.Context, desc string, d *seekparquet.Da
 			q.Cursor = got[len(got)-1].Cursor()
 		}
 	}
-}
-
-func bbN(r *seekparquet.Row) int64 {
-	v, _ := r.Value("n")
-	return v.Int64()
 }
 
 // checkEntryRows checks a listing entry's row span against the model's
@@ -738,5 +642,3 @@ func TestBlackboxReplaceChains(t *testing.T) {
 		}
 	}
 }
-
-var _ = errors.Is
