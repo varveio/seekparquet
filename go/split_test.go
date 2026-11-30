@@ -101,7 +101,7 @@ func checkSplit(t *testing.T, d *Dataset, src *extentSource, rows []oracleRow, e
 					t.Fatalf("%s: shard %d of %d scanned %d rows, counts %d (exact %v)", name, i, n, len(shardRows), rowsN, exact)
 				}
 				b, bExact := shard.ProjectedBytes()
-				if bExact != bytesExact || columns == nil && b != 0 || bExact && columns != nil && b != served {
+				if bExact != bytesExact || columns == nil && b != 0 || bExact && columns != nil && !projectedMatches(d, b, served) {
 					t.Fatalf("%s: shard %d of %d projects %d bytes (exact %v), its scan asked for %d", name, i, n, b, bExact, served)
 				}
 				if i > 0 && bytes.Equal(lastKey, keys[0]) {

@@ -10,6 +10,11 @@ Reads format 1, draft revision 2 (on disk `format_version` 0, `draft_revision` 2
 entries: a manifest entry may select a range of its file's rows (PART-6 to PART-8). `SupportedVersions` lists
 both revisions, and the conformance adapter's hello does too.
 
+Supports format_version 0, draft revisions 1 and 2; passed conformance 0.1.0-draft.6 (`content_sha256`
+`b0eb83b88063394cd0d5eba5c81aa6051f2696b3a92f1618fc28cefc1a8b3110`); qualified reader, validator-structural,
+validator-profile, validator-full, validator-digest: 2083 cases passed, 0 failed, 0 skipped, with the optional
+`verify` and `planning` capabilities.
+
 ### Added
 
 - Sliced entries. A manifest entry is now a `PartEntry`: the file it names as a `PartFile` (`Path`, `Rows`,
@@ -25,6 +30,11 @@ both revisions, and the conformance adapter's hello does too.
   one part file in that span, named by a `Replacement` with an optional digest it carries onto the file's
   entries. It reads the part's footer and key pages, no value page, and writes nothing: store the result with
   `MarshalManifest`.
+
+### Fixed
+
+- Validation at the `digest` level counts in `Checked.Digests` the file whose digest did not match, as every
+  completed comparison (VAL-2).
 
 ## v0.3.0 (2026-11-27)
 

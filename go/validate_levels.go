@@ -793,11 +793,12 @@ func (v *validator) digest(lr *LevelReport) error {
 		if err != nil {
 			return err
 		}
+		// A completed comparison counts, a mismatch too (VAL-2).
+		lr.Checked.Digests++
+		lr.Checked.Parts++
 		if sum != file.SHA256 {
 			return refusePart(CodeDigestMismatch, file.Path, -1, "the part's SHA-256 is %s, its manifest entry %s", sum, file.SHA256)
 		}
-		lr.Checked.Digests++
-		lr.Checked.Parts++
 	}
 	if lr.Checked.Digests == 0 {
 		lr.Reason = "no part declares a sha256: nothing checked (VAL-2)"

@@ -136,6 +136,18 @@ func oracle(t *testing.T, dir string, meta Metadata, column string) ([]oracleRow
 	return rows, extents
 }
 
+// projectedMatches reports whether a plan's exact projected bytes n agree
+// with the bytes its scan asked for. They are equal unless a file is named
+// by several entries: ProjectedBytes then counts an extent two entries
+// share once for each (proposal 0002), the conformance planning cases pin
+// that sum, and a scan may read the extent once, so n is at least served.
+func projectedMatches(d *Dataset, n, served int64) bool {
+	if len(d.Metadata().Files()) == len(d.Metadata().Parts) {
+		return n == served
+	}
+	return n >= served
+}
+
 func columnValues(t *testing.T, chunk parquet.ColumnChunk) []parquet.Value {
 	t.Helper()
 	pages := chunk.Pages()
@@ -263,7 +275,7 @@ func checkPlan(t *testing.T, d *Dataset, src *extentSource, rows []oracleRow, ex
 		t.Fatalf("%s: sum %d, want %d", name, sum, wantSum)
 	}
 	served := scannedBytes(t, name, d, reads, extents)
-	if n, exact := plan.ProjectedBytes(); exact && n != served {
+	if n, exact := plan.ProjectedBytes(); exact && !projectedMatches(d, n, served) {
 		t.Fatalf("%s: projected %d bytes, Scan asked for %d", name, n, served)
 	} else if !exact && n != 0 {
 		t.Fatalf("%s: projected %d bytes of a chunk without an OffsetIndex", name, n)
