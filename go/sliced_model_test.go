@@ -212,22 +212,11 @@ func sameRows(t testing.TB, what string, got, want []slicedRow) {
 // within returns the positions [lo, hi) of the rows of want that sp
 // selects: bounds select whole groups of equal keys.
 func within(want []slicedRow, sp Span) (lo, hi int) {
-	in := func(key string) bool {
-		k := []byte(key)
-		switch {
-		case !bytes.HasPrefix(k, sp.Prefix):
-		case sp.Start != nil && (bytes.Compare(k, sp.Start) < 0 || sp.StartExclusive && bytes.Equal(k, sp.Start)):
-		case sp.End != nil && bytes.Compare(k, sp.End) >= 0:
-		default:
-			return true
-		}
-		return false
-	}
-	lo = slices.IndexFunc(want, func(r slicedRow) bool { return in(r.key) })
+	lo = slices.IndexFunc(want, func(r slicedRow) bool { return inSpan(sp, r.key) })
 	if lo < 0 {
 		return 0, 0
 	}
-	for hi = lo; hi < len(want) && in(want[hi].key); hi++ {
+	for hi = lo; hi < len(want) && inSpan(sp, want[hi].key); hi++ {
 	}
 	return lo, hi
 }

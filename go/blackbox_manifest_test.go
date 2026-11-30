@@ -401,34 +401,19 @@ func TestBlackboxHandWrittenRefusedOnRead(t *testing.T) {
 	}
 }
 
-// TestBlackboxReplaceSpansRequests checks the requests ReplaceSpans must
-// refuse as invalid (its documentation), and that a refused request leaves
-// the dataset readable.
+// TestBlackboxReplaceSpansRequests checks that a request ReplaceSpans
+// refuses as invalid leaves the dataset usable for the next one; the
+// refusals themselves are TestReplaceSpansRefused's.
 func TestBlackboxReplaceSpansRequests(t *testing.T) {
 	f := bbNewFixture(t)
 	ctx := context.Background()
 	name := f.manifest(t, "m/base.json", 1, true, f.whole("data/u.parquet"))
 	d := bbOpen(t, f.root, name)
-	// A part of keys k05a, k05b, k12a.
+	// A part of keys k05a, k05b, k12a: k12a lies outside the span.
 	part := "data/v.parquet"
-	for _, tc := range []struct {
-		desc  string
-		spans []seekparquet.Span
-		part  string
-	}{
-		{"no spans", nil, part},
-		{"spans out of order", []seekparquet.Span{seekparquet.PrefixSpan([]byte("k1")), seekparquet.PrefixSpan([]byte("k0"))}, part},
-		{"spans overlap", []seekparquet.Span{{Start: []byte("k0"), End: []byte("k13")}, {Start: []byte("k12"), End: []byte("k2")}}, part},
-		{"a span that selects no key", []seekparquet.Span{{Start: []byte("k1"), End: []byte("k1")}}, part},
-		{"a part row outside every span", []seekparquet.Span{seekparquet.PrefixSpan([]byte("k05"))}, part},
-		{"an invalid part path", []seekparquet.Span{{}}, "../v.parquet"},
-	} {
-		t.Run(tc.desc, func(t *testing.T) {
-			_, err := d.ReplaceSpans(ctx, tc.spans, seekparquet.Replacement{Path: tc.part}, nil)
-			if !errors.Is(err, seekparquet.ErrInvalidRequest) {
-				t.Errorf("err %v, want ErrInvalidRequest", err)
-			}
-		})
+	outside := []seekparquet.Span{seekparquet.PrefixSpan([]byte("k05"))}
+	if _, err := d.ReplaceSpans(ctx, outside, seekparquet.Replacement{Path: part}, nil); !errors.Is(err, seekparquet.ErrInvalidRequest) {
+		t.Fatalf("a part row outside every span: %v, want ErrInvalidRequest", err)
 	}
 	// A part the manifest names may replace the rows of all its entries,
 	// itself among them: the entry comes back as it was.
