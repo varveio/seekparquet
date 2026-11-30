@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -270,6 +271,12 @@ func TestMarshalManifestRefuses(t *testing.T) {
 		}, CodeInvalidManifest},
 		"negative file_rows": {func(m *Manifest) { m.Version.DraftRevision = 2; m.Parts[0].File.Rows = -1 }, CodeInvalidManifest},
 		"no file rows":       {func(m *Manifest) { m.Parts[0].File.Rows = 0 }, CodeInvalidManifest},
+		// FirstRow + Rows - File.Rows wraps past MaxInt64: the entry is not
+		// Sliced and would marshal as one row of a whole file.
+		"least file rows": {func(m *Manifest) {
+			m.Version.DraftRevision = 2
+			m.Parts[0].File.Rows, m.Parts[0].FirstRow = math.MinInt64, 1
+		}, CodeInvalidManifest},
 		"sliced and not sliced": {func(m *Manifest) {
 			m.Version.DraftRevision = 2
 			m.Parts = append(m.Parts, PartEntry{File: PartFile{Path: "data/a.parquet", Rows: 2, Bytes: 1}, FirstRow: 1, Rows: 1,

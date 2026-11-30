@@ -185,6 +185,9 @@ func MarshalManifest(m Manifest) ([]byte, error) {
 		doc.DraftRevision = &m.Version.DraftRevision
 	}
 	for i, p := range m.Parts {
+		if p.File.Rows < 1 {
+			return nil, refuse(CodeInvalidManifest, "%s: part %d: the file's row count %d is below 1 (PART-6)", ManifestName, i, p.File.Rows)
+		}
 		if p.FirstRow < 0 || p.Rows > p.File.Rows-p.FirstRow {
 			return nil, refuse(CodeInvalidManifest, "%s: part %d: first_row %d + rows %d is above the file's %d rows (PART-6)",
 				ManifestName, i, p.FirstRow, p.Rows, p.File.Rows)
