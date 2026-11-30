@@ -240,21 +240,25 @@ func (w *batcher) newScan(r *reader, end []byte, kr keyReuse) *scan {
 	return s
 }
 
-// openColumns opens the projected chunks of a physical row group of p.
-func (w *batcher) openColumns(p *part, physical int) error {
+// openColumns opens the projected chunks of a physical row group of p:
+// owned, when they are to be kept open for later parts (openChunks), and
+// otherwise decoding into the batcher's scratch.
+func (w *batcher) openColumns(p *part, physical int, owned bool) error {
 	b := &w.b
 	if err := p.checkProjection(b.columns); err != nil {
 		return err
 	}
 	for c, name := range b.columns {
-		cp, err := p.openColumn(w.ctx, physical, name, w.st, &w.scratch[c])
+		scratch := &w.scratch[c]
+		if owned {
+			scratch = nil
+		}
+		cp, err := p.openColumn(w.ctx, physical, name, w.st, scratch)
 		if err != nil {
 			return err
 		}
-		b.kinds[c] = KindNone
 		if cp != nil {
-			cp.planned = w.planned
-			b.kinds[c] = kindOf(cp.c.col.typ.Kind())
+			cp.planned, cp.owned = w.planned, owned
 		}
 		w.pages[c] = cp
 	}
@@ -278,10 +282,17 @@ func (w *batcher) walk(s *scan, n int64, fn func(*Batch) error) error {
 			physical := p.groups[w.g.index].physical
 			// The next part's rows of the row group the chunks are open
 			// on are read on from them; otherwise the chunks are opened.
-			if !w.open.serve(p.dataFile, physical, allReach(w.pages, s.row)) {
-				if err := w.openColumns(p, physical); err != nil {
+			open, owned := w.open.enter(p, physical, s.row, w.pages)
+			if open {
+				if err := w.openColumns(p, physical, owned); err != nil {
 					w.open.reset()
 					return err
+				}
+			}
+			for c, cp := range w.pages {
+				b.kinds[c] = KindNone
+				if cp != nil {
+					b.kinds[c] = kindOf(cp.c.col.typ.Kind())
 				}
 			}
 		}

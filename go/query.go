@@ -605,16 +605,15 @@ func (s *scan) mayShortcut(g groupRef, from []byte) bool {
 // over each projected column, decoding only pages holding selected rows.
 // Sparse selections reuse the current page without retaining prior pages.
 func (r *reader) project(ctx context.Context, rows []*Row, at []position, columns []string, st *ReadStats) error {
-	// Each column's scratch, and its chunk opened last, which the next
-	// part's rows of the same row group are read on from.
-	cols := make([]struct {
-		scratch pageScratch
-		pages   *columnPages
-	}, len(columns))
+	scratch := make([]pageScratch, len(columns))
 	for _, row := range rows {
 		row.Columns, row.Values = columns, make([]Value, len(columns))
 	}
+	// The chunks of the files several parts name, which the later parts of
+	// a row group read on from (openChunks); pages are those the read is
+	// on, made when it first reaches such a file.
 	var open openChunks
+	var pages []*columnPages
 	for i := 0; i < len(rows) && len(columns) > 0; {
 		j := i + 1
 		for j < len(rows) && at[j].g == at[i].g {
@@ -632,21 +631,39 @@ func (r *reader) project(ctx context.Context, rows []*Row, at []position, column
 			r.projectWindows(w, p, at[i:j], columns)
 		}
 		physical := p.groups[at[i].g.index].physical
-		forward := true
-		for c := range cols {
-			forward = forward && cols[c].pages.reaches(at[i].row)
-		}
-		reopen := !open.serve(p.dataFile, physical, forward)
-		for c, name := range columns {
-			if reopen {
-				cp, err := p.openColumn(ctx, physical, name, st, &cols[c].scratch)
+		if len(p.entries) < 2 {
+			for c, name := range columns {
+				cp, err := p.openColumn(ctx, physical, name, st, &scratch[c])
 				if err != nil {
 					return err
 				}
-				cols[c].pages = cp
+				if err := projectColumn(rows[i:j], at[i:j], c, cp); err != nil {
+					return err
+				}
 			}
-			if err := projectColumn(rows[i:j], at[i:j], c, cols[c].pages); err != nil {
-				return err
+		} else {
+			if pages == nil {
+				pages = make([]*columnPages, len(columns))
+			}
+			reopen, owned := open.enter(p, physical, at[i].row, pages)
+			for c, name := range columns {
+				if reopen {
+					columnScratch := &scratch[c]
+					if owned {
+						columnScratch = nil
+					}
+					cp, err := p.openColumn(ctx, physical, name, st, columnScratch)
+					if err != nil {
+						return err
+					}
+					if cp != nil {
+						cp.owned = owned
+					}
+					pages[c] = cp
+				}
+				if err := projectColumn(rows[i:j], at[i:j], c, pages[c]); err != nil {
+					return err
+				}
 			}
 		}
 		w.release(math.MaxInt64)

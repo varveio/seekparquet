@@ -181,14 +181,27 @@ func (v *valueScan) open(p *part, g groupRef, row int64) error {
 	if g == v.g {
 		return nil
 	}
-	if v.chunks.serve(p.dataFile, p.groups[g.index].physical, allReach(v.pages, row)) {
-		// The next part's rows of the row group the chunks are open on: a
-		// key page checked for the file's parts is checked for this one.
-		v.g, v.part = g, p
-		return nil
-	}
+	open, owned := v.chunks.enter(p, p.groups[g.index].physical, row, v.pages)
 	v.g = g
 	v.part, v.keySlot, v.keyPage = p, -1, -1
+	if !open {
+		// Chunks open for an earlier part of the file, to read on from.
+		// The key page one holds was checked for the file's parts when it
+		// was loaded (load), so for this part too.
+		for c, name := range v.columns {
+			cp := v.pages[c]
+			v.b.kinds[c] = KindNone
+			if cp != nil {
+				v.b.kinds[c] = kindOf(cp.c.col.typ.Kind())
+			}
+			if p.sliced && name == v.r.key.Column && v.keySlot < 0 {
+				if v.keySlot = c; cp != nil && len(cp.values) > 0 {
+					v.keyPage = cp.first
+				}
+			}
+		}
+		return nil
+	}
 	if err := p.checkProjection(v.columns); err != nil {
 		v.g = groupRef{-1, 0}
 		v.chunks.reset()
@@ -202,7 +215,11 @@ func (v *valueScan) open(p *part, g groupRef, row int64) error {
 		if p.sliced && name == v.r.key.Column {
 			v.keySlot = c
 		}
-		cp, err := p.openColumn(v.ctx, p.groups[g.index].physical, name, v.st, &v.scratch[c])
+		scratch := &v.scratch[c]
+		if owned {
+			scratch = nil
+		}
+		cp, err := p.openColumn(v.ctx, p.groups[g.index].physical, name, v.st, scratch)
 		if err != nil {
 			v.g = groupRef{-1, 0}
 			v.chunks.reset()
@@ -210,7 +227,7 @@ func (v *valueScan) open(p *part, g groupRef, row int64) error {
 		}
 		v.b.kinds[c] = KindNone
 		if cp != nil {
-			cp.planned = true
+			cp.planned, cp.owned = true, owned
 			v.b.kinds[c] = kindOf(cp.c.col.typ.Kind())
 		}
 		v.pages[c] = cp

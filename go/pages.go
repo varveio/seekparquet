@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc32"
+	"slices"
 	"sort"
 	"sync/atomic"
 	"unsafe"
@@ -1397,31 +1398,100 @@ type columnPages struct {
 	off, walked int64
 	// planned reads the dictionary before the first page.
 	planned bool
+	// owned is set on a chunk kept open for later parts (openChunks), and
+	// bytes is then the memory of the page it holds.
+	owned bool
+	bytes int64
 }
 
-// openChunks names the physical row group whose projected chunks a read
-// holds open, so that the next part selecting rows of the same row group
-// reads on from them: a file that several parts name has its chunks opened,
-// their dictionaries read and, without an OffsetIndex, their page headers
-// walked once for the parts that follow each other in a row group, not
-// once for each.
+// openChunks are the projected chunks of the physical row group a read is
+// on, and those it keeps open for the later parts of files that several
+// parts name. Such a file has the chunks of a row group opened, their
+// dictionaries read and, without an OffsetIndex (COL-4), their page headers
+// walked once for the parts that select rows of the row group, whatever
+// files the read is on in between, not once for each part.
+//
+// The chunks of a row group in which a later part of the file begins
+// (part.usedAfter) are opened owned: they decode into storage of their own,
+// not the read's scratch, so that the page they hold stays valid while the
+// read is on another file. When the read leaves them they are kept, for
+// that part to read on from where they are, and dropped when the last such
+// part leaves them. The chunks kept are bounded: the pages and dictionaries
+// they hold stay within requestMemoBytes together; a set that does not fit
+// is not kept, unless none is, and the part after it opens the chunks
+// again. A file of one part keeps nothing, and reads into the scratch.
 type openChunks struct {
-	file     *dataFile
+	// part is the part the read is on, nil for none, physical its row
+	// group, and owned whether its chunks are.
+	part     *part
 	physical int
+	owned    bool
+	kept     map[*dataFile]keptChunks
+	bytes    int64
 }
 
-// serve reports whether the chunks opened for the row group c names can
-// serve a row of a physical row group of file: it is that row group, and
-// the row is one they reach going forward (reaches). Otherwise it makes c
-// name the row group, for the caller to open its chunks, and reports
-// false; a caller that fails to open them calls reset.
-func (c *openChunks) serve(file *dataFile, physical int, forward bool) bool {
-	if c.file == file && c.physical == physical && forward {
-		return true
-	}
-	c.file, c.physical = file, physical
-	return false
+// keptChunks are the chunks kept of a physical row group, of size bytes.
+type keptChunks struct {
+	physical int
+	pages    []*columnPages
+	size     int64
 }
+
+// enter moves the read to row of a physical row group of p, whose chunks
+// the caller holds in pages, as it holds those of the row group the read
+// was on. It reports whether the caller is to open the chunks, and whether
+// owned (openColumn without a scratch, columnPages.own): pages otherwise
+// hold the chunks to read on from, those the read is on already or those
+// kept of the row group. A caller that fails to open the chunks calls
+// reset.
+func (o *openChunks) enter(p *part, physical int, row int64, pages []*columnPages) (open, owned bool) {
+	if o.part != nil && o.owned && o.part.dataFile == p.dataFile && o.physical == physical && allReach(pages, row) {
+		o.part = p // the next part of the row group the chunks are open on
+		return false, true
+	}
+	o.leave(pages)
+	o.part, o.physical = p, physical
+	if k, ok := o.kept[p.dataFile]; ok {
+		o.bytes -= k.size
+		delete(o.kept, p.dataFile)
+		if k.physical == physical && allReach(k.pages, row) {
+			copy(pages, k.pages)
+			o.owned = true
+			return false, true
+		}
+	}
+	o.owned = p.usedAfter(physical, p.footer.Metadata().RowGroups[physical].NumRows)
+	return true, o.owned
+}
+
+// leave keeps the chunks the read is on, held in pages, when they are
+// owned and a later part of their file begins in their row group.
+func (o *openChunks) leave(pages []*columnPages) {
+	p := o.part
+	if o.part = nil; p == nil || !o.owned || !p.usedAfter(o.physical, p.footer.Metadata().RowGroups[o.physical].NumRows) {
+		return
+	}
+	size := int64(0)
+	for c, cp := range pages {
+		if cp != nil && !slices.Contains(pages[:c], cp) {
+			size += cp.bytes
+			if cp.c.dict != nil {
+				size += cp.c.dict.Page().Size()
+			}
+		}
+	}
+	if size > requestMemoBytes-o.bytes && len(o.kept) > 0 {
+		return
+	}
+	if o.kept == nil {
+		o.kept = map[*dataFile]keptChunks{}
+	}
+	o.kept[p.dataFile] = keptChunks{physical: o.physical, pages: slices.Clone(pages), size: size}
+	o.bytes += size
+}
+
+// reset makes the read be on no row group.
+func (o *openChunks) reset() { o.part = nil }
 
 // reaches reports whether the open chunk, nil for a column its part lacks,
 // reaches row going forward: the page it holds begins at or before it.
@@ -1437,8 +1507,17 @@ func allReach(pages []*columnPages, row int64) bool {
 	return true
 }
 
-// reset makes c name no row group.
-func (c *openChunks) reset() { c.file = nil }
+// pageValueBytes is the memory the decoded values of a page take, their
+// bytes included.
+func pageValueBytes(values []parquet.Value) int64 {
+	size := int64(len(values)) * valueBytes
+	for i := range values {
+		if k := values[i].Kind(); k == parquet.ByteArray || k == parquet.FixedLenByteArray {
+			size += int64(len(values[i].ByteArray()))
+		}
+	}
+	return size
+}
 
 // openColumn opens the chunk of the named column in a physical row group,
 // with its OffsetIndex when it has one; nil when the part lacks the column
@@ -1557,6 +1636,9 @@ func (cp *columnPages) load(row int64) error {
 				return err
 			}
 			cp.values, cp.first = values, cp.locs[i].first
+			if cp.owned {
+				cp.bytes = pageValueBytes(values)
+			}
 			continue
 		}
 		if cp.off >= c.end {
@@ -1585,6 +1667,9 @@ func (cp *columnPages) load(row int64) error {
 				return c.corrupt(fmt.Errorf("a page declares %d rows and holds %d", pageRows, len(values)))
 			}
 			cp.values, cp.first = values, cp.walked
+			if cp.owned {
+				cp.bytes = pageValueBytes(values)
+			}
 		}
 		cp.walked += pageRows
 		cp.off += length + int64(h.CompressedPageSize)
