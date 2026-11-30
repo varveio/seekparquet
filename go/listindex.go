@@ -380,60 +380,67 @@ func (r *reader) buildWindows(w *windows, g groupRef, groups int64) {
 // listBuild is what one build of the list index shares between the parts
 // of a file that select rows of one physical row group, so that the row
 // group's key page index is loaded and checked once for them, not once a
-// part, without the Dataset keeping it: the indexes loaded last of shared
-// files, one a file and two in all, and the key pages decoded last
-// (heldPages). It is build scratch, dropped with the build.
+// part, without the Dataset keeping it. For each file several parts name
+// it holds the index of the row group in which a later part of the file
+// begins (part.usedAfter), from its loading until the last such part took
+// it, and the key pages decoded for later parts likewise (heldPages). The
+// indexes held stay within requestMemoBytes together; one that does not
+// fit is not held, unless none is, and the next part loads it again. It is
+// build scratch, dropped with the build.
 type listBuild struct {
 	mu      sync.Mutex
-	indexes [2]struct {
-		file     *dataFile
-		physical int
-		index    *groupIndex
-		used     uint64
-	}
-	clock uint64
+	indexes map[*dataFile]builtIndex
+	bytes   int64
 	// held is used by the row groups the build decodes one at a time.
 	held *heldPages
 }
 
+// builtIndex is the key page index a build holds of a physical row group.
+type builtIndex struct {
+	physical int
+	index    *groupIndex
+}
+
 // keyIndex returns the checked key page index of a physical row group of
-// f: the Dataset's when it keeps one, the build's when a part before
-// loaded it, and otherwise one it loads, and holds for the next part when
-// several parts name f. A file's parts are met in the order of their rows,
-// so the index of its latest row group is the one held.
-func (b *listBuild) keyIndex(ctx context.Context, f *dataFile, physical int, st *ReadStats) (*groupIndex, error) {
+// p's file: the Dataset's when it keeps one, the build's when an earlier
+// part of the file loaded it, and otherwise one it loads, and holds when a
+// later part of the file begins in the row group.
+func (b *listBuild) keyIndex(ctx context.Context, p *part, physical int, st *ReadStats) (*groupIndex, error) {
+	f := p.dataFile
 	if len(f.entries) < 2 || f.index[physical].Load() != nil {
 		return f.loadKeyIndex(ctx, physical, st, false)
 	}
+	later := p.usedAfter(physical, f.footer.Metadata().RowGroups[physical].NumRows)
+
 	b.mu.Lock()
-	for i := range b.indexes {
-		if e := &b.indexes[i]; e.file == f && e.physical == physical {
-			b.clock++
-			e.used = b.clock
-			b.mu.Unlock()
-			return e.index, nil
+	var index *groupIndex
+	if e, ok := b.indexes[f]; ok && e.physical == physical {
+		if index = e.index; !later { // the last part in the row group has it
+			b.bytes -= index.size
+			delete(b.indexes, f)
 		}
 	}
 	b.mu.Unlock()
+	if index != nil {
+		return index, nil
+	}
+
 	index, err := f.loadKeyIndex(ctx, physical, st, false)
-	if err != nil {
-		return nil, err
+	if err != nil || !later {
+		return index, err
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	slot := 0
-	for i := range b.indexes {
-		if b.indexes[i].file == f {
-			slot = i
-			break
-		}
-		if b.indexes[i].used < b.indexes[slot].used {
-			slot = i
-		}
+	if e, ok := b.indexes[f]; ok {
+		b.bytes -= e.index.size
+		delete(b.indexes, f)
 	}
-	if e := &b.indexes[slot]; e.file != f || e.physical <= physical {
-		b.clock++
-		e.file, e.physical, e.index, e.used = f, physical, index, b.clock
+	if index.size <= requestMemoBytes-b.bytes || len(b.indexes) == 0 {
+		if b.indexes == nil {
+			b.indexes = map[*dataFile]builtIndex{}
+		}
+		b.indexes[f] = builtIndex{physical: physical, index: index}
+		b.bytes += index.size
 	}
 	return index, nil
 }
@@ -453,11 +460,9 @@ func (r *reader) buildListGroup(ctx context.Context, ref groupRef, opt ListIndex
 		}
 	}()
 	log := pageLog{unique: r.key.Unique}
-	if alone && len(r.parts[ref.part].entries) > 1 {
-		if build.held == nil {
-			build.held = newHeldPages()
-		}
+	if alone {
 		log.held = build.held
+		defer func() { build.held = log.held }() // made by the first page held
 	}
 	k, err := r.loadKeyPages(ctx, ref, &log, st, build)
 	if err != nil {

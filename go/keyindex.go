@@ -192,107 +192,80 @@ type pageLog struct {
 	// memo holds the raw key pages the request read, so that it reads
 	// none twice.
 	memo pageMemo
-	// held are the key pages of shared files the request decoded last, nil
-	// until it decodes one (heldPages).
+	// held are the key pages the request holds for later parts of shared
+	// files, nil until it holds one (heldPages).
 	held *heldPages
 }
 
-// heldPages are the key pages a request decoded last of files that several
-// parts name, at most one a file and two in all, decoded and checked
-// (chunk.checkKeyPage, dataFile.checkPageEnds). The parts of such a file
-// that select rows of one key page follow each other in a scan, or
-// alternate with the parts of another file: the walker of the next part
-// takes the page from here instead of decoding and checking it again, and
-// clips it to its own rows, so a page is decoded once however many parts
-// select rows of it. More than two files whose parts alternate on the same
-// pages decode them again. Nothing is kept beyond the request. Only the
-// request's goroutine uses it.
+// heldPages are the decoded and checked key pages (chunk.checkKeyPage,
+// dataFile.checkPageEnds) that a request holds for the later parts of
+// files several parts name: for each such file, the page it decoded last
+// on which a later part of the file begins (part.usedAfter). The walker
+// of that part takes the page from here instead of decoding and checking
+// it again, and clips it to its own rows, whatever files the request read
+// in between: a page is decoded once however many parts select rows of it,
+// and however many files' parts alternate.
+//
+// A page is held from its decoding until the walker of the last part that
+// begins on it takes it, or a later page of its file is held, or the
+// request ends. The pages held are bounded: their decoded bytes together
+// stay within requestMemoBytes, an allowance of their own beside the raw
+// pages' (pageMemo); a page that does not fit is not held, unless none is,
+// and the parts after it decode it again. Only the request's goroutine
+// uses it.
 type heldPages struct {
-	slots [2]heldPage
-	clock uint64
+	pages map[*dataFile]heldPage
+	bytes int64
 }
 
-// heldPage is one held key page: page of a physical row group of file,
-// none when page is negative. scratch is the scratch its keys lie in, which
-// the next page decoded into that scratch overwrites, nil when they have
-// storage of their own.
+// heldPage is one held key page: page of a physical row group of its file,
+// whose keys have storage of their own, of size bytes.
 type heldPage struct {
-	file     *dataFile
-	physical int
-	page     int
-	keys     pageKeys
-	scratch  *pageScratch
-	used     uint64
-}
-
-func newHeldPages() *heldPages {
-	return &heldPages{slots: [2]heldPage{{page: -1}, {page: -1}}}
-}
-
-// heldSlot returns the slot for a page of file f: f's, else one never used,
-// else the one used least recently, which becomes f's and holds no page. It
-// marks the slot used.
-func (l *pageLog) heldSlot(f *dataFile) int {
-	if l.held == nil {
-		l.held = newHeldPages()
-	}
-	h := l.held
-	slot := 0
-	for i := range h.slots {
-		if h.slots[i].file == f {
-			slot = i
-			break
-		}
-		if h.slots[i].used < h.slots[slot].used {
-			slot = i
-		}
-	}
-	if h.slots[slot].file != f {
-		// The slot is f's from here on, so that a file has one slot,
-		// whichever of the request's walkers holds a page of it first.
-		h.slots[slot] = heldPage{file: f, page: -1}
-	}
-	h.clock++
-	h.slots[slot].used = h.clock
-	return slot
+	physical, page int
+	keys           pageKeys
+	size           int64
 }
 
 // heldKeys returns key page i of a physical row group of f when the log
-// holds it, for a walker that decodes into a scratch of the request's scan
-// (scratch) or keeps the pages it decodes: the latter takes only a page
-// with storage of its own.
-func (l *pageLog) heldKeys(f *dataFile, physical, i int, scratch bool) (pageKeys, bool) {
+// holds it.
+func (l *pageLog) heldKeys(f *dataFile, physical, i int) (pageKeys, bool) {
 	if l == nil || l.held == nil {
 		return pageKeys{}, false
 	}
-	for j := range l.held.slots {
-		h := &l.held.slots[j]
-		if h.file == f && h.physical == physical && h.page == i && (h.scratch == nil || scratch) {
-			l.held.clock++
-			h.used = l.held.clock
-			return h.keys, true
-		}
+	if h, ok := l.held.pages[f]; ok && h.physical == physical && h.page == i {
+		return h.keys, true
 	}
 	return pageKeys{}, false
 }
 
 // hold keeps keys, the decoded and checked key page i of a physical row
-// group of f, in slot; scratch is the scratch they lie in, nil for none.
-func (l *pageLog) hold(slot int, f *dataFile, physical, i int, keys pageKeys, scratch *pageScratch) {
-	h := &l.held.slots[slot]
-	h.file, h.physical, h.page, h.keys, h.scratch = f, physical, i, keys, scratch
-}
-
-// unhold forgets the pages held in scratch, which is about to be
-// overwritten.
-func (l *pageLog) unhold(scratch *pageScratch) {
-	if l == nil || l.held == nil || scratch == nil {
+// group of f, which own their storage, in place of the page of f held
+// before, when the allowance has room for it or holds nothing else.
+func (l *pageLog) hold(f *dataFile, physical, i int, keys pageKeys) {
+	if l == nil {
 		return
 	}
-	for j := range l.held.slots {
-		if h := &l.held.slots[j]; h.scratch == scratch {
-			h.page, h.keys, h.scratch = -1, pageKeys{}, nil
-		}
+	if l.held == nil {
+		l.held = &heldPages{pages: map[*dataFile]heldPage{}}
+	}
+	l.release(f)
+	h := l.held
+	size := int64(len(keys.data)) + 4*int64(len(keys.offsets)+len(keys.indexes))
+	if size > requestMemoBytes-h.bytes && len(h.pages) > 0 {
+		return
+	}
+	h.pages[f] = heldPage{physical: physical, page: i, keys: keys, size: size}
+	h.bytes += size
+}
+
+// release drops the page held of f.
+func (l *pageLog) release(f *dataFile) {
+	if l == nil || l.held == nil {
+		return
+	}
+	if h, ok := l.held.pages[f]; ok {
+		l.held.bytes -= h.size
+		delete(l.held.pages, f)
 	}
 }
 

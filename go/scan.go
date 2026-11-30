@@ -44,13 +44,8 @@ type scan struct {
 	// page is decoded, and groupKey is moved to groupOwned before it is.
 	// Walkers opened by routing (reader.first) never use it.
 	keyScratch *pageScratch
-	// sharedScratch are the scratches the key pages of shared files are
-	// decoded into instead, one for each page the request holds for the
-	// next part that selects rows of it (heldPages); nil until the scan
-	// reaches such a file.
-	sharedScratch *[2]pageScratch
-	groupOwned    []byte
-	retire        func(*scan) // keyReuse.retire
+	groupOwned []byte
+	retire     func(*scan) // keyReuse.retire
 	// ahead, when set, is a listing's read-ahead of key pages (readAhead).
 	ahead *readAhead
 	// plan, when set, plans the scan's windows (readPlan): every walker
@@ -336,16 +331,6 @@ func (s *scan) keyPages(g groupRef) (*keyPages, error) {
 		return kp, nil
 	}
 	kp.chunk.scratch, kp.reuse = s.keyScratch, s.keepGroupKey
-	if len(kp.part.entries) > 1 {
-		// A key page of a shared file is held for the next part that
-		// selects rows of it (heldPages), in a scratch of its own, which
-		// the pages of other files do not overwrite.
-		if s.sharedScratch == nil {
-			s.sharedScratch = new([2]pageScratch)
-		}
-		kp.slot = s.log.heldSlot(kp.part.dataFile)
-		kp.chunk.scratch = &s.sharedScratch[kp.slot]
-	}
 	return kp, nil
 }
 

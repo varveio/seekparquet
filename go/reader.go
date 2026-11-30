@@ -600,6 +600,27 @@ func (p *part) selectGroups(rowGroups []format.RowGroup, starts []int64, physica
 	return groups, nil
 }
 
+// usedAfter reports whether a later part of p's file begins before row end
+// of a physical row group of the file: the part after p in the order of
+// the file's rows, which is the order of the dataset (PART-7), selects
+// rows of the row group below end, so of the key page or of the row group
+// that ends there. A read that goes through the dataset in order reaches
+// that part after p. A file of one part has none.
+func (p *part) usedAfter(physical int, end int64) bool {
+	entries := p.entries
+	if len(entries) < 2 {
+		return false
+	}
+	next := sort.Search(len(entries), func(i int) bool { return entries[i].firstRow > p.firstRow })
+	return next < len(entries) && entries[next].firstRow < p.groupStart(physical)+end
+}
+
+// groupStart returns the file row of the first row of a physical row
+// group of a file of sliced parts.
+func (p *dataFile) groupStart(physical int) int64 {
+	return p.starts[sort.SearchInts(p.physicals, physical)]
+}
+
 // eachSelected calls fn with each non-empty row group of rowGroups, a
 // file's, that holds rows of the part, and the rows [lo, hi) of it that
 // the part selects, in file order: what selectGroups and fill make of the

@@ -50,10 +50,6 @@ type keyPages struct {
 	// plan of its windows (readPlan.page), told of each page it decodes.
 	scan *scan
 	plan *readPlan
-	// slot is the slot of the request's held pages (heldPages) that the
-	// walker's scratch belongs to, when it decodes pages of a shared file
-	// into a scratch of its scan; -1 otherwise.
-	slot int
 }
 
 // keyPages opens a walker on row group g, loading the group's key page
@@ -75,7 +71,7 @@ func (r *reader) loadKeyPages(ctx context.Context, g groupRef, log *pageLog, st 
 	if build == nil {
 		index, err = p.loadKeyIndex(ctx, grp.physical, st, true)
 	} else {
-		index, err = build.keyIndex(ctx, p.dataFile, grp.physical, st)
+		index, err = build.keyIndex(ctx, p, grp.physical, st)
 	}
 	if err != nil {
 		return nil, err
@@ -90,7 +86,7 @@ func (r *reader) loadKeyPages(ctx context.Context, g groupRef, log *pageLog, st 
 	}
 	first, end := index.selected(grp)
 	unlogged := p.sliced && len(p.groups) == 1 && end-first == 1 && p.minKey != nil && p.maxKey != nil
-	return &keyPages{r: r, part: p, g: g, grp: grp, index: index, chunk: c, first: first, end: end, at: -1, log: log, unlogged: unlogged, slot: -1}, nil
+	return &keyPages{r: r, part: p, g: g, grp: grp, index: index, chunk: c, first: first, end: end, at: -1, log: log, unlogged: unlogged}, nil
 }
 
 // seek returns the first key at or after from (after it when !inclusive)
@@ -167,10 +163,11 @@ func (k *keyPages) selected() (first, last []byte) {
 // on the page's first selected row.
 //
 // A page of a file that several parts name is decoded and checked once for
-// the parts that select rows of it one after the other: the request holds
-// it (heldPages), and the next part's walker takes it from there, clips it
-// to its own rows and checks its own bounds. The page's own checks, and
-// those of every part's ends on it, were made when it was decoded.
+// the parts that select rows of it: while a later part of the file begins
+// on the page, the request holds it (heldPages), and that part's walker
+// takes it from there, clips it to its own rows and checks its own bounds.
+// The page's own checks, and those of every part's ends on it, were made
+// when it was decoded.
 func (k *keyPages) decode(i int) error {
 	c := k.chunk
 	if err := c.ctx.Err(); err != nil {
@@ -178,17 +175,22 @@ func (k *keyPages) decode(i int) error {
 	}
 	p := k.part
 	meta := k.index.pages[i]
-	shared := len(p.entries) > 1
 	var page pageKeys
 	held := false
-	if shared {
-		page, held = k.log.heldKeys(p.dataFile, c.physical, i, c.scratch != nil)
+	// later: a part after this one in the file begins on the page.
+	later := false
+	if len(p.entries) > 1 {
+		page, held = k.log.heldKeys(p.dataFile, c.physical, i)
+		later = p.usedAfter(c.physical, meta.first+meta.rows)
 	}
-	if !held {
+	switch {
+	case !held:
 		var err error
-		if page, err = k.decodePage(i, &meta, shared); err != nil {
+		if page, err = k.decodePage(i, &meta, later); err != nil {
 			return err
 		}
+	case !later:
+		k.log.release(p.dataFile) // the walker of the last part on the page has it
 	}
 	n := page.len()
 	// The rows of the page the part selects: all of it, unless the group
@@ -213,9 +215,10 @@ func (k *keyPages) decode(i int) error {
 // decodePage reads and decodes key page i, which no walker of the request
 // left at hand, and checks it as a page of its file: its own keys
 // (chunk.checkKeyPage) and, for a sliced part, the ends of every part of
-// the file on it (checkPageEnds). A page of a shared file is then held for
-// the request's next walker on it.
-func (k *keyPages) decodePage(i int, meta *keyPage, shared bool) (pageKeys, error) {
+// the file on it (checkPageEnds). With hold, a later part of the file
+// begins on the page: it is decoded into storage of its own, whatever
+// scratch the walker has, and held for that part's walker.
+func (k *keyPages) decodePage(i int, meta *keyPage, hold bool) (pageKeys, error) {
 	c, p := k.chunk, k.part
 	if k.plan != nil {
 		k.plan.page(k.scan, k, i)
@@ -223,15 +226,18 @@ func (k *keyPages) decodePage(i int, meta *keyPage, shared bool) (pageKeys, erro
 	if k.scan != nil && k.scan.ahead != nil {
 		k.scan.ahead.landing(k.scan, k, i)
 	}
+	scratch := c.scratch
+	if hold {
+		c.scratch = nil // a dictionary is the chunk's own in either case
+	}
 	if c.scratch != nil && k.reuse != nil {
 		k.reuse()
 	}
-	if shared {
-		k.log.unhold(c.scratch)
-	}
 	page, err := c.indexedKeys(i, meta.pageLoc)
+	overwritten := c.scratch != nil
+	c.scratch = scratch
 	if err != nil {
-		if c.scratch != nil {
+		if overwritten {
 			k.rewind() // the page held before may be overwritten
 		}
 		return pageKeys{}, err
@@ -249,12 +255,8 @@ func (k *keyPages) decodePage(i int, meta *keyPage, shared bool) (pageKeys, erro
 			return pageKeys{}, err
 		}
 	}
-	if shared && k.log != nil {
-		slot := k.slot
-		if slot < 0 {
-			slot = k.log.heldSlot(p.dataFile)
-		}
-		k.log.hold(slot, p.dataFile, c.physical, i, page, c.scratch)
+	if hold {
+		k.log.hold(p.dataFile, c.physical, i, page)
 	}
 	return page, nil
 }
