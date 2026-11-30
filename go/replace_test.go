@@ -826,6 +826,23 @@ func TestReplaceSpansSameFileAdjacentSpans(t *testing.T) {
 	}
 }
 
+// TestReplaceSpansCutRefusal: a cut between equal keys cannot come from
+// spans, which select whole groups of equal keys; reading one means a file
+// breaks the order the reader routed by, a bounds_mismatch of the file that
+// holds the cut (PART-8), not an unclassified error.
+func TestReplaceSpansCutRefusal(t *testing.T) {
+	keys := map[int64][]byte{4: []byte("b"), 5: []byte("b"), 7: []byte("c"), 8: []byte("d")}
+	name := func(c int64) string { return fmt.Sprintf("data/part-%d", c) }
+	if err := checkCuts(keys, []int64{8}, name); err != nil {
+		t.Fatalf("distinct keys: %v", err)
+	}
+	err := checkCuts(keys, []int64{8, 5}, name)
+	var refusal *RefusalError
+	if !errors.As(err, &refusal) || refusal.Code != CodeBoundsMismatch || refusal.Part != "data/part-5" {
+		t.Fatalf("got %v, want bounds_mismatch of data/part-5", err)
+	}
+}
+
 // TestReplaceSpansNamedEmptyPatch replaces spans with a named part file
 // of no rows: the spans are emptied and the part is named by no entry.
 func TestReplaceSpansNamedEmptyPatch(t *testing.T) {

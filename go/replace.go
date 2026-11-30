@@ -34,7 +34,9 @@ type Replacement struct {
 //
 // spans must be non-empty, each selecting some keys, in ascending key order
 // and not overlapping; otherwise the request is ErrInvalidRequest. Spans
-// select whole groups of equal keys, so no cut divides a group (PART-8).
+// select whole groups of equal keys, so no cut divides a group (PART-8):
+// equal keys read on both sides of a cut mean the file holding it breaks
+// the key order, and it is refused with bounds_mismatch.
 //
 // rep.Path is a path relative to the dataset root, valid UTF-8 and valid as
 // a part path (PART-1), and opened through the Source d was opened from;
@@ -438,7 +440,7 @@ func (d *Dataset) boundPieces(ctx context.Context, pieces []rowPiece, patch *rep
 	if err != nil {
 		return err
 	}
-	if err := checkCuts(keysD, cutsD, "the dataset"); err != nil {
+	if err := checkCuts(keysD, cutsD, func(c int64) string { return d.r.parts[d.r.partAt(c)].name }); err != nil {
 		return err
 	}
 	var keysPart map[int64][]byte
@@ -446,7 +448,7 @@ func (d *Dataset) boundPieces(ctx context.Context, pieces []rowPiece, patch *rep
 		if keysPart, err = keysAt(ctx, patch.ds, append(aroundCuts(cutsPart), endsPart...), st); err != nil {
 			return err
 		}
-		if err := checkCuts(keysPart, cutsPart, "part "+patch.path); err != nil {
+		if err := checkCuts(keysPart, cutsPart, func(int64) string { return patch.path }); err != nil {
 			return err
 		}
 	}
@@ -488,11 +490,13 @@ func aroundCuts(cuts []int64) []int64 {
 }
 
 // checkCuts requires the rows on both sides of each cut to have distinct
-// keys: the cut begins a group of equal keys.
-func checkCuts(keys map[int64][]byte, cuts []int64, where string) error {
+// keys: the cut begins a group of equal keys. Spans select whole groups,
+// so equal keys there mean that the file holding the cut, part names it,
+// breaks the order its pages and bounds gave the reader (PART-8).
+func checkCuts(keys map[int64][]byte, cuts []int64, part func(cut int64) string) error {
 	for _, c := range cuts {
 		if bytes.Equal(keys[c-1], keys[c]) {
-			return fmt.Errorf("seekparquet: the cut before row %d of %s divides a group of equal keys", c, where)
+			return refusePart(CodeBoundsMismatch, part(c), -1, "the cut before row %d divides a group of equal keys (PART-8)", c)
 		}
 	}
 	return nil
