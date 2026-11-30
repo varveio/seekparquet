@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"math"
 	"slices"
+	"sort"
 	"unicode/utf8"
 
 	"github.com/varveio/seekparquet/go/internal/manifest"
@@ -37,20 +38,26 @@ type Replacement struct {
 // select whole groups of equal keys, so no cut divides a group (PART-8).
 //
 // rep.Path is a path relative to the dataset root, valid UTF-8 and valid as
-// a part path (PART-1), not named by any entry of d's manifest, and opened
-// through the Source d was opened from; rep.SHA256 is empty or 64 lowercase
-// hexadecimal digits, and empty when rep.Path is; otherwise the request is
-// ErrInvalidRequest. The file must be a valid part file stamped with d's
-// schema id and key declaration and a format version d's manifest can hold,
-// or it is refused with a *RefusalError as a read would refuse it. When it
-// contributes rows, each of its top-level columns that a file the result
-// keeps from d also has must agree with that file's in physical type,
-// repetition and nesting (COL-5), or the request is refused with
-// inconsistent_column; this checks the footer of every file the result
-// keeps, as a read first touching it would. Every row of the file must lie
-// in some span, or the request is ErrInvalidRequest. An empty file leaves
-// every span empty. A result of more rows in all than a reader opens is
-// refused with an error wrapping ErrLimitExceeded (LimitDatasetRows).
+// a part path (PART-1), and opened through the Source d was opened from;
+// rep.SHA256 is empty or 64 lowercase hexadecimal digits, and empty when
+// rep.Path is; otherwise the request is ErrInvalidRequest. rep.Path may
+// name a file d's manifest already names, as a content-addressed name
+// does when the same rows replace the same span again, when every entry
+// naming it lies wholly inside the spans, so that the result's entries of
+// the file are the new ones only (PART-7), and the file's size and row
+// count, and its digest when both rep and those entries give one, agree
+// with those entries; otherwise the request is ErrInvalidRequest. The
+// file must be a valid part file stamped with d's schema id and key
+// declaration and a format version d's manifest can hold, or it is refused
+// with a *RefusalError as a read would refuse it. When it contributes
+// rows, each of its top-level columns that a file the result keeps from d
+// also has must agree with that file's in physical type, repetition and
+// nesting (COL-5), or the request is refused with inconsistent_column;
+// this checks the footer of every file the result keeps, as a read first
+// touching it would. Every row of the file must lie in some span, or the
+// request is ErrInvalidRequest. An empty file leaves every span empty. A
+// result of more rows in all than a reader opens is refused with an error
+// wrapping ErrLimitExceeded (LimitDatasetRows).
 //
 // For each span, d's rows in the span are dropped and the file's rows in
 // the span take their place; a span with no rows in the file is emptied.
@@ -100,6 +107,9 @@ func (d *Dataset) replaceSpans(ctx context.Context, spans []Span, rep Replacemen
 			return Manifest{}, err
 		}
 		defer patch.close()
+		if err := d.checkNamedReplacement(patch, dropped); err != nil {
+			return Manifest{}, err
+		}
 	}
 
 	pieces, err := d.replacedPieces(dropped, patch)
@@ -183,7 +193,8 @@ func keyInterval(sp *Span) (low, high []byte) {
 }
 
 // checkReplacement requires rep to be the zero Replacement, or a valid part
-// path that no entry of d names with an optional well-formed digest.
+// path with an optional well-formed digest. A path d's manifest names is
+// checked once the spans are planned (checkNamedReplacement).
 func (d *Dataset) checkReplacement(rep Replacement) error {
 	if rep.Path == "" {
 		if rep.SHA256 != "" {
@@ -200,10 +211,39 @@ func (d *Dataset) checkReplacement(rep Replacement) error {
 	if rep.SHA256 != "" && !manifest.IsSHA256(rep.SHA256) {
 		return invalidRequest("part %s: sha256 %q is not 64 lowercase hexadecimal digits", rep.Path, rep.SHA256)
 	}
-	for _, p := range d.meta.Parts {
-		if p.File.Path == rep.Path {
-			return invalidRequest("part %s is already in the manifest", rep.Path)
+	return nil
+}
+
+// checkNamedReplacement allows a replacement file that entries of d
+// already name only when the spans drop every one of those entries,
+// dropped being d's rows in each span, and the file agrees with them in
+// size, row count and, when both give one, digest; those entries agree
+// with each other (PART-7).
+func (d *Dataset) checkNamedReplacement(patch *replacement, dropped []rowRange) error {
+	named := -1
+	for j, e := range d.meta.Parts {
+		if e.File.Path != patch.path {
+			continue
 		}
+		start := d.r.parts[j].start
+		i := sort.Search(len(dropped), func(i int) bool { return dropped[i].end >= start+e.Rows })
+		if i == len(dropped) || dropped[i].start > start {
+			return invalidRequest("part %s is already in the manifest, in an entry outside the spans", patch.path)
+		}
+		named = j
+	}
+	if named < 0 {
+		return nil
+	}
+
+	file := d.meta.Parts[named].File
+	switch {
+	case file.Bytes != patch.size:
+		return invalidRequest("part %s is in the manifest with %d bytes, the file has %d", patch.path, file.Bytes, patch.size)
+	case file.Rows != patch.rows:
+		return invalidRequest("part %s is in the manifest with %d rows, the file has %d", patch.path, file.Rows, patch.rows)
+	case file.SHA256 != "" && patch.sha256 != "" && file.SHA256 != patch.sha256:
+		return invalidRequest("part %s is in the manifest with sha256 %s, the replacement gives %s", patch.path, file.SHA256, patch.sha256)
 	}
 	return nil
 }

@@ -14,6 +14,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -749,6 +750,44 @@ func TestReplaceSpansRowTotalLimit(t *testing.T) {
 	must(t, err)
 	if len(got.Parts) != 2 || got.Parts[1].File.Path != "patch/c" {
 		t.Fatalf("parts: %+v", got.Parts)
+	}
+}
+
+// TestReplaceSpansSameFileAgain: a replacement may name a file the
+// manifest already names when every entry naming it lies wholly inside
+// the spans, and the file's size, rows and digest agree with those
+// entries: replacing a span with a file and then the same span with the
+// same file again gives the same entries. A file named by an entry outside
+// the spans, or whose digest differs, is refused.
+func TestReplaceSpansSameFileAgain(t *testing.T) {
+	dir, _ := writeReplaceDataset(t, false, evenKeys(0, 40), evenKeys(40, 80))
+	writePatch(t, dir, "patch/p", false, "", []string{"k00011", "k00051"})
+	d := open(t, dir, OpenOptions{})
+	spans := []Span{keySpan(10, 12), keySpan(50, 52)}
+	sum := strings.Repeat("0123456789abcdef", 4)
+	first, err := d.ReplaceSpans(ctx, spans, Replacement{Path: "patch/p", SHA256: sum}, nil)
+	must(t, err)
+	d = reopenReplaced(t, dir, d, first)
+	defer d.Close()
+
+	again, err := d.ReplaceSpans(ctx, spans, Replacement{Path: "patch/p", SHA256: sum}, nil)
+	must(t, err)
+	if !reflect.DeepEqual(again.Parts, first.Parts) {
+		t.Fatalf("again:\n %+v\nfirst:\n %+v", again.Parts, first.Parts)
+	}
+
+	// Another digest for the same file.
+	other := strings.Repeat("f", 64)
+	if _, err := d.ReplaceSpans(ctx, spans, Replacement{Path: "patch/p", SHA256: other}, nil); !errors.Is(err, ErrInvalidRequest) ||
+		!strings.Contains(err.Error(), "sha256") {
+		t.Fatalf("another digest: %v", err)
+	}
+	// The file rewritten with rows of the first span only: one of its
+	// entries lies outside the spans.
+	writePatch(t, dir, "patch/p", false, "", []string{"k00011", "k00013"})
+	if _, err := d.ReplaceSpans(ctx, []Span{keySpan(10, 14)}, Replacement{Path: "patch/p"}, nil); !errors.Is(err, ErrInvalidRequest) ||
+		!strings.Contains(err.Error(), "outside the spans") {
+		t.Fatalf("an entry outside the spans: %v", err)
 	}
 }
 

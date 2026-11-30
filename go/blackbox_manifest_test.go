@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	seekparquet "github.com/varveio/seekparquet/go"
@@ -420,7 +421,6 @@ func TestBlackboxReplaceSpansRequests(t *testing.T) {
 		{"spans overlap", []seekparquet.Span{{Start: []byte("k0"), End: []byte("k13")}, {Start: []byte("k12"), End: []byte("k2")}}, part},
 		{"a span that selects no key", []seekparquet.Span{{Start: []byte("k1"), End: []byte("k1")}}, part},
 		{"a part row outside every span", []seekparquet.Span{seekparquet.PrefixSpan([]byte("k05"))}, part},
-		{"a part already in the manifest", []seekparquet.Span{{}}, "data/u.parquet"},
 		{"an invalid part path", []seekparquet.Span{{}}, "../v.parquet"},
 	} {
 		t.Run(tc.desc, func(t *testing.T) {
@@ -429,6 +429,15 @@ func TestBlackboxReplaceSpansRequests(t *testing.T) {
 				t.Errorf("err %v, want ErrInvalidRequest", err)
 			}
 		})
+	}
+	// A part the manifest names may replace the rows of all its entries,
+	// itself among them: the entry comes back as it was.
+	same, err := d.ReplaceSpans(ctx, []seekparquet.Span{{}}, seekparquet.Replacement{Path: "data/u.parquet"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(same.Parts) != 1 || !reflect.DeepEqual(same.Parts[0], d.Metadata().Parts[0]) {
+		t.Fatalf("replacing a part with itself: %+v", same.Parts)
 	}
 	// A valid request after the refusals: two spans, rows inserted where
 	// there were none and where there were.
