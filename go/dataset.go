@@ -28,8 +28,8 @@ type Version struct {
 }
 
 // SupportedVersions returns the version pairs this package reads (VER-1):
-// format_version 0 with draft_revision 1. Every other pair is refused with
-// unsupported_version.
+// format_version 0 with draft_revision 1 or 2. Every other pair is refused
+// with unsupported_version.
 func SupportedVersions() []Version {
 	out := make([]Version, len(manifest.Supported))
 	for i, v := range manifest.Supported {

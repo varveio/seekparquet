@@ -8,9 +8,11 @@ import "github.com/varveio/seekparquet/go/internal/manifest"
 // Format is the manifest's "format" member (MAN-4).
 const Format = manifest.Format
 
-// FormatVersion and DraftRevision are the version this package reads and
-// writes (§9): format 1, draft revision 1, which files carry as
-// format_version 0 and draft_revision 1 until the format is final.
+// FormatVersion and DraftRevision are the version this package writes
+// (§9): format 1, draft revision 1, which files carry as format_version 0
+// and draft_revision 1 until the format is final. A manifest with sliced
+// entries is draft revision 2. SupportedVersions lists the versions this
+// package reads.
 const (
 	FormatVersion int64 = 0
 	DraftRevision int64 = 1

@@ -5,6 +5,23 @@ versioning; while it is v0, minor versions may change the API.
 
 ## Unreleased
 
+Reads format 1, draft revision 2 (on disk `format_version` 0, `draft_revision` 2), from
+[proposal 0002](../spec/proposals/0002-row-range-entries.md), as well as draft revision 1. Revision 2 adds sliced
+entries: a manifest entry may select a range of its file's rows (PART-6 to PART-8). `SupportedVersions` lists
+both revisions, and the conformance adapter's hello does too.
+
+### Added
+
+- Sliced entries: `PartInfo.FirstRow` and `PartInfo.FileRows` select the file's rows `FirstRow` to
+  `FirstRow+Rows` of `FileRows`; `FileRows` 0 is an entry of the whole file. `ParseManifest` and
+  `MarshalManifest` read and write them as `first_row` and `file_rows`. A file several entries name is opened
+  and checked once.
+- `OpenOptions.Manifest` and `ValidateOptions.Manifest` open or validate the manifest at another path under the
+  root; empty means `manifest.json`. A `ManifestReader` reads `manifest.json` only.
+- `Dataset.ReplaceRanges` returns the dataset's manifest with the rows of each key span replaced by the rows of
+  one part file in that span. It reads the part's footer and key pages, no value page, and writes nothing:
+  store the result with `MarshalManifest`.
+
 ## v0.3.0 (2026-11-27)
 
 Changes since `go/v0.2.0`. Implements format 1, draft revision 1 (on disk `format_version` 0,
