@@ -446,3 +446,48 @@ func TestBlackboxReplaceSpansRequests(t *testing.T) {
 	want = append(want, u[13:]...)
 	bbCheckDataset(t, f.root, "m/next.json", want, "replace k05 and [k12,k13)")
 }
+
+// TestValidateDigestWalksEntries: the digest level of a manifest whose
+// entries declare no digest allocates as many times beyond parsing it for
+// many entries as for few, within the parser's own variation of a few
+// allocations: it collects nothing of the entries to skip them. The race
+// detector varies the parser's allocations further.
+func TestValidateDigestWalksEntries(t *testing.T) {
+	if raceEnabled {
+		t.Skip("allocation counts vary under the race detector")
+	}
+	ctx := context.Background()
+	beyondParsing := func(n int) float64 {
+		m := seekparquet.Manifest{Key: seekparquet.Key{Column: "key", Unique: true}, SchemaID: "s",
+			Version: seekparquet.Version{FormatVersion: seekparquet.FormatVersion, DraftRevision: seekparquet.DraftRevision}}
+		for i := range n {
+			key := fmt.Appendf(nil, "k%05d", i)
+			m.Parts = append(m.Parts, seekparquet.PartEntry{File: seekparquet.PartFile{Path: fmt.Sprintf("data/p%05d.parquet", i), Rows: 1, Bytes: 1},
+				Rows: 1, MinKey: key, MaxKey: key})
+		}
+		raw, err := seekparquet.MarshalManifest(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, seekparquet.ManifestName), raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		opt := seekparquet.ValidateOptions{Level: seekparquet.LevelDigest, Limits: seekparquet.Limits{Parts: n}}
+		validating := testing.AllocsPerRun(5, func() {
+			if report, err := seekparquet.ValidateDir(ctx, dir, opt); err != nil || report.Result() != seekparquet.ResultComplete {
+				t.Fatalf("%v: %+v", err, report)
+			}
+		})
+		parsing := testing.AllocsPerRun(5, func() {
+			if _, err := seekparquet.ParseManifest(raw, opt.Limits); err != nil {
+				t.Fatal(err)
+			}
+		})
+		return validating - parsing
+	}
+	if few, many := beyondParsing(100), beyondParsing(3200); many > few+4 {
+		t.Fatalf("beyond parsing the manifest, %v allocations for 100 entries and %v for 3200", few, many)
+	}
+}
