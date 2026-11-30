@@ -192,6 +192,99 @@ type pageLog struct {
 	// memo holds the raw key pages the request read, so that it reads
 	// none twice.
 	memo pageMemo
+	// held are the key pages of shared files the request decoded last, nil
+	// until it decodes one (heldPages).
+	held *heldPages
+}
+
+// heldPages are the key pages a request decoded last of files that several
+// parts name, at most one a file and two in all, decoded and checked
+// (chunk.checkKeyPage, dataFile.checkPageEnds). The parts of such a file
+// that select rows of one key page follow each other in a scan, or
+// alternate with the parts of another file: the walker of the next part
+// takes the page from here instead of decoding and checking it again, and
+// clips it to its own rows, so a page is decoded once however many parts
+// select rows of it. More than two files whose parts alternate on the same
+// pages decode them again. Nothing is kept beyond the request. Only the
+// request's goroutine uses it.
+type heldPages struct {
+	slots [2]heldPage
+	clock uint64
+}
+
+// heldPage is one held key page: page of a physical row group of file,
+// none when page is negative. scratch is the scratch its keys lie in, which
+// the next page decoded into that scratch overwrites, nil when they have
+// storage of their own.
+type heldPage struct {
+	file     *dataFile
+	physical int
+	page     int
+	keys     pageKeys
+	scratch  *pageScratch
+	used     uint64
+}
+
+// heldSlot returns the slot for a page of file f: the one that holds, or
+// last held, a page of f, else one never used, else the one used least
+// recently. It marks the slot used.
+func (l *pageLog) heldSlot(f *dataFile) int {
+	if l.held == nil {
+		l.held = &heldPages{slots: [2]heldPage{{page: -1}, {page: -1}}}
+	}
+	h := l.held
+	slot := 0
+	for i := range h.slots {
+		if h.slots[i].file == f {
+			slot = i
+			break
+		}
+		if h.slots[i].used < h.slots[slot].used {
+			slot = i
+		}
+	}
+	h.clock++
+	h.slots[slot].used = h.clock
+	return slot
+}
+
+// heldKeys returns key page i of a physical row group of f when the log
+// holds it, for a walker that decodes into a scratch of the request's scan
+// (scratch) or keeps the pages it decodes: the latter takes only a page
+// with storage of its own.
+func (l *pageLog) heldKeys(f *dataFile, physical, i int, scratch bool) (pageKeys, bool) {
+	if l == nil || l.held == nil {
+		return pageKeys{}, false
+	}
+	for j := range l.held.slots {
+		h := &l.held.slots[j]
+		if h.file == f && h.physical == physical && h.page == i && (h.scratch == nil || scratch) {
+			l.held.clock++
+			h.used = l.held.clock
+			return h.keys, true
+		}
+	}
+	return pageKeys{}, false
+}
+
+// hold keeps keys, the decoded and checked key page i of a physical row
+// group of f, in slot; scratch is the scratch they lie in, nil for none.
+func (l *pageLog) hold(slot int, f *dataFile, physical, i int, keys pageKeys, scratch *pageScratch) {
+	h := &l.held.slots[slot]
+	h.file, h.physical, h.page, h.keys, h.scratch = f, physical, i, keys, scratch
+}
+
+// unhold forgets the pages held in scratch, which is about to be
+// overwritten.
+func (l *pageLog) unhold(scratch *pageScratch) {
+	if l == nil || l.held == nil || scratch == nil {
+		return
+	}
+	for j := range l.held.slots {
+		if h := &l.held.slots[j]; h.scratch == scratch {
+			h.page, h.keys, h.scratch = -1, pageKeys{}, nil
+		}
+	}
 }
 
 // requestMemoBytes bounds the raw key pages one request keeps (pageMemo).
