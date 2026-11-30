@@ -327,6 +327,10 @@ func (r *reader) cut(key []byte, inclusive bool) (ordinal int64, ok bool) {
 	return 0, false
 }
 
+// testPriced, when set by a test, is called for each row group a plan
+// prices (planColumns).
+var testPriced func()
+
 // planColumns checks every part holding a row of the plan and prices the
 // projected bytes (groupBytes.price), keeping each group's page locations
 // for selectRows: those the Dataset keeps (Limits.OffsetIndexMemory) are
@@ -374,6 +378,9 @@ func (plan *Plan) planColumns(ctx context.Context, st *ReadStats) error {
 					}
 					// Price while this group's locations are transient, then
 					// discard unkept locations before retaining it and loading more.
+					if testPriced != nil {
+						testPriced()
+					}
 					gb.price(plan.spans)
 					plan.bytes += gb.bytes
 					plan.partial = plan.partial || gb.partial

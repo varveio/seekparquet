@@ -82,3 +82,43 @@ func TestSlicedScanDecodesPageOnce(t *testing.T) {
 		}
 	}
 }
+
+// TestSlicedFoldAdmissionPricesEachPartOnce: a fold with a value budget
+// admits a span part by part, pricing the rows it has reached. Each step
+// prices the part it reaches, not every part before it again: one span
+// over n entries prices n row groups, not n*n/2.
+func TestSlicedFoldAdmissionPricesEachPartOnce(t *testing.T) {
+	priced := func(n int) (count, sum int64) {
+		ds := onePageEntries(t, n, 1)
+		d := open(t, ds.dir, OpenOptions{ManifestPath: ds.manifest})
+		must(t, d.Verify(ctx, nil))
+		testPriced = func() { count++ }
+		defer func() { testPriced = nil }()
+		total := Fold[int64]{
+			Columns: []string{"size"},
+			Add: func(acc *int64, rows *ValueBatch) error {
+				for i := range rows.Len() {
+					*acc += rows.Column(0).Int64(i)
+				}
+				return nil
+			},
+			Merge: func(into, from *int64) { *into += *from },
+		}
+		out, err := FoldRows(ctx, d, []RowSpan{d.r.rowSpan(0, int64(n))}, total, FoldOptions{ValueBudgetBytes: 1 << 40}, nil)
+		must(t, err)
+		if len(out) != 1 || out[0].Status != FoldExact {
+			t.Fatalf("the fold over %d entries is %+v", n, out)
+		}
+		return count, out[0].Value
+	}
+	a, sumA := priced(100)
+	b, sumB := priced(200)
+	t.Logf("row groups priced: %d for 100 entries, %d for 200", a, b)
+	// The rows' sizes are 0 to n-1 (slicedGroups).
+	if sumA != 99*100/2 || sumB != 199*200/2 {
+		t.Fatalf("the folds sum %d and %d", sumA, sumB)
+	}
+	if a > 2*100 || b > 2*200 {
+		t.Fatalf("row groups priced: %d for 100 entries, %d for 200, want at most two an entry", a, b)
+	}
+}
