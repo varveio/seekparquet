@@ -174,9 +174,9 @@ stay unchanged after they are read.
 
 | | Reading | Verify | Validation |
 |---|---|---|---|
-| What | what each read touches | every part's footer; each non-empty row group's key page index and first key page, and each part's last key page; each part's first and last key against the manifest | the scope of the level asked for |
+| What | what each read touches | the footer of every part file, once however many entries name it; for each non-empty row group a part selects rows of, its key page index and the key page of the part's first row in it, and the key page of each part's last row; each part's first and last key against the manifest, and, of an entry that selects a row range of its file, the rows just outside that range | the scope of the level asked for |
 | When it runs | as you read | when you call Go `Dataset.Verify` or Java `Dataset.verify` (implementation behavior; [CHECK-3](../../spec/format-1.md#check-3) makes it optional) | when you run it |
-| Reads | what the read needs | one footer per part not yet checked, plus key page indexes and a few key pages per row group; reuses prior checks and cached metadata | structural: metadata and page headers; profile: every key page; full: every page; digest: every part with a declared digest, whole |
+| Reads | what the read needs | one footer per part file not yet checked, however many entries name it, plus key page indexes and a few key pages per row group; reuses prior checks and cached metadata | structural: metadata and page headers; profile: every key page; full: every page; digest: every part with a declared digest, whole |
 | Languages | Go, Java | Go, Java | Go |
 
 A successful read does not certify the rows it skipped ([CHECK-4](../../spec/format-1.md#check-4)). Neither
