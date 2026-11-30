@@ -791,6 +791,41 @@ func TestReplaceSpansSameFileAgain(t *testing.T) {
 	}
 }
 
+// TestReplaceSpansSameFileAdjacentSpans: an entry of the file that the
+// first call joined from the pieces of adjacent spans is covered by those
+// spans together, so the same call again succeeds; spans with a gap over
+// the entry do not cover it.
+func TestReplaceSpansSameFileAdjacentSpans(t *testing.T) {
+	dir, _ := writeReplaceDataset(t, false)
+	writePatch(t, dir, "p", false, "", []string{"a", "b"})
+	d := open(t, dir, OpenOptions{})
+	spans := []Span{{Start: []byte("a"), End: []byte("b")}, {Start: []byte("b"), End: []byte("c")}}
+	first, err := d.ReplaceSpans(ctx, spans, Replacement{Path: "p"}, nil)
+	must(t, err)
+	if len(first.Parts) != 1 || first.Parts[0].Sliced() {
+		t.Fatalf("the first call's entries: %+v", first.Parts)
+	}
+	d = reopenReplaced(t, dir, d, first)
+	defer d.Close()
+
+	again, err := d.ReplaceSpans(ctx, spans, Replacement{Path: "p"}, nil)
+	must(t, err)
+	if !reflect.DeepEqual(again.Parts, first.Parts) {
+		t.Fatalf("again:\n %+v\nfirst:\n %+v", again.Parts, first.Parts)
+	}
+
+	// The file replaced by one of keys a and c, which spans with a gap at
+	// b hold, though they leave the entry's row b. The Dataset keeps its
+	// handle of the file it checked.
+	must(t, os.Remove(filepath.Join(dir, "p")))
+	writePatch(t, dir, "p", false, "", []string{"a", "c"})
+	gap := []Span{{Start: []byte("a"), End: []byte("b")}, {Start: []byte("b"), StartExclusive: true, End: []byte("d")}}
+	if _, err := d.ReplaceSpans(ctx, gap, Replacement{Path: "p"}, nil); !errors.Is(err, ErrInvalidRequest) ||
+		!strings.Contains(err.Error(), "outside the spans") {
+		t.Fatalf("spans with a gap over the entry: %v", err)
+	}
+}
+
 // TestReplaceSpansNamedEmptyPatch replaces spans with a named part file
 // of no rows: the spans are emptied and the part is named by no entry.
 func TestReplaceSpansNamedEmptyPatch(t *testing.T) {

@@ -226,8 +226,7 @@ func (d *Dataset) checkNamedReplacement(patch *replacement, dropped []rowRange) 
 			continue
 		}
 		start := d.r.parts[j].start
-		i := sort.Search(len(dropped), func(i int) bool { return dropped[i].end >= start+e.Rows })
-		if i == len(dropped) || dropped[i].start > start {
+		if !covered(dropped, start, start+e.Rows) {
 			return invalidRequest("part %s is already in the manifest, in an entry outside the spans", patch.path)
 		}
 		named = j
@@ -246,6 +245,22 @@ func (d *Dataset) checkNamedReplacement(patch *replacement, dropped []rowRange) 
 		return invalidRequest("part %s is in the manifest with sha256 %s, the replacement gives %s", patch.path, file.SHA256, patch.sha256)
 	}
 	return nil
+}
+
+// covered reports whether the ascending, disjoint ranges hold every row of
+// [lo, hi): adjacent ranges together hold an entry an earlier replacement
+// joined from their pieces.
+func covered(ranges []rowRange, lo, hi int64) bool {
+	i := sort.Search(len(ranges), func(i int) bool { return ranges[i].end > lo })
+	if i == len(ranges) || ranges[i].start > lo {
+		return false
+	}
+	for ; ranges[i].end < hi; i++ {
+		if i+1 == len(ranges) || ranges[i+1].start != ranges[i].end {
+			return false
+		}
+	}
+	return true
 }
 
 // spanRows plans spans on ds and returns the rows of each, in span order,
