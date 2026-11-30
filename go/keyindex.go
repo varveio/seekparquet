@@ -208,10 +208,8 @@ type pageLog struct {
 //
 // A page is held from its decoding until the walker of the last part that
 // begins on it takes it, or a later page of its file is held, or the
-// request ends. The pages held are bounded: their decoded bytes together
-// stay within requestMemoBytes, an allowance of their own beside the raw
-// pages' (pageMemo); a page that does not fit is not held, unless none is,
-// and the parts after it decode it again. Only the request's goroutine
+// request ends, within the allowance of holdFits: a page that does not fit
+// is decoded again by the parts after it. Only the request's goroutine
 // uses it.
 type heldPages struct {
 	pages map[*dataFile]heldPage
@@ -251,7 +249,7 @@ func (l *pageLog) hold(f *dataFile, physical, i int, keys pageKeys) {
 	l.release(f)
 	h := l.held
 	size := int64(len(keys.data)) + 4*int64(len(keys.offsets)+len(keys.indexes))
-	if size > requestMemoBytes-h.bytes && len(h.pages) > 0 {
+	if !holdFits(size, h.bytes, len(h.pages)) {
 		return
 	}
 	h.pages[f] = heldPage{physical: physical, page: i, keys: keys, size: size}
@@ -269,8 +267,29 @@ func (l *pageLog) release(f *dataFile) {
 	}
 }
 
-// requestMemoBytes bounds the raw key pages one request keeps (pageMemo).
+// requestMemoBytes bounds the raw key pages one request keeps (pageMemo),
+// and each of the three things a request or a build holds for the later
+// parts of files that several parts name (holdFits).
 const requestMemoBytes = 4 << 20
+
+// holdFits is the one rule of what is held for the later parts of a file
+// that several parts name, so that a page, an index or a chunk they share
+// is decoded, loaded or opened once and not once a part:
+//
+//   - the decoded key pages of a request (heldPages),
+//   - the key page indexes of a build of the list index (listBuild),
+//   - the open projected chunks of a read (openChunks).
+//
+// Each is held for a file from its first use to the last part that can use
+// it (part.usedAfter), and each has an allowance of its own of
+// requestMemoBytes: size more bytes fit when the n things held, of held
+// bytes, leave room for them, or when nothing is held, so that one thing
+// is always kept, whatever its size. What does not fit is not held, and
+// the part after it decodes, loads or opens it again: slower, with the
+// same result. A file of one part holds nothing.
+func holdFits(size, held int64, n int) bool {
+	return size <= requestMemoBytes-held || n == 0
+}
 
 // pageMemo holds the raw extents of key pages one request read, by part
 // and extent: a page read again by the same request is taken from it, then

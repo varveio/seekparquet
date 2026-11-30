@@ -383,10 +383,8 @@ func (r *reader) buildWindows(w *windows, g groupRef, groups int64) {
 // part, without the Dataset keeping it. For each file several parts name
 // it holds the index of the row group in which a later part of the file
 // begins (part.usedAfter), from its loading until the last such part took
-// it, and the key pages decoded for later parts likewise (heldPages). The
-// indexes held stay within requestMemoBytes together; one that does not
-// fit is not held, unless none is, and the next part loads it again. It is
-// build scratch, dropped with the build.
+// it, within the allowance of holdFits, and the key pages decoded for later
+// parts likewise (heldPages). It is build scratch, dropped with the build.
 type listBuild struct {
 	mu      sync.Mutex
 	indexes map[*dataFile]builtIndex
@@ -435,7 +433,7 @@ func (b *listBuild) keyIndex(ctx context.Context, p *part, physical int, st *Rea
 		b.bytes -= e.index.size
 		delete(b.indexes, f)
 	}
-	if index.size <= requestMemoBytes-b.bytes || len(b.indexes) == 0 {
+	if holdFits(index.size, b.bytes, len(b.indexes)) {
 		if b.indexes == nil {
 			b.indexes = map[*dataFile]builtIndex{}
 		}

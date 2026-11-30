@@ -1416,10 +1416,9 @@ type columnPages struct {
 // not the read's scratch, so that the page they hold stays valid while the
 // read is on another file. When the read leaves them they are kept, for
 // that part to read on from where they are, and dropped when the last such
-// part leaves them. The chunks kept are bounded: the pages and dictionaries
-// they hold stay within requestMemoBytes together; a set that does not fit
-// is not kept, unless none is, and the part after it opens the chunks
-// again. A file of one part keeps nothing, and reads into the scratch.
+// part leaves them, within the allowance of holdFits for the pages and
+// dictionaries they hold. A file of one part keeps nothing, and reads into
+// the scratch.
 type openChunks struct {
 	// part is the part the read is on, nil for none, physical its row
 	// group, and owned whether its chunks are.
@@ -1480,7 +1479,7 @@ func (o *openChunks) leave(pages []*columnPages) {
 			}
 		}
 	}
-	if size > requestMemoBytes-o.bytes && len(o.kept) > 0 {
+	if !holdFits(size, o.bytes, len(o.kept)) {
 		return
 	}
 	if o.kept == nil {
