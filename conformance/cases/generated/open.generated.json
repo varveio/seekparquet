@@ -267,6 +267,42 @@
       }
     },
     {
+      "id": "open/sliced-stamped-2",
+      "description": "Draft revision 2 manifest with parts stamped 2 and 1: data/x.parquet (stamped 2) in entries of rows 1-3 and 6-8 of 10 (rows 0, 4-5 and 9 are no rows of the dataset), cut inside two-row pages of one row group, and the unsliced data/y.parquet (stamped 1) between them.",
+      "family": "open/valid-dataset",
+      "requirements": [
+        "CHECK-1",
+        "LAYOUT-1",
+        "MAN-1",
+        "MAN-3"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "ok"
+      }
+    },
+    {
+      "id": "open/revision-2-unsliced",
+      "description": "Draft revision 2 manifest without a sliced entry: data/p.parquet stamped 2, then data/q.parquet stamped 1, each selected whole.",
+      "family": "open/valid-dataset",
+      "requirements": [
+        "CHECK-1",
+        "LAYOUT-1",
+        "MAN-1",
+        "MAN-3"
+      ],
+      "dataset": "datasets/revision-2-unsliced",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "ok"
+      }
+    },
+    {
       "id": "open/truncated-bounds",
       "description": "binary-keys with every key-page bound longer than 16 bytes shortened conservatively (lower bounds to a 16-byte prefix, upper bounds to an incremented prefix, except that an upper bound whose first 16 bytes are all 0xFF is kept full). Adjacent page bounds overlap. Row group 1 of part 0 is marked UNORDERED.",
       "family": "open/valid-dataset",

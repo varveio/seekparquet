@@ -459,6 +459,58 @@
       }
     },
     {
+      "id": "validate-profile/sliced-stamped-2",
+      "family": "validate-profile/valid-dataset",
+      "requirements": [
+        "VAL-1"
+      ],
+      "requires": [
+        "validate:profile"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "validate",
+        "level": "profile"
+      },
+      "expect": {
+        "status": "ok",
+        "levels": {
+          "structural": {
+            "result": "complete"
+          },
+          "profile": {
+            "result": "complete"
+          }
+        }
+      }
+    },
+    {
+      "id": "validate-profile/revision-2-unsliced",
+      "family": "validate-profile/valid-dataset",
+      "requirements": [
+        "VAL-1"
+      ],
+      "requires": [
+        "validate:profile"
+      ],
+      "dataset": "datasets/revision-2-unsliced",
+      "request": {
+        "op": "validate",
+        "level": "profile"
+      },
+      "expect": {
+        "status": "ok",
+        "levels": {
+          "structural": {
+            "result": "complete"
+          },
+          "profile": {
+            "result": "complete"
+          }
+        }
+      }
+    },
+    {
       "id": "validate-profile/truncated-bounds",
       "family": "validate-profile/valid-dataset",
       "requirements": [
@@ -1268,6 +1320,129 @@
           "profile": {
             "result": "failed",
             "code": "key_order"
+          }
+        }
+      }
+    },
+    {
+      "id": "validate-profile/sliced-min-key-differs",
+      "description": "Part 2's min key is logs/04/, below its first selected key logs/04/f0 (and above part 1's max key and data/a.parquet's unselected row 11, logs/03/f2).",
+      "family": "validate-profile/fault-at-lowest-level",
+      "fault_id": "sliced-min-key-differs",
+      "requirements": [
+        "PART-3",
+        "CHECK-2",
+        "VAL-1"
+      ],
+      "requires": [
+        "validate:profile"
+      ],
+      "dataset": "datasets/invalid/sliced-min-key-differs",
+      "request": {
+        "op": "validate",
+        "level": "profile"
+      },
+      "expect": {
+        "status": "ok",
+        "levels": {
+          "structural": {
+            "result": "complete"
+          },
+          "profile": {
+            "result": "failed",
+            "code": "bounds_mismatch"
+          }
+        }
+      }
+    },
+    {
+      "id": "validate-profile/sliced-max-key-differs",
+      "description": "Part 0's max key is logs/03/f0x, below its last selected key logs/03/f1 (and above its first key, and below data/a.parquet's unselected row 11, logs/03/f2).",
+      "family": "validate-profile/fault-at-lowest-level",
+      "fault_id": "sliced-max-key-differs",
+      "requirements": [
+        "PART-3",
+        "CHECK-2",
+        "VAL-1"
+      ],
+      "requires": [
+        "validate:profile"
+      ],
+      "dataset": "datasets/invalid/sliced-max-key-differs",
+      "request": {
+        "op": "validate",
+        "level": "profile"
+      },
+      "expect": {
+        "status": "ok",
+        "levels": {
+          "structural": {
+            "result": "complete"
+          },
+          "profile": {
+            "result": "failed",
+            "code": "bounds_mismatch"
+          }
+        }
+      }
+    },
+    {
+      "id": "validate-profile/sliced-cut-in-group-start",
+      "description": "Part 3 selects rows 7-10 of data/r.parquet (d d e e): row 6, also d, is outside it, in the same two-row key page as row 7. Bounds are exact.",
+      "family": "validate-profile/fault-at-lowest-level",
+      "fault_id": "sliced-cut-in-group-start",
+      "requirements": [
+        "PART-8",
+        "CHECK-2",
+        "VAL-1"
+      ],
+      "requires": [
+        "validate:profile"
+      ],
+      "dataset": "datasets/invalid/sliced-cut-in-group-start",
+      "request": {
+        "op": "validate",
+        "level": "profile"
+      },
+      "expect": {
+        "status": "ok",
+        "levels": {
+          "structural": {
+            "result": "complete"
+          },
+          "profile": {
+            "result": "failed",
+            "code": "bounds_mismatch"
+          }
+        }
+      }
+    },
+    {
+      "id": "validate-profile/sliced-cut-in-group-end",
+      "description": "Part 3 selects rows 6-9 of data/r.parquet (d d d e): row 10, also e, is outside it, on the next key page (rows 8-9 and 10-11 are separate pages). Bounds are exact.",
+      "family": "validate-profile/fault-at-lowest-level",
+      "fault_id": "sliced-cut-in-group-end",
+      "requirements": [
+        "PART-8",
+        "VAL-1"
+      ],
+      "requires": [
+        "validate:profile"
+      ],
+      "dataset": "datasets/invalid/sliced-cut-in-group-end",
+      "request": {
+        "op": "validate",
+        "level": "profile"
+      },
+      "expect": {
+        "status": "ok",
+        "levels": {
+          "structural": {
+            "result": "complete"
+          },
+          "profile": {
+            "result": "failed",
+            "code": "bounds_mismatch"
           }
         }
       }

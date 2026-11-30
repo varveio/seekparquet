@@ -2340,6 +2340,312 @@
         "CHECK-1"
       ],
       "location": "optional INT64 value leaf"
+    },
+    {
+      "id": "sliced-first-row-without-file-rows",
+      "dataset": "datasets/invalid/sliced-first-row-without-file-rows",
+      "reader_detect": "open",
+      "validation_level": "structural",
+      "codes": [
+        "invalid_manifest"
+      ],
+      "requirements": [
+        "PART-6",
+        "CHECK-1"
+      ],
+      "location": "manifest.json"
+    },
+    {
+      "id": "sliced-file-rows-without-first-row",
+      "dataset": "datasets/invalid/sliced-file-rows-without-first-row",
+      "reader_detect": "open",
+      "validation_level": "structural",
+      "codes": [
+        "invalid_manifest"
+      ],
+      "requirements": [
+        "PART-6",
+        "CHECK-1"
+      ],
+      "location": "manifest.json"
+    },
+    {
+      "id": "sliced-range-past-file-rows",
+      "dataset": "datasets/invalid/sliced-range-past-file-rows",
+      "reader_detect": "open",
+      "validation_level": "structural",
+      "codes": [
+        "invalid_manifest"
+      ],
+      "requirements": [
+        "PART-6",
+        "CHECK-1"
+      ],
+      "location": "manifest.json"
+    },
+    {
+      "id": "sliced-range-overflow",
+      "dataset": "datasets/invalid/sliced-range-overflow",
+      "reader_detect": "open",
+      "validation_level": "structural",
+      "codes": [
+        "invalid_manifest"
+      ],
+      "requirements": [
+        "PART-6",
+        "CHECK-1"
+      ],
+      "location": "manifest.json"
+    },
+    {
+      "id": "sliced-bytes-differ",
+      "dataset": "datasets/invalid/sliced-bytes-differ",
+      "reader_detect": "open",
+      "validation_level": "structural",
+      "codes": [
+        "invalid_manifest"
+      ],
+      "requirements": [
+        "PART-7",
+        "CHECK-1"
+      ],
+      "secondary_faults": [
+        {
+          "code": "part_mismatch",
+          "justification": "The edited entry no longer agrees with the file; a reader that checks part files on open (CHECK-1 allows it) may meet that first."
+        }
+      ],
+      "location": "manifest.json"
+    },
+    {
+      "id": "sliced-file-rows-differ",
+      "dataset": "datasets/invalid/sliced-file-rows-differ",
+      "reader_detect": "open",
+      "validation_level": "structural",
+      "codes": [
+        "invalid_manifest"
+      ],
+      "requirements": [
+        "PART-7",
+        "CHECK-1"
+      ],
+      "secondary_faults": [
+        {
+          "code": "part_mismatch",
+          "justification": "The edited entry no longer agrees with the file; a reader that checks part files on open (CHECK-1 allows it) may meet that first."
+        }
+      ],
+      "location": "manifest.json"
+    },
+    {
+      "id": "sliced-sha256-partial",
+      "dataset": "datasets/invalid/sliced-sha256-partial",
+      "reader_detect": "open",
+      "validation_level": "structural",
+      "codes": [
+        "invalid_manifest"
+      ],
+      "requirements": [
+        "PART-7",
+        "CHECK-1"
+      ],
+      "location": "manifest.json"
+    },
+    {
+      "id": "sliced-sha256-differ",
+      "dataset": "datasets/invalid/sliced-sha256-differ",
+      "reader_detect": "open",
+      "validation_level": "structural",
+      "codes": [
+        "invalid_manifest"
+      ],
+      "requirements": [
+        "PART-7",
+        "CHECK-1"
+      ],
+      "secondary_faults": [
+        {
+          "code": "digest_mismatch",
+          "justification": "Two values cannot both be the file's digest: part 2's is wrong, which only validation at the digest level reads."
+        }
+      ],
+      "location": "manifest.json"
+    },
+    {
+      "id": "sliced-ranges-overlap",
+      "dataset": "datasets/invalid/sliced-ranges-overlap",
+      "reader_detect": "open",
+      "validation_level": "structural",
+      "codes": [
+        "invalid_manifest"
+      ],
+      "requirements": [
+        "PART-7",
+        "CHECK-1"
+      ],
+      "secondary_faults": [
+        {
+          "code": "bounds_mismatch",
+          "justification": "The bounds are left as they were, so the entry's declared rows no longer start and end at them; a reader that checks part files on open may meet that first."
+        }
+      ],
+      "location": "manifest.json"
+    },
+    {
+      "id": "sliced-ranges-descending",
+      "dataset": "datasets/invalid/sliced-ranges-descending",
+      "reader_detect": "open",
+      "validation_level": "structural",
+      "codes": [
+        "invalid_manifest"
+      ],
+      "requirements": [
+        "PART-7",
+        "CHECK-1"
+      ],
+      "secondary_faults": [
+        {
+          "code": "bounds_mismatch",
+          "justification": "The bounds are left as they were, so the entry's declared rows no longer start and end at them; a reader that checks part files on open may meet that first."
+        }
+      ],
+      "location": "manifest.json"
+    },
+    {
+      "id": "sliced-and-unsliced-path",
+      "dataset": "datasets/invalid/sliced-and-unsliced-path",
+      "reader_detect": "open",
+      "validation_level": "structural",
+      "codes": [
+        "invalid_manifest"
+      ],
+      "requirements": [
+        "PART-1",
+        "PART-7",
+        "CHECK-1"
+      ],
+      "secondary_faults": [
+        {
+          "code": "part_mismatch",
+          "justification": "An entry that is not sliced selects the whole file, whose 30 rows differ from the entry's rows 6; a reader that checks part files on open may meet that first."
+        },
+        {
+          "code": "bounds_mismatch",
+          "justification": "The whole file's first and last keys differ from the entry's bounds; a reader that checks part files on open may meet that first."
+        }
+      ],
+      "location": "manifest.json"
+    },
+    {
+      "id": "sliced-bounds-out-of-order",
+      "dataset": "datasets/invalid/sliced-bounds-out-of-order",
+      "reader_detect": "open",
+      "validation_level": "structural",
+      "codes": [
+        "invalid_manifest"
+      ],
+      "requirements": [
+        "PART-4",
+        "CHECK-1"
+      ],
+      "location": "manifest.json"
+    },
+    {
+      "id": "sliced-min-key-differs",
+      "dataset": "datasets/invalid/sliced-min-key-differs",
+      "reader_detect": "read",
+      "validation_level": "profile",
+      "codes": [
+        "bounds_mismatch"
+      ],
+      "requirements": [
+        "PART-3",
+        "CHECK-2"
+      ],
+      "location": "manifest.json"
+    },
+    {
+      "id": "sliced-max-key-differs",
+      "dataset": "datasets/invalid/sliced-max-key-differs",
+      "reader_detect": "read",
+      "validation_level": "profile",
+      "codes": [
+        "bounds_mismatch"
+      ],
+      "requirements": [
+        "PART-3",
+        "CHECK-2"
+      ],
+      "location": "manifest.json"
+    },
+    {
+      "id": "sliced-file-rows-footer-differs",
+      "dataset": "datasets/invalid/sliced-file-rows-footer-differs",
+      "reader_detect": "touch",
+      "validation_level": "structural",
+      "codes": [
+        "part_mismatch"
+      ],
+      "requirements": [
+        "CHECK-1"
+      ],
+      "location": "manifest.json (file_rows of data/a.parquet)"
+    },
+    {
+      "id": "sliced-stamp-revision-3",
+      "dataset": "datasets/invalid/sliced-stamp-revision-3",
+      "reader_detect": "touch",
+      "validation_level": "structural",
+      "codes": [
+        "stamp_mismatch"
+      ],
+      "requirements": [
+        "STAMP-1",
+        "STAMP-2",
+        "CHECK-1"
+      ],
+      "location": "data/c.parquet: footer key-value metadata"
+    },
+    {
+      "id": "sliced-entries-revision-1",
+      "dataset": "datasets/invalid/sliced-entries-revision-1",
+      "reader_detect": "open",
+      "validation_level": "structural",
+      "codes": [
+        "invalid_manifest"
+      ],
+      "requirements": [
+        "MAN-3",
+        "CHECK-1"
+      ],
+      "location": "manifest.json"
+    },
+    {
+      "id": "sliced-cut-in-group-start",
+      "dataset": "datasets/invalid/sliced-cut-in-group-start",
+      "reader_detect": "read",
+      "validation_level": "profile",
+      "codes": [
+        "bounds_mismatch"
+      ],
+      "requirements": [
+        "PART-8",
+        "CHECK-2"
+      ],
+      "location": "manifest.json (part 3's first_row): the cut lies inside a key page of data/r.parquet"
+    },
+    {
+      "id": "sliced-cut-in-group-end",
+      "dataset": "datasets/invalid/sliced-cut-in-group-end",
+      "reader_detect": "validate",
+      "validation_level": "profile",
+      "codes": [
+        "bounds_mismatch"
+      ],
+      "requirements": [
+        "PART-8"
+      ],
+      "location": "manifest.json (part 3's rows): the cut lies between two key pages of data/r.parquet, so a read need not decode the row after it"
     }
   ]
 }

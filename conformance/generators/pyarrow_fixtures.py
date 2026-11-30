@@ -718,10 +718,18 @@ def physical_values(tname, arr):
     return out
 
 
+def part_version(part, fault):
+    """The version a part is stamped with: a part's own stamp_revision (a draft revision 2 manifest accepts parts
+    stamped 1 or 2, STAMP-2), else the fault's version, else draft revision 1."""
+    if "stamp_revision" in part:
+        return (FORMAT_VERSION, part["stamp_revision"])
+    return fault.get("version", (FORMAT_VERSION, DRAFT_REVISION))
+
+
 def write_part(doc, part, fault=None) -> bytes:
     fault = fault or {}
     fields, arrays = build_table(doc, part, fault)
-    st = stamps_for(doc, fault.get("version", (FORMAT_VERSION, DRAFT_REVISION)), fault.get("stamps"))
+    st = stamps_for(doc, part_version(part, fault), fault.get("stamps"))
     schema = pa.schema(fields, metadata=st or None)
     table = pa.Table.from_arrays(arrays, schema=schema)
     w = part["writer"]
@@ -765,7 +773,7 @@ def assert_structure(data, doc, part, fault=None):
     assert len(rgs) == len(part["row_groups"]), "row group count"
     assert pf.meta.get(pm.FMD_NUM_ROWS) == len(part["rows"])
     kv = pf.kv()
-    want = stamps_for(doc, fault.get("version", (FORMAT_VERSION, DRAFT_REVISION)), fault.get("stamps"))
+    want = stamps_for(doc, part_version(part, fault), fault.get("stamps"))
     got = {k: v for k, v in kv.items() if k.startswith("seekparquet.")}
     assert got == want, f"stamps in footer {got} != {want}"
     leaves = pf.leaf_columns()
@@ -1005,9 +1013,43 @@ def def_sliced_repeated():
                         {"part": 0, "first_row": 6, "rows": 5}]}
 
 
+def def_sliced_stamped_2():
+    """A draft revision 2 manifest whose sliced file is stamped draft revision 2 and whose unsliced file is
+    stamped 1 (STAMP-2); the cuts fall inside key pages of one row group."""
+    keys = [b"k/%02d" % i for i in range(10)]
+    return {"dataset": "sliced-stamped-2",
+            "description": ("Draft revision 2 manifest with parts stamped 2 and 1: data/x.parquet (stamped 2) in "
+                            "entries of rows 1-3 and 6-8 of 10 (rows 0, 4-5 and 9 are no rows of the dataset), "
+                            "cut inside two-row pages of one row group, and the unsliced data/y.parquet (stamped 1) "
+                            "between them."),
+            "schema_id": "conformance/sliced/v1", "key_type": "binary",
+            "columns": [{"name": "size", "type": "int64", "nullable": False}],
+            "parts": [{"path": "data/x.parquet", "row_groups": [10], "writer": W(2), "stamp_revision": 2,
+                       "rows": [{"key_base64": b64e(k), "values": {"size": I(i)}} for i, k in enumerate(keys)]},
+                      {"path": "data/y.parquet", "row_groups": [2], "writer": W(2), "stamp_revision": 1,
+                       "rows": [{"key_base64": b64e(b"k/04x%d" % i), "values": {"size": I(100 + i)}}
+                                for i in range(2)]}],
+            "entries": [{"part": 0, "first_row": 1, "rows": 3}, {"part": 1}, {"part": 0, "first_row": 6, "rows": 3}]}
+
+
+def def_revision_2_unsliced():
+    """A draft revision 2 manifest with no sliced entry, its parts stamped 2 and 1 (VER-3: valid as revision 2,
+    and refused by a reader of revision 1 only)."""
+    return {"dataset": "revision-2-unsliced",
+            "description": ("Draft revision 2 manifest without a sliced entry: data/p.parquet stamped 2, then "
+                            "data/q.parquet stamped 1, each selected whole."),
+            "schema_id": "conformance/sliced/v1", "key_type": "binary",
+            "columns": [{"name": "size", "type": "int64", "nullable": False}],
+            "parts": [{"path": "data/p.parquet", "row_groups": [3], "writer": W(2), "stamp_revision": 2,
+                       "rows": [{"key_base64": b64e(b"p/%d" % i), "values": {"size": I(i)}} for i in range(3)]},
+                      {"path": "data/q.parquet", "row_groups": [2], "writer": W(2), "stamp_revision": 1,
+                       "rows": [{"key_base64": b64e(b"q/%d" % i), "values": {"size": I(10 + i)}} for i in range(2)]}],
+            "entries": [{"part": 0}, {"part": 1}]}
+
+
 VALID = [def_repeated, def_large_group, def_named_key, def_empty, def_basic, def_multipart, def_binary_keys, def_projection, def_delimiter, def_list_bounds,
          def_non_utf8_keys, def_annotated, def_encodings, def_optional_codecs, def_lz4_raw, def_brotli_key,
-         def_sliced, def_sliced_repeated]
+         def_sliced, def_sliced_repeated, def_sliced_stamped_2, def_revision_2_unsliced]
 
 
 def def_inconsistent_all():

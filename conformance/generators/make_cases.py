@@ -1164,7 +1164,9 @@ def rulings_group(lock, validators):
 # as starts, ends and lookups and must never be returned.
 SLICED = ["PART-6", "PART-7", "LAYOUT-1"]
 SLICED_UNSELECTED = {"sliced-entries": [b"logs/00/f0", b"logs/00/f1", b"logs/03/f2", b"logs/09/f0", b"logs/09/f2"],
-                     "sliced-repeated": [b"b", b"f"]}
+                     "sliced-repeated": [b"b", b"f"],
+                     "sliced-stamped-2": [b"k/00", b"k/04", b"k/05", b"k/09"],
+                     "revision-2-unsliced": []}
 
 
 def entry_bounds(name):
@@ -1186,7 +1188,7 @@ def sliced_range(g):
     R = ["RANGE-1"] + SLICED
     g.fam("sliced", "ranges and lookups over draft revision 2 sliced entries: probes at each entry's first and "
                     "last selected key, and at keys of rows no entry selects, which no result may contain")
-    for name in ("sliced-entries", "sliced-repeated"):
+    for name in SLICED_UNSELECTED:
         add(f"{name}/all", R + ["RANGE-2"], name, rq_range(columns=["size"]), "every selected row, in entry order")
         for i, (lo, hi) in enumerate(entry_bounds(name)):
             add(f"{name}/entry-{i}/start-at-first", R, name, rq_range(start=lo, limit=3))
@@ -1212,7 +1214,9 @@ def sliced_list(g):
     for name, prefix, delim, end in (("sliced-entries", b"", b"/", None), ("sliced-entries", b"logs/", b"/", None),
                                      ("sliced-entries", b"logs/03/", b"/", None), ("sliced-entries", b"logs/07", b"/", None),
                                      ("sliced-entries", b"logs/", b"/", b"logs/03/g"), ("sliced-entries", b"logs/09/", b"/", None),
-                                     ("sliced-repeated", b"", b"/", None), ("sliced-repeated", b"", b"x", None)):
+                                     ("sliced-repeated", b"", b"/", None), ("sliced-repeated", b"", b"x", None),
+                                     ("sliced-stamped-2", b"", b"/", None), ("sliced-stamped-2", b"k/0", b"x", None),
+                                     ("revision-2-unsliced", b"", b"/", None)):
         req = rq_list(prefix=prefix, delimiter=delim, end=end, columns=["size"])
         cid = f"{name}/{show(prefix) or 'root'}-{delim.hex()}" + (f"-end-{show(end)}" if end else "")
         g.add(cid, ["LIST-2", "LIST-3", "LIST-4"] + SLICED, name, run(oracle.Dataset.load(name), req), request=req)

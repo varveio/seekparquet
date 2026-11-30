@@ -7,7 +7,7 @@
     "requirements": "generators/requirements.txt"
   },
   "reproducibility": "Byte-reproducible with the pinned pyarrow on Python 3.13: generators/check_reproducible.py regenerates everything in a temporary directory and compares it with the checked-in files (pyarrow 26.0.1 footers carry no timestamps). If a future writer is not byte-reproducible, the checked-in bytes stay authoritative and STRUCTURE.txt must remain identical.",
-  "total_bytes": 880707,
+  "total_bytes": 1031814,
   "largest_file_bytes": 9285,
   "datasets": [
     {
@@ -602,6 +602,76 @@
           "path": "datasets/sliced-repeated/manifest.json",
           "bytes": 909,
           "sha256": "f30e73e1365fee042cb542d3f045e94f67c47e029117ea92c4acde174fdf8236",
+          "producer": "generators/pyarrow_fixtures.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-stamped-2",
+      "dir": "datasets/sliced-stamped-2",
+      "valid": true,
+      "description": "Draft revision 2 manifest with parts stamped 2 and 1: data/x.parquet (stamped 2) in entries of rows 1-3 and 6-8 of 10 (rows 0, 4-5 and 9 are no rows of the dataset), cut inside two-row pages of one row group, and the unsliced data/y.parquet (stamped 1) between them.",
+      "provenance": "native",
+      "producer": "pyarrow 26.0.1",
+      "rows": "generators/rows/sliced-stamped-2.json",
+      "files": [
+        {
+          "path": "datasets/sliced-stamped-2/data/x.parquet",
+          "bytes": 1736,
+          "sha256": "520dfb3cef8c91c9e3720d3f731f42f9af562e3cc73ab651e1b721b060bada40",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/sliced-stamped-2/data/y.parquet",
+          "bytes": 1281,
+          "sha256": "23adca16eb7e18822ea96ca138f1351bfbb7e04706428b6031d738d8148b60d0",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/sliced-stamped-2/manifest.json",
+          "bytes": 741,
+          "sha256": "d29f5adeaaf139c7e7802b96761b8bdf698f7753d9f5987398794ebbfe0297e4",
+          "producer": "generators/pyarrow_fixtures.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "revision-2-unsliced",
+      "dir": "datasets/revision-2-unsliced",
+      "valid": true,
+      "description": "Draft revision 2 manifest without a sliced entry: data/p.parquet stamped 2, then data/q.parquet stamped 1, each selected whole.",
+      "provenance": "native",
+      "producer": "pyarrow 26.0.1",
+      "rows": "generators/rows/revision-2-unsliced.json",
+      "files": [
+        {
+          "path": "datasets/revision-2-unsliced/data/p.parquet",
+          "bytes": 1358,
+          "sha256": "adc51e8fda4c2e4725b8a3757ef62df44020129c20a571d31599a4bcfee17d18",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/revision-2-unsliced/data/q.parquet",
+          "bytes": 1263,
+          "sha256": "3b9aeea20a83fc47edf10b7a27f0c2d59abccdc0aa26b47cced88066cc7adf68",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/revision-2-unsliced/manifest.json",
+          "bytes": 481,
+          "sha256": "39e9318ecf8f83073f026975a71ca4379356f79966fd741f97c4f26345fd9574",
           "producer": "generators/pyarrow_fixtures.py",
           "provenance": "generated",
           "command": "python generators/regenerate.py"
@@ -5865,6 +5935,891 @@
           "path": "datasets/invalid/page-index-shortened-ff-max/manifest.json",
           "bytes": 605,
           "sha256": "0c4b534a7806d64125fc077dcb242c3301516ef2f633e4931f64ead74e20d8f7",
+          "producer": "generators/mutate_metadata.py",
+          "provenance": "mutated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-first-row-without-file-rows",
+      "dir": "datasets/invalid/sliced-first-row-without-file-rows",
+      "valid": false,
+      "description": "Part 4 (a sliced entry of data/a.parquet) has first_row but no file_rows.",
+      "provenance": "mutated",
+      "producer": "generators/mutate_metadata.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "manifest: parts.4.file_rows removed"
+      ],
+      "fault_id": "sliced-first-row-without-file-rows",
+      "files": [
+        {
+          "path": "datasets/invalid/sliced-first-row-without-file-rows/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-first-row-without-file-rows/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-first-row-without-file-rows/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-first-row-without-file-rows/manifest.json",
+          "bytes": 1427,
+          "sha256": "88ae9c2fb44a91f6bb0a0cb3be0fda688964be3dc7e464236c201e28e32daffd",
+          "producer": "generators/mutate_metadata.py",
+          "provenance": "mutated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-file-rows-without-first-row",
+      "dir": "datasets/invalid/sliced-file-rows-without-first-row",
+      "valid": false,
+      "description": "Part 4 (a sliced entry of data/a.parquet) has file_rows but no first_row.",
+      "provenance": "mutated",
+      "producer": "generators/mutate_metadata.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "manifest: parts.4.first_row removed"
+      ],
+      "fault_id": "sliced-file-rows-without-first-row",
+      "files": [
+        {
+          "path": "datasets/invalid/sliced-file-rows-without-first-row/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-file-rows-without-first-row/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-file-rows-without-first-row/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-file-rows-without-first-row/manifest.json",
+          "bytes": 1427,
+          "sha256": "8117c9fdc9b454fa78258ffc75392cc573bdf2456a30c11eba511b4b1194e9ff",
+          "producer": "generators/mutate_metadata.py",
+          "provenance": "mutated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-range-past-file-rows",
+      "dir": "datasets/invalid/sliced-range-past-file-rows",
+      "valid": false,
+      "description": "Part 5 selects rows 0-3 of data/c.parquet, whose file_rows is 3: first_row + rows is 4.",
+      "provenance": "mutated",
+      "producer": "generators/mutate_metadata.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "manifest: parts.5.rows 3 -> 4"
+      ],
+      "fault_id": "sliced-range-past-file-rows",
+      "files": [
+        {
+          "path": "datasets/invalid/sliced-range-past-file-rows/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-range-past-file-rows/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-range-past-file-rows/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-range-past-file-rows/manifest.json",
+          "bytes": 1450,
+          "sha256": "dd16f6b9f2080e901e7d1f0d8575f3df03687c2762fe7f485d9a7cfe424fee7e",
+          "producer": "generators/mutate_metadata.py",
+          "provenance": "mutated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-range-overflow",
+      "dir": "datasets/invalid/sliced-range-overflow",
+      "valid": false,
+      "description": "Part 5's first_row is 2^63-1 with rows 3 and file_rows 3: first_row + rows overflows a signed 64-bit integer and exceeds file_rows.",
+      "provenance": "mutated",
+      "producer": "generators/mutate_metadata.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "manifest: parts.5.first_row 0 -> 9223372036854775807"
+      ],
+      "fault_id": "sliced-range-overflow",
+      "files": [
+        {
+          "path": "datasets/invalid/sliced-range-overflow/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-range-overflow/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-range-overflow/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-range-overflow/manifest.json",
+          "bytes": 1468,
+          "sha256": "455e530c3dac4b5c1c954a7630df60fe0bdf7455583252610017d12b3ce552e8",
+          "producer": "generators/mutate_metadata.py",
+          "provenance": "mutated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-bytes-differ",
+      "dir": "datasets/invalid/sliced-bytes-differ",
+      "valid": false,
+      "description": "Part 2 says data/a.parquet has one byte more than parts 0 and 4 say.",
+      "provenance": "mutated",
+      "producer": "generators/mutate_metadata.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "manifest: parts.2.bytes 3685 -> 3686"
+      ],
+      "fault_id": "sliced-bytes-differ",
+      "files": [
+        {
+          "path": "datasets/invalid/sliced-bytes-differ/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-bytes-differ/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-bytes-differ/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-bytes-differ/manifest.json",
+          "bytes": 1450,
+          "sha256": "9facbcec20c56d99809672efd198fd9a79788f77c1d15a2df0ccd08dcc9874b6",
+          "producer": "generators/mutate_metadata.py",
+          "provenance": "mutated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-file-rows-differ",
+      "dir": "datasets/invalid/sliced-file-rows-differ",
+      "valid": false,
+      "description": "Part 2 says data/a.parquet has 31 rows; parts 0 and 4 say 30.",
+      "provenance": "mutated",
+      "producer": "generators/mutate_metadata.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "manifest: parts.2.file_rows 30 -> 31"
+      ],
+      "fault_id": "sliced-file-rows-differ",
+      "files": [
+        {
+          "path": "datasets/invalid/sliced-file-rows-differ/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-file-rows-differ/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-file-rows-differ/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-file-rows-differ/manifest.json",
+          "bytes": 1450,
+          "sha256": "63a06b633d13c77773ff731b6b272af5c6f661fe9ed98fdcf1926fe2f41418a0",
+          "producer": "generators/mutate_metadata.py",
+          "provenance": "mutated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-sha256-partial",
+      "dir": "datasets/invalid/sliced-sha256-partial",
+      "valid": false,
+      "description": "Part 0 declares data/a.parquet's (correct) sha256; parts 2 and 4, which name the same file, declare none.",
+      "provenance": "mutated",
+      "producer": "generators/mutate_metadata.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "manifest: parts.0.sha256 \"<absent>\" -> \"b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b\""
+      ],
+      "fault_id": "sliced-sha256-partial",
+      "files": [
+        {
+          "path": "datasets/invalid/sliced-sha256-partial/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-sha256-partial/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-sha256-partial/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-sha256-partial/manifest.json",
+          "bytes": 1534,
+          "sha256": "d185e477ea948b99e2e231210a2066f7813ded1f32cf9836becff06d450d680a",
+          "producer": "generators/mutate_metadata.py",
+          "provenance": "mutated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-sha256-differ",
+      "dir": "datasets/invalid/sliced-sha256-differ",
+      "valid": false,
+      "description": "Parts 0 and 4 declare data/a.parquet's correct sha256; part 2 declares another value (all zeros).",
+      "provenance": "mutated",
+      "producer": "generators/mutate_metadata.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "manifest: parts.0.sha256 \"<absent>\" -> \"b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b\"",
+        "manifest: parts.2.sha256 \"<absent>\" -> \"0000000000000000000000000000000000000000000000000000000000000000\"",
+        "manifest: parts.4.sha256 \"<absent>\" -> \"b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b\""
+      ],
+      "fault_id": "sliced-sha256-differ",
+      "files": [
+        {
+          "path": "datasets/invalid/sliced-sha256-differ/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-sha256-differ/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-sha256-differ/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-sha256-differ/manifest.json",
+          "bytes": 1702,
+          "sha256": "f1d60c42f703f142fa07d9d70b90f08514e1ed949eba83edc9cd06199d7226be",
+          "producer": "generators/mutate_metadata.py",
+          "provenance": "mutated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-ranges-overlap",
+      "dir": "datasets/invalid/sliced-ranges-overlap",
+      "valid": false,
+      "description": "Part 2's first_row is 10, so its rows 10-18 of data/a.parquet overlap part 0's rows 2-10; the bounds are unchanged.",
+      "provenance": "mutated",
+      "producer": "generators/mutate_metadata.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "manifest: parts.2.first_row 12 -> 10"
+      ],
+      "fault_id": "sliced-ranges-overlap",
+      "files": [
+        {
+          "path": "datasets/invalid/sliced-ranges-overlap/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-ranges-overlap/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-ranges-overlap/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-ranges-overlap/manifest.json",
+          "bytes": 1450,
+          "sha256": "787615c8fb4f52e65eebc577c2e87cbf43ad00dc4aa7b58767f5293758514c03",
+          "producer": "generators/mutate_metadata.py",
+          "provenance": "mutated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-ranges-descending",
+      "dir": "datasets/invalid/sliced-ranges-descending",
+      "valid": false,
+      "description": "Parts 0 and 2 exchange first_row (12 and 2): the row ranges of data/a.parquet descend in manifest order; the bounds are unchanged.",
+      "provenance": "mutated",
+      "producer": "generators/mutate_metadata.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "manifest: parts.0.first_row 2 -> 12",
+        "manifest: parts.2.first_row 12 -> 2"
+      ],
+      "fault_id": "sliced-ranges-descending",
+      "files": [
+        {
+          "path": "datasets/invalid/sliced-ranges-descending/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-ranges-descending/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-ranges-descending/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-ranges-descending/manifest.json",
+          "bytes": 1450,
+          "sha256": "cabd4b8f57119665f2e4050c78eaa8cad9b6dada7e3b496dd61ea7ab139ed70d",
+          "producer": "generators/mutate_metadata.py",
+          "provenance": "mutated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-and-unsliced-path",
+      "dir": "datasets/invalid/sliced-and-unsliced-path",
+      "valid": false,
+      "description": "Part 4 loses first_row and file_rows: data/a.parquet is named by sliced entries (parts 0 and 2) and by an entry that is not sliced.",
+      "provenance": "mutated",
+      "producer": "generators/mutate_metadata.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "manifest: parts.4.first_row removed",
+        "manifest: parts.4.file_rows removed"
+      ],
+      "fault_id": "sliced-and-unsliced-path",
+      "files": [
+        {
+          "path": "datasets/invalid/sliced-and-unsliced-path/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-and-unsliced-path/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-and-unsliced-path/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-and-unsliced-path/manifest.json",
+          "bytes": 1404,
+          "sha256": "68555194ad5db50eff43290a6b18568523789466798e89e3f67fb9a47a57c1af",
+          "producer": "generators/mutate_metadata.py",
+          "provenance": "mutated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-bounds-out-of-order",
+      "dir": "datasets/invalid/sliced-bounds-out-of-order",
+      "valid": false,
+      "description": "Parts 0 and 1 exchange places: data/b.parquet's first entry (logs/03/f1x .. logs/03/g) comes before data/a.parquet's (logs/00/f2 .. logs/03/f1). Each file's entries still ascend by first_row.",
+      "provenance": "mutated",
+      "producer": "generators/mutate_metadata.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "manifest: parts[1] moved to parts[0]"
+      ],
+      "fault_id": "sliced-bounds-out-of-order",
+      "files": [
+        {
+          "path": "datasets/invalid/sliced-bounds-out-of-order/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-bounds-out-of-order/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-bounds-out-of-order/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-bounds-out-of-order/manifest.json",
+          "bytes": 1450,
+          "sha256": "a151a063d8971fd2de54119dc644e526e6efe927f8451dc24158b61d60d2e55e",
+          "producer": "generators/mutate_metadata.py",
+          "provenance": "mutated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-min-key-differs",
+      "dir": "datasets/invalid/sliced-min-key-differs",
+      "valid": false,
+      "description": "Part 2's min key is logs/04/, below its first selected key logs/04/f0 (and above part 1's max key and data/a.parquet's unselected row 11, logs/03/f2).",
+      "provenance": "mutated",
+      "producer": "generators/mutate_metadata.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "manifest: parts.2.min_key_base64 \"bG9ncy8wNC9mMA==\" -> \"bG9ncy8wNC8=\""
+      ],
+      "fault_id": "sliced-min-key-differs",
+      "files": [
+        {
+          "path": "datasets/invalid/sliced-min-key-differs/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-min-key-differs/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-min-key-differs/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-min-key-differs/manifest.json",
+          "bytes": 1446,
+          "sha256": "56138fd9a2855d4efc6a60609da779877ae3979108a3cc366e39707e7a26d386",
+          "producer": "generators/mutate_metadata.py",
+          "provenance": "mutated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-max-key-differs",
+      "dir": "datasets/invalid/sliced-max-key-differs",
+      "valid": false,
+      "description": "Part 0's max key is logs/03/f0x, below its last selected key logs/03/f1 (and above its first key, and below data/a.parquet's unselected row 11, logs/03/f2).",
+      "provenance": "mutated",
+      "producer": "generators/mutate_metadata.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "manifest: parts.0.max_key_base64 \"bG9ncy8wMy9mMQ==\" -> \"bG9ncy8wMy9mMHg=\""
+      ],
+      "fault_id": "sliced-max-key-differs",
+      "files": [
+        {
+          "path": "datasets/invalid/sliced-max-key-differs/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-max-key-differs/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-max-key-differs/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-max-key-differs/manifest.json",
+          "bytes": 1450,
+          "sha256": "c16333101241e9e504a1b78038be0eb75ff4ce732bcba178f0d1a885038ae94c",
+          "producer": "generators/mutate_metadata.py",
+          "provenance": "mutated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-file-rows-footer-differs",
+      "dir": "datasets/invalid/sliced-file-rows-footer-differs",
+      "valid": false,
+      "description": "Every entry of data/a.parquet says file_rows 31; its footer holds 30 rows.",
+      "provenance": "mutated",
+      "producer": "generators/mutate_metadata.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "manifest: parts.0.file_rows 30 -> 31",
+        "manifest: parts.2.file_rows 30 -> 31",
+        "manifest: parts.4.file_rows 30 -> 31"
+      ],
+      "fault_id": "sliced-file-rows-footer-differs",
+      "files": [
+        {
+          "path": "datasets/invalid/sliced-file-rows-footer-differs/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-file-rows-footer-differs/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-file-rows-footer-differs/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-file-rows-footer-differs/manifest.json",
+          "bytes": 1450,
+          "sha256": "687ef26ade1661d257d0e9b3433d0c39abd8c82280908b04e9291a411d534060",
+          "producer": "generators/mutate_metadata.py",
+          "provenance": "mutated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-stamp-revision-3",
+      "dir": "datasets/invalid/sliced-stamp-revision-3",
+      "valid": false,
+      "description": "data/c.parquet is stamped seekparquet.draft_revision 3 under a draft revision 2 manifest, which accepts 1 or 2.",
+      "provenance": "mutated",
+      "producer": "generators/mutate_metadata.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "data/c.parquet: footer: seekparquet.draft_revision changed",
+        "data/c.parquet: data pages preserved; page indexes and footer re-serialized, file size 1367 -> 1367"
+      ],
+      "fault_id": "sliced-stamp-revision-3",
+      "files": [
+        {
+          "path": "datasets/invalid/sliced-stamp-revision-3/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-stamp-revision-3/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-stamp-revision-3/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "4767c6eccb5e680237559ecaa987d3e686925bcbe7d9dcf68cdc2bf778217eb2",
+          "producer": "pyarrow 26.0.1 + generators/mutate_metadata.py",
+          "provenance": "mutated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-stamp-revision-3/manifest.json",
+          "bytes": 1450,
+          "sha256": "b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca",
+          "producer": "generators/pyarrow_fixtures.py",
+          "provenance": "generated (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-entries-revision-1",
+      "dir": "datasets/invalid/sliced-entries-revision-1",
+      "valid": false,
+      "description": "The manifest of sliced-entries says draft_revision 1, in which first_row and file_rows are not members.",
+      "provenance": "mutated",
+      "producer": "generators/mutate_metadata.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "manifest: draft_revision 2 -> 1"
+      ],
+      "fault_id": "sliced-entries-revision-1",
+      "files": [
+        {
+          "path": "datasets/invalid/sliced-entries-revision-1/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-entries-revision-1/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-entries-revision-1/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-entries-revision-1/manifest.json",
+          "bytes": 1450,
+          "sha256": "3f569f722fb8b99a957c4f8ab30670396a0c01d0612b4b7df77b6121643cdf92",
+          "producer": "generators/mutate_metadata.py",
+          "provenance": "mutated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-cut-in-group-start",
+      "dir": "datasets/invalid/sliced-cut-in-group-start",
+      "valid": false,
+      "description": "Part 3 selects rows 7-10 of data/r.parquet (d d e e): row 6, also d, is outside it, in the same two-row key page as row 7. Bounds are exact.",
+      "provenance": "mutated",
+      "producer": "generators/mutate_metadata.py",
+      "derived_from": "datasets/sliced-repeated",
+      "changes": [
+        "manifest: parts.3.first_row 6 -> 7",
+        "manifest: parts.3.rows 5 -> 4"
+      ],
+      "fault_id": "sliced-cut-in-group-start",
+      "files": [
+        {
+          "path": "datasets/invalid/sliced-cut-in-group-start/data/r.parquet",
+          "bytes": 2289,
+          "sha256": "fd9c459b91bdc8ef766a504547281d7d0c178521977a7d44c3c8ca17426833c4",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-repeated)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-cut-in-group-start/data/s.parquet",
+          "bytes": 1264,
+          "sha256": "05eeeed1164eddd10e3da3477a3cf0aaa9bbe8fa905dc46e55e6c378b98ab50b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-repeated)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-cut-in-group-start/manifest.json",
+          "bytes": 909,
+          "sha256": "6279bf4971c19caec7e4f9d912703a58ab9bddfff989adef5574f531e4995078",
+          "producer": "generators/mutate_metadata.py",
+          "provenance": "mutated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-cut-in-group-end",
+      "dir": "datasets/invalid/sliced-cut-in-group-end",
+      "valid": false,
+      "description": "Part 3 selects rows 6-9 of data/r.parquet (d d d e): row 10, also e, is outside it, on the next key page (rows 8-9 and 10-11 are separate pages). Bounds are exact.",
+      "provenance": "mutated",
+      "producer": "generators/mutate_metadata.py",
+      "derived_from": "datasets/sliced-repeated",
+      "changes": [
+        "manifest: parts.3.rows 5 -> 4"
+      ],
+      "fault_id": "sliced-cut-in-group-end",
+      "files": [
+        {
+          "path": "datasets/invalid/sliced-cut-in-group-end/data/r.parquet",
+          "bytes": 2289,
+          "sha256": "fd9c459b91bdc8ef766a504547281d7d0c178521977a7d44c3c8ca17426833c4",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-repeated)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-cut-in-group-end/data/s.parquet",
+          "bytes": 1264,
+          "sha256": "05eeeed1164eddd10e3da3477a3cf0aaa9bbe8fa905dc46e55e6c378b98ab50b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-repeated)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-cut-in-group-end/manifest.json",
+          "bytes": 909,
+          "sha256": "4e147689d6c517609585175f974a44791fb00a380b3f73fa3a2777ba522f342a",
           "producer": "generators/mutate_metadata.py",
           "provenance": "mutated",
           "command": "python generators/regenerate.py"

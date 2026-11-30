@@ -32376,6 +32376,1392 @@
       }
     },
     {
+      "id": "range/sliced-stamped-2/all",
+      "description": "every selected row, in entry order",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1",
+        "RANGE-2"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "range",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "ay8wMQ==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "1"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wMg==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "2"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wMw==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "3"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wNHgw",
+            "offset": 0,
+            "values": [
+              {
+                "int": "100"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wNHgx",
+            "offset": 0,
+            "values": [
+              {
+                "int": "101"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wNg==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "6"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wNw==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "7"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wOA==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "8"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/sliced-stamped-2/entry-0/start-at-first",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "range",
+        "start_base64": "ay8wMQ==",
+        "limit": 3
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "ay8wMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wMw==",
+            "offset": 0,
+            "values": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/sliced-stamped-2/entry-0/exclusive-at-last",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "range",
+        "start_base64": "ay8wMw==",
+        "start_exclusive": true,
+        "limit": 3
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "ay8wNHgw",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wNHgx",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wNg==",
+            "offset": 0,
+            "values": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/sliced-stamped-2/entry-0/end-at-first",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "range",
+        "start_base64": "ay8w",
+        "end_base64": "ay8wMQ==",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "ok",
+        "entries": []
+      }
+    },
+    {
+      "id": "range/sliced-stamped-2/entry-0/end-after-last",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "range",
+        "start_base64": "ay8wMQ==",
+        "end_base64": "ay8wMwA=",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "ay8wMQ==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "1"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wMg==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "2"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wMw==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "3"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/sliced-stamped-2/entry-1/start-at-first",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "range",
+        "start_base64": "ay8wNHgw",
+        "limit": 3
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "ay8wNHgw",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wNHgx",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wNg==",
+            "offset": 0,
+            "values": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/sliced-stamped-2/entry-1/exclusive-at-last",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "range",
+        "start_base64": "ay8wNHgx",
+        "start_exclusive": true,
+        "limit": 3
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "ay8wNg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wNw==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wOA==",
+            "offset": 0,
+            "values": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/sliced-stamped-2/entry-1/end-at-first",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "range",
+        "start_base64": "ay8wNHg=",
+        "end_base64": "ay8wNHgw",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "ok",
+        "entries": []
+      }
+    },
+    {
+      "id": "range/sliced-stamped-2/entry-1/end-after-last",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "range",
+        "start_base64": "ay8wNHgw",
+        "end_base64": "ay8wNHgxAA==",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "ay8wNHgw",
+            "offset": 0,
+            "values": [
+              {
+                "int": "100"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wNHgx",
+            "offset": 0,
+            "values": [
+              {
+                "int": "101"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/sliced-stamped-2/entry-2/start-at-first",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "range",
+        "start_base64": "ay8wNg==",
+        "limit": 3
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "ay8wNg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wNw==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wOA==",
+            "offset": 0,
+            "values": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/sliced-stamped-2/entry-2/exclusive-at-last",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "range",
+        "start_base64": "ay8wOA==",
+        "start_exclusive": true,
+        "limit": 3
+      },
+      "expect": {
+        "status": "ok",
+        "entries": []
+      }
+    },
+    {
+      "id": "range/sliced-stamped-2/entry-2/end-at-first",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "range",
+        "start_base64": "ay8w",
+        "end_base64": "ay8wNg==",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "ay8wMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wMw==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wNHgw",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wNHgx",
+            "offset": 0,
+            "values": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/sliced-stamped-2/entry-2/end-after-last",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "range",
+        "start_base64": "ay8wNg==",
+        "end_base64": "ay8wOAA=",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "ay8wNg==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "6"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wNw==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "7"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wOA==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "8"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/sliced-stamped-2/unselected/k/00/lookup",
+      "description": "a key stored only in a row no entry selects: no rows",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "range",
+        "start_base64": "ay8wMA==",
+        "end_base64": "ay8wMAA=",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "ok",
+        "entries": []
+      }
+    },
+    {
+      "id": "range/sliced-stamped-2/unselected/k/00/start",
+      "description": "starts at a key of an unselected row: the next selected row",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "range",
+        "start_base64": "ay8wMA==",
+        "limit": 2
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "ay8wMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wMg==",
+            "offset": 0,
+            "values": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/sliced-stamped-2/unselected/k/00/end",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "range",
+        "start_base64": "",
+        "end_base64": "ay8wMAA=",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": []
+      }
+    },
+    {
+      "id": "range/sliced-stamped-2/unselected/k/04/lookup",
+      "description": "a key stored only in a row no entry selects: no rows",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "range",
+        "start_base64": "ay8wNA==",
+        "end_base64": "ay8wNAA=",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "ok",
+        "entries": []
+      }
+    },
+    {
+      "id": "range/sliced-stamped-2/unselected/k/04/start",
+      "description": "starts at a key of an unselected row: the next selected row",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "range",
+        "start_base64": "ay8wNA==",
+        "limit": 2
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "ay8wNHgw",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wNHgx",
+            "offset": 0,
+            "values": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/sliced-stamped-2/unselected/k/04/end",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "range",
+        "start_base64": "",
+        "end_base64": "ay8wNAA=",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "ay8wMQ==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "1"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wMg==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "2"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wMw==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "3"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/sliced-stamped-2/unselected/k/05/lookup",
+      "description": "a key stored only in a row no entry selects: no rows",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "range",
+        "start_base64": "ay8wNQ==",
+        "end_base64": "ay8wNQA=",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "ok",
+        "entries": []
+      }
+    },
+    {
+      "id": "range/sliced-stamped-2/unselected/k/05/start",
+      "description": "starts at a key of an unselected row: the next selected row",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "range",
+        "start_base64": "ay8wNQ==",
+        "limit": 2
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "ay8wNg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wNw==",
+            "offset": 0,
+            "values": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/sliced-stamped-2/unselected/k/05/end",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "range",
+        "start_base64": "",
+        "end_base64": "ay8wNQA=",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "ay8wMQ==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "1"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wMg==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "2"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wMw==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "3"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wNHgw",
+            "offset": 0,
+            "values": [
+              {
+                "int": "100"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wNHgx",
+            "offset": 0,
+            "values": [
+              {
+                "int": "101"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/sliced-stamped-2/unselected/k/09/lookup",
+      "description": "a key stored only in a row no entry selects: no rows",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "range",
+        "start_base64": "ay8wOQ==",
+        "end_base64": "ay8wOQA=",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "ok",
+        "entries": []
+      }
+    },
+    {
+      "id": "range/sliced-stamped-2/unselected/k/09/start",
+      "description": "starts at a key of an unselected row: the next selected row",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "range",
+        "start_base64": "ay8wOQ==",
+        "limit": 2
+      },
+      "expect": {
+        "status": "ok",
+        "entries": []
+      }
+    },
+    {
+      "id": "range/sliced-stamped-2/unselected/k/09/end",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-stamped-2",
+      "request": {
+        "op": "range",
+        "start_base64": "",
+        "end_base64": "ay8wOQA=",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "ay8wMQ==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "1"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wMg==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "2"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wMw==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "3"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wNHgw",
+            "offset": 0,
+            "values": [
+              {
+                "int": "100"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wNHgx",
+            "offset": 0,
+            "values": [
+              {
+                "int": "101"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wNg==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "6"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wNw==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "7"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "ay8wOA==",
+            "offset": 0,
+            "values": [
+              {
+                "int": "8"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/revision-2-unsliced/all",
+      "description": "every selected row, in entry order",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1",
+        "RANGE-2"
+      ],
+      "dataset": "datasets/revision-2-unsliced",
+      "request": {
+        "op": "range",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "cC8w",
+            "offset": 0,
+            "values": [
+              {
+                "int": "0"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "cC8x",
+            "offset": 0,
+            "values": [
+              {
+                "int": "1"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "cC8y",
+            "offset": 0,
+            "values": [
+              {
+                "int": "2"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "cS8w",
+            "offset": 0,
+            "values": [
+              {
+                "int": "10"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "cS8x",
+            "offset": 0,
+            "values": [
+              {
+                "int": "11"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/revision-2-unsliced/entry-0/start-at-first",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/revision-2-unsliced",
+      "request": {
+        "op": "range",
+        "start_base64": "cC8w",
+        "limit": 3
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "cC8w",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "cC8x",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "cC8y",
+            "offset": 0,
+            "values": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/revision-2-unsliced/entry-0/exclusive-at-last",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/revision-2-unsliced",
+      "request": {
+        "op": "range",
+        "start_base64": "cC8y",
+        "start_exclusive": true,
+        "limit": 3
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "cS8w",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "cS8x",
+            "offset": 0,
+            "values": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/revision-2-unsliced/entry-0/end-at-first",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/revision-2-unsliced",
+      "request": {
+        "op": "range",
+        "start_base64": "cC8=",
+        "end_base64": "cC8w",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "ok",
+        "entries": []
+      }
+    },
+    {
+      "id": "range/revision-2-unsliced/entry-0/end-after-last",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/revision-2-unsliced",
+      "request": {
+        "op": "range",
+        "start_base64": "cC8w",
+        "end_base64": "cC8yAA==",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "cC8w",
+            "offset": 0,
+            "values": [
+              {
+                "int": "0"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "cC8x",
+            "offset": 0,
+            "values": [
+              {
+                "int": "1"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "cC8y",
+            "offset": 0,
+            "values": [
+              {
+                "int": "2"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/revision-2-unsliced/entry-1/start-at-first",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/revision-2-unsliced",
+      "request": {
+        "op": "range",
+        "start_base64": "cS8w",
+        "limit": 3
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "cS8w",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "cS8x",
+            "offset": 0,
+            "values": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/revision-2-unsliced/entry-1/exclusive-at-last",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/revision-2-unsliced",
+      "request": {
+        "op": "range",
+        "start_base64": "cS8x",
+        "start_exclusive": true,
+        "limit": 3
+      },
+      "expect": {
+        "status": "ok",
+        "entries": []
+      }
+    },
+    {
+      "id": "range/revision-2-unsliced/entry-1/end-at-first",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/revision-2-unsliced",
+      "request": {
+        "op": "range",
+        "start_base64": "cS8=",
+        "end_base64": "cS8w",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "ok",
+        "entries": []
+      }
+    },
+    {
+      "id": "range/revision-2-unsliced/entry-1/end-after-last",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/revision-2-unsliced",
+      "request": {
+        "op": "range",
+        "start_base64": "cS8w",
+        "end_base64": "cS8xAA==",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "cS8w",
+            "offset": 0,
+            "values": [
+              {
+                "int": "10"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "cS8x",
+            "offset": 0,
+            "values": [
+              {
+                "int": "11"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "range/sliced-entries/prefix/logs/03/",
       "family": "range/sliced",
       "requirements": [

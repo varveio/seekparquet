@@ -65,25 +65,25 @@
     "cases/core/validate-profile.json": 4,
     "cases/core/validate-structural.json": 10,
     "cases/generated/repeated.generated.json": 451,
-    "cases/generated/open.generated.json": 27,
-    "cases/generated/range.generated.json": 658,
+    "cases/generated/open.generated.json": 29,
+    "cases/generated/range.generated.json": 692,
     "cases/generated/prefix.generated.json": 43,
-    "cases/generated/list.generated.json": 49,
+    "cases/generated/list.generated.json": 52,
     "cases/generated/pagination.generated.json": 121,
     "cases/generated/projection.generated.json": 41,
     "cases/generated/planning.generated.json": 35,
     "cases/generated/requests.generated.json": 8,
-    "cases/generated/refusals-open.generated.json": 64,
-    "cases/generated/refusals-read.generated.json": 21,
-    "cases/generated/validate-structural.generated.json": 152,
-    "cases/generated/validate-profile.generated.json": 53,
-    "cases/generated/validate-full.generated.json": 46,
+    "cases/generated/refusals-open.generated.json": 79,
+    "cases/generated/refusals-read.generated.json": 24,
+    "cases/generated/validate-structural.generated.json": 169,
+    "cases/generated/validate-profile.generated.json": 59,
+    "cases/generated/validate-full.generated.json": 48,
     "cases/generated/validate-digest.generated.json": 2,
     "cases/generated/rulings.generated.json": 16
   },
   "totals": {
     "core": 185,
-    "generated": 1787
+    "generated": 1869
   },
   "renamed_datasets": {
     "datasets/truncated-bounds": "datasets/binary-bounds-truncated-16-byte",
@@ -203,5 +203,5 @@
       "reason": "draft revision 2 is defined (proposal 0002); renamed to validate-structural/unsupported-version-draft-3"
     }
   ],
-  "content_sha256": "c8a7b727840ce882e447c06f5c5a03cd06a41b6b52c7a2e155e83cc40b73d912"
+  "content_sha256": "92811b19e5b50aec40d58e5bcd236d9d2cf71ab54b02a004a17be6b436dcb93d"
 }

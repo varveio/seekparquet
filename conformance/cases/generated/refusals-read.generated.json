@@ -454,6 +454,66 @@
         "status": "refused",
         "code": "key_order"
       }
+    },
+    {
+      "id": "refusals-read/sliced-min-key-differs",
+      "description": "Part 2's min key is logs/04/, below its first selected key logs/04/f0 (and above part 1's max key and data/a.parquet's unselected row 11, logs/03/f2).",
+      "family": "refusals-read/fault",
+      "fault_id": "sliced-min-key-differs",
+      "requirements": [
+        "PART-3",
+        "CHECK-2"
+      ],
+      "dataset": "datasets/invalid/sliced-min-key-differs",
+      "detect": "read",
+      "request": {
+        "op": "range",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "refused",
+        "code": "bounds_mismatch"
+      }
+    },
+    {
+      "id": "refusals-read/sliced-max-key-differs",
+      "description": "Part 0's max key is logs/03/f0x, below its last selected key logs/03/f1 (and above its first key, and below data/a.parquet's unselected row 11, logs/03/f2).",
+      "family": "refusals-read/fault",
+      "fault_id": "sliced-max-key-differs",
+      "requirements": [
+        "PART-3",
+        "CHECK-2"
+      ],
+      "dataset": "datasets/invalid/sliced-max-key-differs",
+      "detect": "read",
+      "request": {
+        "op": "range",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "refused",
+        "code": "bounds_mismatch"
+      }
+    },
+    {
+      "id": "refusals-read/sliced-cut-in-group-start",
+      "description": "Part 3 selects rows 7-10 of data/r.parquet (d d e e): row 6, also d, is outside it, in the same two-row key page as row 7. Bounds are exact.",
+      "family": "refusals-read/fault",
+      "fault_id": "sliced-cut-in-group-start",
+      "requirements": [
+        "PART-8",
+        "CHECK-2"
+      ],
+      "dataset": "datasets/invalid/sliced-cut-in-group-start",
+      "detect": "read",
+      "request": {
+        "op": "range",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "refused",
+        "code": "bounds_mismatch"
+      }
     }
   ]
 }

@@ -1,0 +1,97 @@
+{
+  "dataset": "revision-2-unsliced",
+  "description": "Draft revision 2 manifest without a sliced entry: data/p.parquet stamped 2, then data/q.parquet stamped 1, each selected whole.",
+  "schema_id": "conformance/sliced/v1",
+  "key_type": "binary",
+  "columns": [
+    {
+      "name": "size",
+      "type": "int64",
+      "nullable": false
+    }
+  ],
+  "parts": [
+    {
+      "path": "data/p.parquet",
+      "row_groups": [
+        3
+      ],
+      "writer": {
+        "max_rows_per_page": 2,
+        "compression": "none",
+        "use_dictionary": false,
+        "data_page_version": "1.0"
+      },
+      "stamp_revision": 2,
+      "rows": [
+        {
+          "key_base64": "cC8w",
+          "values": {
+            "size": {
+              "int": "0"
+            }
+          }
+        },
+        {
+          "key_base64": "cC8x",
+          "values": {
+            "size": {
+              "int": "1"
+            }
+          }
+        },
+        {
+          "key_base64": "cC8y",
+          "values": {
+            "size": {
+              "int": "2"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "path": "data/q.parquet",
+      "row_groups": [
+        2
+      ],
+      "writer": {
+        "max_rows_per_page": 2,
+        "compression": "none",
+        "use_dictionary": false,
+        "data_page_version": "1.0"
+      },
+      "stamp_revision": 1,
+      "rows": [
+        {
+          "key_base64": "cS8w",
+          "values": {
+            "size": {
+              "int": "10"
+            }
+          }
+        },
+        {
+          "key_base64": "cS8x",
+          "values": {
+            "size": {
+              "int": "11"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "entries": [
+    {
+      "part": 0
+    },
+    {
+      "part": 1
+    }
+  ],
+  "key": {
+    "column": "key",
+    "unique": true
+  }
+}
