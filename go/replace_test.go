@@ -5,6 +5,7 @@ package seekparquet
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -522,6 +523,46 @@ func TestReplaceRangesReplacesPatch(t *testing.T) {
 	d = reopenReplaced(t, dir, d, got)
 	scanModel(t, d, model)
 	must(t, d.Close())
+}
+
+// TestReplaceRangesSource replaces a range of a dataset opened with
+// OpenDataset over an in-memory Source, at manifest.json and at a manifest
+// named by OpenOptions.Manifest: the part is opened through that Source,
+// and the result reads back through it.
+func TestReplaceRangesSource(t *testing.T) {
+	dir, model := writeReplaceDataset(t, false, evenKeys(0, 40), evenKeys(40, 80))
+	keys := []string{"k00011", "k00013"}
+	writePatch(t, dir, "patch/p.parquet", false, "", keys)
+	raw, err := os.ReadFile(filepath.Join(dir, ManifestName))
+	must(t, err)
+	must(t, os.MkdirAll(filepath.Join(dir, "manifests"), 0o755))
+	must(t, os.WriteFile(filepath.Join(dir, "manifests", "current.json"), raw, 0o644))
+	spans := []Span{keySpan(10, 20)}
+	want := model.replace(t, spans, "patch/p.parquet", keys)
+
+	for _, name := range []string{"", "manifests/current.json"} {
+		t.Run(cmp.Or(name, ManifestName), func(t *testing.T) {
+			store := loadSliceStore(t, dir, true)
+			d, err := OpenDataset(ctx, store, OpenOptions{Manifest: name})
+			must(t, err)
+			got, err := d.ReplaceRanges(ctx, spans, "patch/p.parquet", nil)
+			must(t, err)
+			checkManifest(t, dir, d.Metadata(), got, want)
+			if n := store.partOpens()["patch/p.parquet"]; n == 0 {
+				t.Fatal("the part was not opened through the dataset's Source")
+			}
+			must(t, d.Close())
+
+			next, err := MarshalManifest(got)
+			must(t, err)
+			store.objects["manifests/next.json"] = next
+			d, err = OpenDataset(ctx, store, OpenOptions{Manifest: "manifests/next.json"})
+			must(t, err)
+			must(t, d.Verify(ctx, nil))
+			scanModel(t, d, want)
+			must(t, d.Close())
+		})
+	}
 }
 
 // TestReplaceRangesRefused checks the requests ReplaceRanges refuses.

@@ -188,11 +188,7 @@ func spanRows(ctx context.Context, ds *Dataset, spans []Span, st *ReadStats) ([]
 // checks its stamps against d, and plans spans on it, requiring every row
 // of it to lie in some span.
 func (d *Dataset) openReplacement(ctx context.Context, part string, spans []Span, st *ReadStats) (_ *replacement, err error) {
-	src, err := d.source()
-	if err != nil {
-		return nil, err
-	}
-	f, err := src.Open(ctx, part)
+	f, err := d.src.Open(ctx, part)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) && !errors.Is(err, ErrObjectChanged) {
 			return nil, sourceError(part, err)
@@ -251,17 +247,6 @@ func (d *Dataset) checkReplacementStamps(p *replacement) error {
 		return refusePart(CodeStampMismatch, p.path, -1, "%s is %d, the manifest's %d", StampFormatVersion, got.Version.FormatVersion, want.Version.FormatVersion)
 	}
 	return nil
-}
-
-// source returns the Source d was opened from.
-//
-// TODO(integration): the Dataset does not keep the Source OpenDataset is
-// given; until it does, only a dataset OpenDir opened can name its Source.
-func (d *Dataset) source() (Source, error) {
-	if d.r.root == nil {
-		return nil, invalidRequest("ReplaceRanges needs the dataset's Source, which only OpenDir keeps")
-	}
-	return dirSource{d.r.root}, nil
 }
 
 // replacedPieces returns the pieces of the result in key order: d's rows

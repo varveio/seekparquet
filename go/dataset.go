@@ -184,6 +184,9 @@ func (m Metadata) clone() Metadata {
 type Dataset struct {
 	meta Metadata
 	r    *reader
+	// src is the Source the dataset was opened from, which ReplaceRanges
+	// opens its part through. The caller owns it.
+	src Source
 }
 
 // OpenDataset opens the dataset at src (CHECK-1). It reads and validates
@@ -280,7 +283,7 @@ func openDataset(ctx context.Context, src Source, opt OpenOptions, local bool) (
 	r.fetch = func(ctx context.Context, i int, st *ReadStats, deferHead bool) (fetchedInput, error) {
 		return openDatasetPart(ctx, src, m, m.Parts[i], r, st, deferHead)
 	}
-	return &Dataset{meta: meta, r: r}, nil
+	return &Dataset{meta: meta, r: r, src: src}, nil
 }
 
 // readManifest reads the manifest at name whole within limit: through
