@@ -75,7 +75,7 @@ func TestManifestRefusals(t *testing.T) {
 		"url-safe base64":      {head + `"parts":[` + strings.Replace(part, `"YQ==","max`, `"-_8=","max`, 1) + `]}`, CodeInvalidManifest},
 		"unpadded base64":      {head + `"parts":[` + strings.Replace(part, `"max_key_base64":"YQ=="`, `"max_key_base64":"YQ"`, 1) + `]}`, CodeInvalidManifest},
 		"overlapping parts":    {head + `"parts":[` + part + `,` + strings.Replace(part, "data/a", "data/b", 1) + `]}`, CodeInvalidManifest},
-		"later draft revision": {strings.Replace(head, `"draft_revision":1`, `"draft_revision":2`, 1) + `"parts":[]}`, CodeUnsupportedVersion},
+		"later draft revision": {strings.Replace(head, `"draft_revision":1`, `"draft_revision":3`, 1) + `"parts":[]}`, CodeUnsupportedVersion},
 		"final format":         {strings.Replace(head, `"format_version":0,"draft_revision":1`, `"format_version":1`, 1) + `"parts":[]}`, CodeUnsupportedVersion},
 	} {
 		if _, err := ParseManifest([]byte(c.raw), Limits{}); RefusalCodeOf(err) != c.code {
@@ -248,7 +248,7 @@ func TestMarshalManifestRefuses(t *testing.T) {
 		code RefusalCode
 	}{
 		"zero version":           {func(m *Manifest) { m.Version = Version{} }, CodeInvalidManifest},
-		"later revision":         {func(m *Manifest) { m.Version.DraftRevision = 2 }, CodeUnsupportedVersion},
+		"later revision":         {func(m *Manifest) { m.Version.DraftRevision = 3 }, CodeUnsupportedVersion},
 		"empty schema id":        {func(m *Manifest) { m.SchemaID = "" }, CodeInvalidManifest},
 		"invalid UTF-8":          {func(m *Manifest) { m.SchemaID = "\xff" }, CodeInvalidManifest},
 		"empty key column":       {func(m *Manifest) { m.Key.Column = "" }, CodeInvalidManifest},

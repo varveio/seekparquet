@@ -35,7 +35,7 @@ type Version struct {
 }
 
 // Supported lists the version pairs this implementation reads.
-var Supported = []Version{{FormatVersion: 0, DraftRevision: 1}}
+var Supported = []Version{{FormatVersion: 0, DraftRevision: 1}, {FormatVersion: 0, DraftRevision: 2}}
 
 // ErrTooManyParts reports a manifest listing more parts than its reader
 // allows: a limit of the reader, not a fault of the manifest.
@@ -100,11 +100,17 @@ type Manifest struct {
 
 // Part is one part entry.
 type Part struct {
-	Path   string
-	Rows   int64
-	Bytes  int64
-	MinKey []byte
-	MaxKey []byte
+	Path  string
+	Rows  int64
+	Bytes int64
+	// FirstRow and FileRows select a range of the file's rows (draft
+	// revision 2): the entry is the file's rows FirstRow to FirstRow+Rows,
+	// and FileRows is the file's row count. FileRows is 0 when the entry
+	// is the whole file.
+	FirstRow int64
+	FileRows int64
+	MinKey   []byte
+	MaxKey   []byte
 	// SHA256 is the lowercase hex digest, "" when absent.
 	SHA256 string
 	// Extensions is the part's extensions object exactly as written, nil
@@ -201,7 +207,7 @@ func Parse(raw []byte, maxParts int) (*Manifest, error) {
 		if err != nil {
 			return nil, prefix(err, "part %d: ", i)
 		}
-		if j, dup := paths[part.Path]; dup {
+		if j, dup := paths[part.Path]; dup && (part.FileRows == 0 || m.Parts[j].FileRows == 0) {
 			return nil, invalid("parts %d and %d have the same path %q", j, i, part.Path)
 		}
 		paths[part.Path] = i
@@ -269,7 +275,7 @@ func parsePart(raw json.RawMessage) (Part, error) {
 	}
 	for name := range fields {
 		switch name {
-		case "path", "rows", "bytes", "min_key_base64", "max_key_base64", "sha256", "extensions":
+		case "path", "rows", "bytes", "first_row", "file_rows", "min_key_base64", "max_key_base64", "sha256", "extensions":
 		default:
 			return Part{}, invalid("undefined member %q", name)
 		}
@@ -294,6 +300,23 @@ func parsePart(raw json.RawMessage) (Part, error) {
 			return Part{}, invalid("%s is not an integer of at least 1", f.name)
 		}
 		*f.into = n
+	}
+	_, first := fields["first_row"]
+	_, total := fields["file_rows"]
+	if first != total {
+		return Part{}, invalid("first_row and file_rows appear together")
+	}
+	if first {
+		var err error
+		if p.FirstRow, err = Integer(fields["first_row"]); err != nil || p.FirstRow < 0 {
+			return Part{}, invalid("first_row is not an integer of at least 0")
+		}
+		if p.FileRows, err = Integer(fields["file_rows"]); err != nil || p.FileRows < 1 {
+			return Part{}, invalid("file_rows is not an integer of at least 1")
+		}
+		if p.FirstRow > p.FileRows-p.Rows {
+			return Part{}, invalid("first_row + rows is above file_rows")
+		}
 	}
 	for _, f := range []struct {
 		name string

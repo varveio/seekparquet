@@ -84,7 +84,7 @@ func TestParseRefusals(t *testing.T) {
 		{"string format_version", edit(`"format_version": 0,`, `"format_version": "0",`), CodeInvalidManifest},
 		{"draft without revision", edit(`"draft_revision": 1,`, ``), CodeInvalidManifest},
 		{"draft revision zero", edit(`"draft_revision": 1,`, `"draft_revision": 0,`), CodeInvalidManifest},
-		{"draft revision 2", edit(`"draft_revision": 1,`, `"draft_revision": 2,`), CodeUnsupportedVersion},
+		{"draft revision 3", edit(`"draft_revision": 1,`, `"draft_revision": 3,`), CodeUnsupportedVersion},
 		{"format_version 1", edit(`"format_version": 0,
   "draft_revision": 1,`, `"format_version": 1,`), CodeUnsupportedVersion},
 		{"format_version 1 with a draft revision", edit(`"format_version": 0,`, `"format_version": 1,`), CodeInvalidManifest},

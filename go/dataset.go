@@ -133,11 +133,17 @@ type Metadata struct {
 
 // PartInfo is one part's manifest entry.
 type PartInfo struct {
-	Path   string
-	Rows   int64
-	Bytes  int64
-	MinKey []byte
-	MaxKey []byte
+	Path  string
+	Rows  int64
+	Bytes int64
+	// FirstRow and FileRows select a range of the file's rows: the entry
+	// is the file's rows FirstRow to FirstRow+Rows, and FileRows is the
+	// file's row count. FileRows is 0 when the entry is the whole file;
+	// Rows is then the file's row count and Bytes always its size.
+	FirstRow int64
+	FileRows int64
+	MinKey   []byte
+	MaxKey   []byte
 	// SHA256 is the declared lowercase hex digest, "" when none. Neither
 	// opening nor Verify checks it (PART-5).
 	SHA256 string

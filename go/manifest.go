@@ -141,6 +141,8 @@ func MarshalManifest(m Manifest) ([]byte, error) {
 		Path       string          `json:"path"`
 		Rows       int64           `json:"rows"`
 		Bytes      int64           `json:"bytes"`
+		FirstRow   *int64          `json:"first_row,omitempty"`
+		FileRows   *int64          `json:"file_rows,omitempty"`
 		MinKey     string          `json:"min_key_base64"`
 		MaxKey     string          `json:"max_key_base64"`
 		SHA256     string          `json:"sha256,omitempty"`
@@ -177,6 +179,9 @@ func MarshalManifest(m Manifest) ([]byte, error) {
 		}
 		doc.Parts[i] = part{Path: p.Path, Rows: p.Rows, Bytes: p.Bytes, SHA256: p.SHA256, Extensions: ext,
 			MinKey: base64.StdEncoding.EncodeToString(p.MinKey), MaxKey: base64.StdEncoding.EncodeToString(p.MaxKey)}
+		if p.FileRows != 0 {
+			doc.Parts[i].FirstRow, doc.Parts[i].FileRows = &p.FirstRow, &p.FileRows
+		}
 	}
 	ext, err := compactExtensions(m.Extensions, "")
 	if err != nil {
