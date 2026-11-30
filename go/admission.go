@@ -134,7 +134,6 @@ func (d *Dataset) budgetValues(ctx context.Context, spans []RowSpan, candidates 
 	for i, p := range parts {
 		ends[i] = p.start + p.rows
 	}
-	charged := make([]bool, len(parts))
 	status := make([]FoldStatus, len(spans))
 	var selected []int
 	var rows []RowSpan
@@ -151,7 +150,7 @@ func (d *Dataset) budgetValues(ctx context.Context, spans []RowSpan, candidates 
 		floor := int64(0)
 		partFloors := make([]int64, last-first+1)
 		for j := first; j <= last; j++ {
-			if !charged[j] {
+			if accepted[j] == nil {
 				partFloors[j-first] = partValueFloor(parts[j], columns)
 				floor += partFloors[j-first]
 			}
@@ -196,7 +195,7 @@ func (d *Dataset) budgetValues(ctx context.Context, spans []RowSpan, candidates 
 				fits = false
 				break
 			}
-			if !charged[j] {
+			if accepted[j] == nil {
 				// Opening a part may reveal that every projected column is absent.
 				// Remove its original floor, before that metadata was known.
 				floor -= partFloors[j-first]
@@ -208,9 +207,6 @@ func (d *Dataset) budgetValues(ctx context.Context, spans []RowSpan, candidates 
 			copy(accepted[first:], staged)
 			used = cost
 			status[i] = FoldExact
-			for j := first; j <= last; j++ {
-				charged[j] = true
-			}
 		}
 	}
 	if len(selected) == 0 {
@@ -226,8 +222,6 @@ func (d *Dataset) budgetValues(ctx context.Context, spans []RowSpan, candidates 
 		}
 		all = append(all, p.spans...)
 		universe.groups = append(universe.groups, p.groups...)
-		universe.bytes += p.bytes
-		universe.partial = universe.partial || p.partial
 	}
 	universe.union(all)
 	plan, err := universe.selectRows(rows)
