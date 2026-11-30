@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"slices"
 	"sort"
+	"unicode/utf8"
 
 	"github.com/varveio/seekparquet/go/internal/manifest"
 )
@@ -24,15 +25,18 @@ import (
 // and not overlapping; otherwise the request is ErrInvalidRequest. Spans
 // select whole groups of equal keys, so no cut divides a group (PART-8).
 //
-// part is a path relative to the dataset root, valid as a part path
-// (PART-1) and not named by any entry of d's manifest, opened through the
-// Source d was opened from; otherwise ErrInvalidRequest. It must be a valid
-// part file stamped with d's schema id and key declaration and a format
-// version d's manifest can hold, or it is refused with a *RefusalError as a
-// read would refuse it. Its columns are not compared with d's (COL-5 is
-// checked by the reads that touch both). Every row of part must lie in some
-// span, or the request is ErrInvalidRequest. An empty part leaves every
-// span empty.
+// part is a path relative to the dataset root, valid UTF-8 and valid as a
+// part path (PART-1), not named by any entry of d's manifest, and opened
+// through the Source d was opened from; otherwise ErrInvalidRequest. It
+// must be a valid part file stamped with d's schema id and key declaration
+// and a format version d's manifest can hold, or it is refused with a
+// *RefusalError as a read would refuse it. When it contributes rows, each
+// of its top-level columns that a file the result keeps from d also has
+// must agree with that file's in physical type, repetition and nesting
+// (COL-5), or the request is refused with inconsistent_column; this checks
+// the footer of every file the result keeps, as a read first touching it
+// would. Every row of part must lie in some span, or the request is
+// ErrInvalidRequest. An empty part leaves every span empty.
 //
 // For each span, d's rows in the span are dropped and part's rows in the
 // span take their place; a span with no rows in part is emptied. The result
@@ -51,7 +55,9 @@ import (
 // It finds each cut's row by reading the key pages at the cut, in d and in
 // part, and part's footer; it reads no value page. st, when not nil, is
 // reset on entry and receives the sum of those reads, including on error.
-func (d *Dataset) ReplaceRanges(ctx context.Context, spans []Span, part string, st *ReadStats) (Manifest, error) {
+// Close waits for ReplaceRanges to return, and ends its reads, the opening
+// of part included, as it ends any read's.
+func (d *Dataset) ReplaceRanges(ctx context.Context, spans []Span, part string, st *ReadStats) (_ Manifest, err error) {
 	st, spare := takeStats(st)
 	defer dropStats(spare)
 
@@ -61,7 +67,16 @@ func (d *Dataset) ReplaceRanges(ctx context.Context, spans []Span, part string, 
 	if err := d.checkReplacePart(part); err != nil {
 		return Manifest{}, err
 	}
+	rctx, err := d.r.begin(ctx)
+	if err != nil {
+		return Manifest{}, err
+	}
+	defer rctx.done(ctx, &err, st)
+	return d.replaceRanges(rctx, spans, part, st)
+}
 
+// replaceRanges is ReplaceRanges within its operation, ctx.
+func (d *Dataset) replaceRanges(ctx context.Context, spans []Span, part string, st *ReadStats) (Manifest, error) {
 	dropped, err := spanRows(ctx, d, spans, st)
 	if err != nil {
 		return Manifest{}, err
@@ -78,6 +93,9 @@ func (d *Dataset) ReplaceRanges(ctx context.Context, spans []Span, part string, 
 	if err != nil {
 		return Manifest{}, err
 	}
+	if err := d.checkReplacementColumns(ctx, pieces, patch, st); err != nil {
+		return Manifest{}, err
+	}
 	if err := d.boundPieces(ctx, pieces, patch, st); err != nil {
 		return Manifest{}, err
 	}
@@ -85,13 +103,15 @@ func (d *Dataset) ReplaceRanges(ctx context.Context, spans []Span, part string, 
 }
 
 // replacement is the part file of a ReplaceRanges request, opened as a
-// dataset of its own: its rows in each span, its row count and its stamps.
+// dataset of its own: its rows in each span, its row count, its stamps and
+// the signature of each top-level column by name (COL-5).
 type replacement struct {
-	path   string
-	ds     *Dataset
-	size   int64
-	rows   int64
-	footer Footer
+	path    string
+	ds      *Dataset
+	size    int64
+	rows    int64
+	footer  Footer
+	columns map[string]string
 	// selected are its rows in each span, in span order.
 	selected []rowRange
 }
@@ -150,6 +170,9 @@ func keyInterval(sp *Span) (low, high []byte) {
 func (d *Dataset) checkReplacePart(part string) error {
 	if part == "" {
 		return nil
+	}
+	if !utf8.ValidString(part) {
+		return invalidRequest("part path %q is not valid UTF-8", part)
 	}
 	if err := manifest.CheckPath(part); err != nil {
 		return invalidRequest("part path %q: %v", part, err)
@@ -210,7 +233,11 @@ func (d *Dataset) openReplacement(ctx context.Context, part string, spans []Span
 	if err != nil {
 		return nil, err // openParts closed f
 	}
-	p := &replacement{path: part, ds: &Dataset{r: r}, size: f.Size(), rows: r.rows, footer: stamps}
+	p := &replacement{path: part, ds: &Dataset{r: r}, size: f.Size(), rows: r.rows, footer: stamps, columns: map[string]string{}}
+	top, _ := topLevel(footer.Metadata().Schema)
+	for name, e := range top {
+		p.columns[name] = e.signature
+	}
 	defer func() {
 		if err != nil {
 			p.close()
@@ -245,6 +272,37 @@ func (d *Dataset) checkReplacementStamps(p *replacement) error {
 		return refusePart(CodeStampMismatch, p.path, -1, "the key is %+v, the manifest's %+v", got.Key, want.Key)
 	case got.Version.FormatVersion != want.Version.FormatVersion:
 		return refusePart(CodeStampMismatch, p.path, -1, "%s is %d, the manifest's %d", StampFormatVersion, got.Version.FormatVersion, want.Version.FormatVersion)
+	}
+	return nil
+}
+
+// checkReplacementColumns requires, when the part contributes rows, each
+// top-level column of every file of d that pieces keep to agree with the
+// part's column of that name, if it has one (COL-5). Each such file is
+// checked as a read first touching it would check it.
+func (d *Dataset) checkReplacementColumns(ctx context.Context, pieces []rowPiece, patch *replacement, st *ReadStats) error {
+	if !slices.ContainsFunc(pieces, func(pc rowPiece) bool { return pc.entry < 0 }) {
+		return nil
+	}
+	checked := map[string]bool{}
+	for _, pc := range pieces {
+		if pc.entry < 0 || checked[d.meta.Parts[pc.entry].Path] {
+			continue
+		}
+		p, err := d.r.part(ctx, pc.entry, st)
+		if err != nil {
+			return err
+		}
+		checked[p.name] = true
+
+		top, _ := topLevel(p.footer.Metadata().Schema)
+		for _, f := range p.footer.Schema().Fields() {
+			want, ok := patch.columns[f.Name()]
+			if ok && want != top[f.Name()].signature {
+				return refusePart(CodeInconsistentColumn, patch.path, -1,
+					"column %s differs in physical type, repetition or nesting from part %s", f.Name(), p.name)
+			}
+		}
 	}
 	return nil
 }

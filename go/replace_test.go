@@ -6,6 +6,8 @@ package seekparquet
 import (
 	"bytes"
 	"cmp"
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -13,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/varveio/seekparquet/go/internal/testutil"
@@ -87,9 +90,15 @@ func replaceRows(path string, keys []string) []replaceRow {
 // schemaID ("" for the default).
 func writePatch(t testing.TB, dir, path string, repeated bool, schemaID string, keys []string) {
 	t.Helper()
-	tmp := t.TempDir()
 	p := replaceGeometry
 	p.Rows = replaceRows(path, keys)
+	writePatchPart(t, dir, path, repeated, schemaID, p)
+}
+
+// writePatchPart writes the part p at path under dir, as writePatch does.
+func writePatchPart(t testing.TB, dir, path string, repeated bool, schemaID string, p testutil.Part) {
+	t.Helper()
+	tmp := t.TempDir()
 	must(t, testutil.Write(tmp, testutil.Dataset{RepeatedKeys: repeated, SchemaID: schemaID, Parts: []testutil.Part{p}}))
 	raw, err := os.ReadFile(partFile(tmp, 0))
 	must(t, err)
@@ -570,6 +579,14 @@ func TestReplaceRangesRefused(t *testing.T) {
 	dir, _ := writeReplaceDataset(t, false, evenKeys(0, 40), evenKeys(40, 80))
 	writePatch(t, dir, "patch/ok", false, "", []string{"k00011", "k00051"})
 	writePatch(t, dir, "patch/other-schema", false, "other/v1", []string{"k00011"})
+	writePatch(t, dir, "patch/p\xff", false, "", []string{"k00011"})
+	narrow := replaceGeometry
+	narrow.Rows = []struct {
+		Key  []byte `parquet:"key"`
+		File string `parquet:"file"`
+		Row  int32  `parquet:"row"`
+	}{{Key: []byte("k00011"), File: "patch/narrow", Row: 0}}
+	writePatchPart(t, dir, "patch/narrow", false, "", narrow)
 	d := open(t, dir, OpenOptions{})
 	both := []Span{keySpan(10, 12), keySpan(50, 52)}
 	cases := []struct {
@@ -591,6 +608,8 @@ func TestReplaceRangesRefused(t *testing.T) {
 		{name: "already in the manifest", spans: both, part: testutil.PartPath(1)},
 		{name: "missing", spans: both, part: "patch/none", code: CodeMissingPart},
 		{name: "another schema", spans: []Span{keySpan(10, 12)}, part: "patch/other-schema", code: CodeStampMismatch},
+		{name: "not UTF-8", spans: []Span{keySpan(10, 12)}, part: "patch/p\xff"},
+		{name: "a column of another type", spans: []Span{keySpan(10, 12)}, part: "patch/narrow", code: CodeInconsistentColumn},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -602,6 +621,13 @@ func TestReplaceRangesRefused(t *testing.T) {
 				t.Fatalf("got %v, want ErrInvalidRequest", err)
 			}
 		})
+	}
+	// A column of another type is accepted when every file holding it is
+	// replaced.
+	got, err := d.ReplaceRanges(ctx, []Span{{}}, "patch/narrow", nil)
+	must(t, err)
+	if len(got.Parts) != 1 || got.Parts[0].Path != "patch/narrow" {
+		t.Fatalf("parts: %+v", got.Parts)
 	}
 	// Adjacent spans are not overlapping.
 	if _, err := d.ReplaceRanges(ctx, []Span{keySpan(10, 12), keySpan(12, 52)}, "patch/ok", nil); err != nil {
@@ -635,4 +661,95 @@ func TestReplaceRangesReadCost(t *testing.T) {
 		t.Fatalf("opened %d parts, want the dataset's two and the patch", st.PartsOpened)
 	}
 	t.Logf("decoded %d of %d key pages, %d source bytes", st.KeyPagesDecoded, all.KeyPagesDecoded, st.SourceBytes)
+}
+
+// TestReplaceRangesNamedEmptyPatch replaces spans with a named part file
+// of no rows: the spans are emptied and the part is named by no entry.
+func TestReplaceRangesNamedEmptyPatch(t *testing.T) {
+	dir, model := writeReplaceDataset(t, false, evenKeys(0, 40), evenKeys(40, 80))
+	d := open(t, dir, OpenOptions{})
+	spans := []Span{keySpan(10, 20), keySpan(70, 90)}
+	writePatch(t, dir, "patch/empty", false, "", nil)
+	got, err := d.ReplaceRanges(ctx, spans, "patch/empty", nil)
+	must(t, err)
+	checkManifest(t, dir, d.Metadata(), got, model.replace(t, spans, "patch/empty", nil))
+	if slices.ContainsFunc(got.Parts, func(p PartInfo) bool { return p.Path == "patch/empty" }) {
+		t.Fatalf("the empty part is named: %+v", got.Parts)
+	}
+}
+
+// TestReplaceRangesKeepsExtensions keeps two adjacent entries of one file
+// apart when their extensions differ, and carries each entry's extensions.
+func TestReplaceRangesKeepsExtensions(t *testing.T) {
+	dir, _ := writeReplaceDataset(t, false, evenKeys(0, 40), evenKeys(40, 80))
+	d := open(t, dir, OpenOptions{})
+	m := Manifest{Key: d.Metadata().Key, Version: Version{0, 2}, SchemaID: d.Metadata().SchemaID}
+	whole := d.Metadata().Parts
+	first, second := whole[0], whole[0]
+	first.Rows, first.FileRows, first.MaxKey = 10, 20, []byte("k00018")
+	first.Extensions = json.RawMessage(`{"test":{"half":1}}`)
+	second.FirstRow, second.Rows, second.FileRows, second.MinKey = 10, 10, 20, []byte("k00020")
+	second.Extensions = json.RawMessage(`{"test":{"half":2}}`)
+	m.Parts = []PartInfo{first, second, whole[1]}
+	d = reopenReplaced(t, dir, d, m)
+	defer d.Close()
+
+	got, err := d.ReplaceRanges(ctx, []Span{keySpan(60, 70)}, "", nil)
+	must(t, err)
+	if len(got.Parts) != 4 {
+		t.Fatalf("parts: %+v", got.Parts)
+	}
+	for i, want := range []string{`{"test":{"half":1}}`, `{"test":{"half":2}}`} {
+		p := got.Parts[i]
+		var ext bytes.Buffer
+		must(t, json.Compact(&ext, p.Extensions))
+		if p.FirstRow != int64(10*i) || p.Rows != 10 || ext.String() != want {
+			t.Fatalf("part %d: %+v, want rows %d to %d with extensions %s", i, p, 10*i, 10*i+10, want)
+		}
+	}
+}
+
+// blockingSource blocks opening one path until the open's context ends.
+type blockingSource struct {
+	Source
+	path     string
+	entered  chan struct{}
+	returned atomic.Bool
+}
+
+func (s *blockingSource) Open(ctx context.Context, path string) (SourceFile, error) {
+	if path != s.path {
+		return s.Source.Open(ctx, path)
+	}
+	close(s.entered)
+	<-ctx.Done()
+	s.returned.Store(true)
+	return nil, ctx.Err()
+}
+
+// TestReplaceRangesClose closes a dataset while ReplaceRanges opens the
+// part: Close ends the open and returns after it, and the replacement
+// fails with ErrClosed.
+func TestReplaceRangesClose(t *testing.T) {
+	dir, _ := writeReplaceDataset(t, false, evenKeys(0, 40))
+	src := &blockingSource{Source: dirOf(t, dir), path: "patch/p", entered: make(chan struct{})}
+	d, err := OpenDataset(ctx, src, OpenOptions{})
+	must(t, err)
+	caller, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := d.ReplaceRanges(caller, []Span{keySpan(10, 12)}, "patch/p", nil)
+		done <- err
+	}()
+
+	<-src.entered
+	must(t, d.Close())
+	if !src.returned.Load() {
+		cancel()
+		t.Fatal("Close returned while the part was still being opened")
+	}
+	if err := <-done; !errors.Is(err, ErrClosed) {
+		t.Fatalf("got %v, want ErrClosed", err)
+	}
 }
