@@ -5,6 +5,7 @@ package seekparquet
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -14,6 +15,7 @@ import (
 	"io"
 	"io/fs"
 	"math/bits"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -26,7 +28,8 @@ import (
 // footer, page index and page decoding, but not its seek path: every column
 // chunk is walked page header by page header from its start, and the
 // indexes are compared with the pages found, so that an index cannot hide a
-// page from the validator (§8).
+// page from the validator (§8). A file is validated whole, once, whether
+// its entries select all of its rows or ranges of them.
 
 // validator holds one validation's dataset, opened by the structural level
 // and read by the levels after it.
@@ -34,7 +37,9 @@ type validator struct {
 	ctx    context.Context
 	src    Source
 	limits Limits
-	d      *Dataset
+	// manifest is the path of the manifest to validate.
+	manifest string
+	d        *Dataset
 	// st and pages take the reader's read and decoding counters, which
 	// validation does not report.
 	st    ReadStats
@@ -54,7 +59,7 @@ func (v *validator) close() {
 // page header at every OffsetIndex entry, which must begin one data page
 // of exactly the entry's size and rows (RG-3). Page data is not read.
 func (v *validator) structural(lr *LevelReport) error {
-	d, err := OpenDataset(v.ctx, v.src, OpenOptions{Limits: v.limits})
+	d, err := OpenDataset(v.ctx, v.src, OpenOptions{Limits: v.limits, Manifest: v.manifest})
 	if err != nil {
 		return err
 	}
@@ -65,7 +70,7 @@ func (v *validator) structural(lr *LevelReport) error {
 			return err
 		}
 	}
-	for _, p := range d.r.parts {
+	for _, p := range d.r.files { // a file several entries name is checked once
 		lr.At = Location{Part: p.name, RowGroup: -1, Page: -1}
 		for physical := range p.footer.Metadata().RowGroups {
 			if p.footer.Metadata().RowGroups[physical].NumRows == 0 {
@@ -97,7 +102,7 @@ func (v *validator) structural(lr *LevelReport) error {
 // (RG-2 to RG-4, as part.keyIndex does, without retaining it) and returns
 // it with the end of the key column chunk. With utf8Bounds, a STRING key's
 // bounds must also be valid UTF-8 (KEY-6, a profile check).
-func (v *validator) keyIndex(p *part, physical int, utf8Bounds bool) (*groupIndex, int64, error) {
+func (v *validator) keyIndex(p *dataFile, physical int, utf8Bounds bool) (*groupIndex, int64, error) {
 	meta := &p.footer.Metadata().RowGroups[physical].Columns[p.key.index]
 	if meta.ColumnIndexOffset == 0 || meta.ColumnIndexLength == 0 || meta.OffsetIndexOffset == 0 || meta.OffsetIndexLength == 0 {
 		return nil, 0, refusePart(CodeMissingPageIndex, p.name, physical, "the key column lacks a ColumnIndex or an OffsetIndex")
@@ -128,7 +133,7 @@ func (v *validator) keyIndex(p *part, physical int, utf8Bounds bool) (*groupInde
 // checkIndexedHeader requires the page header that key OffsetIndex entry i
 // locates to begin one data page that fills the entry and holds its rows
 // (RG-3). Intrinsic header corruption remains invalid_parquet (CHECK-5).
-func checkIndexedHeader(ctx context.Context, p *part, physical, i int, loc pageLoc, end int64) error {
+func checkIndexedHeader(ctx context.Context, p *dataFile, physical, i int, loc pageLoc, end int64) error {
 	bad := func(format string, args ...any) error {
 		return refusePart(CodeInvalidPageIndex, p.name, physical, "key page %d: "+format, append([]any{i}, args...)...)
 	}
@@ -229,90 +234,187 @@ func (c *chunk) page(loc pageLoc, h *format.PageHeader, n int64, raw []byte) ([]
 // across parts, PART-4), inside its page's ColumnIndex bounds (RG-5); and
 // requires each part's first and last keys to equal its manifest bounds
 // (PART-3).
+//
+// A file that sliced entries name is walked once, whole, when the first
+// entry naming it is reached: its keys in the declared order within the
+// file, and each of its entries' first and last selected keys equal to the
+// entry's bounds, the row before the entry and the row after it outside
+// them (PART-8). With the order of the bounds, which opening checked
+// (PART-4), that orders the selected rows across the dataset.
 func (v *validator) profile(lr *LevelReport) error {
 	r := v.d.r
 	var previous []byte
 	previousPart := -1
 	for pi, p := range r.parts {
 		lr.At = Location{Part: p.name, RowGroup: -1, Page: -1}
+		if p.sliced {
+			if p.entries[0] == p {
+				if err := v.profileSliced(lr, p.dataFile); err != nil {
+					return err
+				}
+				lr.Checked.Parts++
+			}
+			previous, previousPart = p.maxKey, pi
+			continue
+		}
 		var first, last []byte
-		for physical := range p.footer.Metadata().RowGroups {
-			rows := p.footer.Metadata().RowGroups[physical].NumRows
-			if rows == 0 {
-				continue
-			}
-			lr.At = Location{Part: p.name, RowGroup: physical, Column: r.key.Column, Page: -1}
-			index, _, err := v.keyIndex(p, physical, true)
-			if err != nil {
-				return err
-			}
-			c, err := p.openChunk(v.ctx, physical, p.key, &v.st, &v.pages)
-			if err != nil {
-				return err
-			}
-			bad := func(code RefusalCode, row int64, key []byte, format string, args ...any) error {
-				e := refusePart(code, p.name, physical, format, args...)
-				e.Row, e.Key = row, bytes.Clone(key)
-				return e
-			}
-			found := 0
-			err = v.walk(c, rows, func(i int, loc pageLoc, h *format.PageHeader, n int64, raw []byte) (int64, error) {
-				lr.At.Page = i
-				if i >= len(index.pages) || index.pages[i].pageLoc != loc {
-					return 0, bad(CodeInvalidPageIndex, -1, nil, "key page %d at offset %d (%d bytes, rows %d to %d) is not the page its OffsetIndex lists there",
-						i, loc.offset, loc.size, loc.first, loc.first+loc.rows)
+		err := v.walkKeys(lr, p.dataFile, func(physical int, row, _ int64, key []byte) error {
+			if previous != nil {
+				cmp := bytes.Compare(previous, key)
+				if cmp > 0 || cmp == 0 && (r.key.Unique || previousPart != pi) {
+					return keyRefusal(p.dataFile, physical, CodeKeyOrder, row, key, "the key breaks the declared key order with the key before it")
 				}
-				values, err := c.page(loc, h, n, raw)
-				if err != nil {
-					return 0, err
-				}
-				for j, value := range values {
-					key, row := value.ByteArray(), loc.first+int64(j)
-					if value.IsNull() || len(key) == 0 || p.utf8Key && !utf8.Valid(key) {
-						return 0, bad(CodeInvalidKey, row, key, "an empty key, or a STRING key that is not valid UTF-8")
-					}
-					if previous != nil {
-						cmp := bytes.Compare(previous, key)
-						if cmp > 0 || cmp == 0 && (r.key.Unique || previousPart != pi) {
-							return 0, bad(CodeKeyOrder, row, key, "the key breaks the declared key order with the key before it")
-						}
-					}
-					if first == nil {
-						first = bytes.Clone(key)
-						if !bytes.Equal(first, p.minKey) {
-							return 0, bad(CodeBoundsMismatch, row, key, "the part's first key differs from its manifest min_key")
-						}
-					}
-					previous, previousPart = key, pi
-				}
-				lo, hi := values[0].ByteArray(), values[len(values)-1].ByteArray()
-				if bytes.Compare(lo, index.pages[i].lo) < 0 || bytes.Compare(hi, index.pages[i].hi) > 0 {
-					return 0, bad(CodeInvalidPageIndex, -1, nil, "key page %d holds a key outside its ColumnIndex bounds", i)
-				}
-				previous = bytes.Clone(hi)
-				found++
-				lr.Checked.Pages++
-				lr.Checked.Rows += loc.rows
-				return loc.rows, nil
-			})
-			if err != nil {
-				return err
 			}
-			lr.At.Page = -1
-			if found != len(index.pages) {
-				return refusePart(CodeInvalidPageIndex, p.name, physical, "the OffsetIndex lists %d pages, the chunk holds %d", len(index.pages), found)
+			if first == nil {
+				first = bytes.Clone(key)
+				if !bytes.Equal(first, p.minKey) {
+					return keyRefusal(p.dataFile, physical, CodeBoundsMismatch, row, key, "the part's first key differs from its manifest min_key")
+				}
 			}
-			if declared := p.footer.Metadata().RowGroups[physical].Columns[p.key.index].MetaData.NumValues; declared != rows {
-				return refusePart(CodeInvalidParquet, p.name, physical, "the key column chunk holds %d values, its metadata declares %d", rows, declared)
-			}
+			previous, previousPart = key, pi
+			return nil
+		}, func(hi []byte) {
+			previous = bytes.Clone(hi)
 			last = previous
-			lr.Checked.Chunks++
-			lr.Checked.RowGroups++
+		})
+		if err != nil {
+			return err
 		}
 		if !bytes.Equal(last, p.maxKey) {
 			return refusePart(CodeBoundsMismatch, p.name, -1, "the part's last key differs from its manifest max_key")
 		}
 		lr.Checked.Parts++
+	}
+	return nil
+}
+
+// profileSliced walks the keys of a file that sliced entries name (profile)
+// and checks each entry of it at its ends: the keys of its first and last
+// rows equal its bounds, the key of the row before its first row below its
+// minimum key, and the key of the row after its last row above its maximum
+// key (PART-8).
+func (v *validator) profileSliced(lr *LevelReport, p *dataFile) error {
+	unique := p.r.key.Unique
+	// The entries by their first row and by their end, each met in turn as
+	// the walk reaches its rows.
+	byStart := slices.Clone(p.entries)
+	slices.SortStableFunc(byStart, func(a, b *part) int { return cmp.Compare(a.firstRow, b.firstRow) })
+	byEnd := slices.Clone(p.entries)
+	slices.SortStableFunc(byEnd, func(a, b *part) int { return cmp.Compare(a.firstRow+a.rows, b.firstRow+b.rows) })
+	starting, ending, ended := 0, 0, 0
+	var previous []byte
+
+	return v.walkKeys(lr, p, func(physical int, row, fileRow int64, key []byte) error {
+		bad := func(format string, args ...any) error {
+			return keyRefusal(p, physical, CodeBoundsMismatch, row, key, format, args...)
+		}
+		if previous != nil {
+			if c := bytes.Compare(previous, key); c > 0 || c == 0 && unique {
+				return keyRefusal(p, physical, CodeKeyOrder, row, key, "the key breaks the declared key order with the key before it")
+			}
+		}
+		for ; starting < len(byStart) && byStart[starting].firstRow <= fileRow; starting++ {
+			e := byStart[starting]
+			if e.firstRow != fileRow {
+				continue
+			}
+			if !bytes.Equal(key, e.minKey) {
+				return bad("the key of an entry's first row (file row %d) differs from its manifest min_key", fileRow)
+			}
+			if previous != nil && bytes.Compare(previous, e.minKey) >= 0 {
+				return bad("the row before an entry's first row (file row %d) has its min_key", fileRow)
+			}
+		}
+		for ; ended < len(byEnd) && byEnd[ended].firstRow+byEnd[ended].rows <= fileRow; ended++ {
+			e := byEnd[ended]
+			if e.firstRow+e.rows == fileRow && bytes.Compare(key, e.maxKey) <= 0 {
+				return bad("the row after an entry's last row (file row %d) has its max_key", fileRow-1)
+			}
+		}
+		for ; ending < len(byEnd) && byEnd[ending].firstRow+byEnd[ending].rows-1 <= fileRow; ending++ {
+			e := byEnd[ending]
+			if e.firstRow+e.rows-1 == fileRow && !bytes.Equal(key, e.maxKey) {
+				return bad("the key of an entry's last row (file row %d) differs from its manifest max_key", fileRow)
+			}
+		}
+		previous = key
+		return nil
+	}, func(hi []byte) { previous = bytes.Clone(hi) })
+}
+
+// keyRefusal is a refusal at one key of a file's physical row group.
+func keyRefusal(p *dataFile, physical int, code RefusalCode, row int64, key []byte, format string, args ...any) error {
+	e := refusePart(code, p.name, physical, format, args...)
+	e.Row, e.Key = row, bytes.Clone(key)
+	return e
+}
+
+// walkKeys walks every key column chunk of file p from its start, decoding
+// every key page (profile): the OffsetIndex lists exactly the data pages
+// found (RG-3), and every key is non-empty and, for a STRING key, valid
+// UTF-8 (KEY-2, KEY-6), inside its page's ColumnIndex bounds (RG-5). It
+// calls key for each key in file order, with its physical row group, its
+// row in it and its row in the file; the key is valid until pageEnd, which
+// it calls after each page with the page's last key.
+func (v *validator) walkKeys(lr *LevelReport, p *dataFile, key func(physical int, row, fileRow int64, key []byte) error, pageEnd func(hi []byte)) error {
+	fileRows := int64(0)
+	for physical := range p.footer.Metadata().RowGroups {
+		rows := p.footer.Metadata().RowGroups[physical].NumRows
+		if rows == 0 {
+			continue
+		}
+		lr.At = Location{Part: p.name, RowGroup: physical, Column: p.r.key.Column, Page: -1}
+		index, _, err := v.keyIndex(p, physical, true)
+		if err != nil {
+			return err
+		}
+		c, err := p.openChunk(v.ctx, physical, p.key, &v.st, &v.pages)
+		if err != nil {
+			return err
+		}
+		found := 0
+		err = v.walk(c, rows, func(i int, loc pageLoc, h *format.PageHeader, n int64, raw []byte) (int64, error) {
+			lr.At.Page = i
+			if i >= len(index.pages) || index.pages[i].pageLoc != loc {
+				return 0, keyRefusal(p, physical, CodeInvalidPageIndex, -1, nil, "key page %d at offset %d (%d bytes, rows %d to %d) is not the page its OffsetIndex lists there",
+					i, loc.offset, loc.size, loc.first, loc.first+loc.rows)
+			}
+			values, err := c.page(loc, h, n, raw)
+			if err != nil {
+				return 0, err
+			}
+			for j, value := range values {
+				k, row := value.ByteArray(), loc.first+int64(j)
+				if value.IsNull() || len(k) == 0 || p.utf8Key && !utf8.Valid(k) {
+					return 0, keyRefusal(p, physical, CodeInvalidKey, row, k, "an empty key, or a STRING key that is not valid UTF-8")
+				}
+				if err := key(physical, row, fileRows+row, k); err != nil {
+					return 0, err
+				}
+			}
+			lo, hi := values[0].ByteArray(), values[len(values)-1].ByteArray()
+			if bytes.Compare(lo, index.pages[i].lo) < 0 || bytes.Compare(hi, index.pages[i].hi) > 0 {
+				return 0, keyRefusal(p, physical, CodeInvalidPageIndex, -1, nil, "key page %d holds a key outside its ColumnIndex bounds", i)
+			}
+			pageEnd(hi)
+			found++
+			lr.Checked.Pages++
+			lr.Checked.Rows += loc.rows
+			return loc.rows, nil
+		})
+		if err != nil {
+			return err
+		}
+		lr.At.Page = -1
+		if found != len(index.pages) {
+			return refusePart(CodeInvalidPageIndex, p.name, physical, "the OffsetIndex lists %d pages, the chunk holds %d", len(index.pages), found)
+		}
+		if declared := p.footer.Metadata().RowGroups[physical].Columns[p.key.index].MetaData.NumValues; declared != rows {
+			return refusePart(CodeInvalidParquet, p.name, physical, "the key column chunk holds %d values, its metadata declares %d", rows, declared)
+		}
+		fileRows += rows
+		lr.Checked.Chunks++
+		lr.Checked.RowGroups++
 	}
 	return nil
 }
@@ -334,7 +436,7 @@ func (v *validator) profile(lr *LevelReport) error {
 func (v *validator) full(lr *LevelReport) error {
 	var unsupported error
 	var unsupportedAt Location
-	for _, p := range v.d.r.parts {
+	for _, p := range v.d.r.files { // a file several entries name is decoded once
 		meta := p.footer.Metadata()
 		leaves, paths := map[int]parquet.LeafColumn{}, map[int]string{}
 		for _, path := range p.footer.Schema().Columns() {
@@ -383,7 +485,7 @@ func (v *validator) full(lr *LevelReport) error {
 
 // column walks and decodes one value column chunk, and compares its page
 // indexes, when present, with the pages found.
-func (v *validator) column(lr *LevelReport, p *part, physical int, l parquet.LeafColumn, rows int64) error {
+func (v *validator) column(lr *LevelReport, p *dataFile, physical int, l parquet.LeafColumn, rows int64) error {
 	chunkMeta := &p.footer.Metadata().RowGroups[physical].Columns[l.ColumnIndex]
 	col := leaf{index: l.ColumnIndex, typ: l.Node.Type(), optional: l.MaxDefinitionLevel > 0}
 	flat := l.MaxRepetitionLevel == 0 && l.MaxDefinitionLevel <= 1 // the reader decodes it
@@ -647,7 +749,7 @@ func checkValueIndexPage(columns *format.ColumnIndex, i int, values []parquet.Va
 
 // valueIndexError classifies an error loading a value column's page index:
 // a fault is invalid_parquet, never a key column's invalid_page_index.
-func valueIndexError(ctx context.Context, p *part, physical, column int, which string, err error) error {
+func valueIndexError(ctx context.Context, p *dataFile, physical, column int, which string, err error) error {
 	var refusal *RefusalError
 	if isEnvironment(ctx, err) {
 		return err
@@ -663,7 +765,7 @@ func valueIndexError(ctx context.Context, p *part, physical, column int, which s
 // the parts as Parquet. A manifest that cannot be read or parsed fails the
 // level with its refusal, as opening would.
 func (v *validator) digest(lr *LevelReport) error {
-	raw, _, err := readManifest(v.ctx, v.src, v.limits.ManifestBytes)
+	raw, _, err := readManifest(v.ctx, v.src, v.manifest, v.limits.ManifestBytes)
 	if err != nil {
 		return err
 	}
@@ -672,9 +774,16 @@ func (v *validator) digest(lr *LevelReport) error {
 		return err
 	}
 	buf := make([]byte, 1<<20)
+	var hashed map[string]bool // the files of sliced entries, each hashed once
 	for _, entry := range m.Parts {
-		if entry.SHA256 == "" {
+		if entry.SHA256 == "" || hashed[entry.Path] {
 			continue
+		}
+		if entry.FileRows != 0 {
+			if hashed == nil {
+				hashed = map[string]bool{}
+			}
+			hashed[entry.Path] = true
 		}
 		lr.At = Location{Part: entry.Path, RowGroup: -1, Page: -1}
 		sum, err := v.hashPart(entry.Path, buf)

@@ -105,6 +105,13 @@ type OpenOptions struct {
 	Limits Limits
 	// Read controls tail reads and optional speculation.
 	Read ReadPolicy
+	// Manifest is the slash-separated path, under the root, of the manifest
+	// to open; empty means manifest.json (ManifestName). It is held to the
+	// rules of a part path (PART-1): another is ErrInvalidRequest. Part
+	// paths stay relative to the root, wherever the manifest is. A Source's
+	// ManifestReader reads manifest.json only: a manifest at another path
+	// is opened and read as a file of the Source.
+	Manifest string
 }
 
 // Key declares the exact key column and whether keys must be unique.
@@ -221,14 +228,32 @@ func prepareOpen(opt *OpenOptions) error {
 	if err := opt.Read.check(); err != nil {
 		return err
 	}
+	name, err := manifestPath(opt.Manifest)
+	if err != nil {
+		return err
+	}
+	opt.Manifest = name
 	opt.Limits, opt.Read = opt.Limits.withDefaults(), opt.Read.withDefaults()
 	return nil
+}
+
+// manifestPath returns the path of the manifest to open for an option that
+// names it: manifest.json when it is empty, and otherwise the path, which
+// must meet the rules of a part path (PART-1).
+func manifestPath(name string) (string, error) {
+	if name == "" {
+		return ManifestName, nil
+	}
+	if err := manifest.CheckPath(name); err != nil {
+		return "", invalidRequest("manifest path %q: %v", name, err)
+	}
+	return name, nil
 }
 
 // openDataset opens the dataset at src with checked options; local reads
 // as OpenDir's zero policy says (reader.local).
 func openDataset(ctx context.Context, src Source, opt OpenOptions, local bool) (*Dataset, error) {
-	raw, identity, err := readManifest(ctx, src, opt.Limits.ManifestBytes)
+	raw, identity, err := readManifest(ctx, src, opt.Manifest, opt.Limits.ManifestBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +269,8 @@ func openDataset(ctx context.Context, src Source, opt OpenOptions, local bool) (
 	}
 	for _, entry := range m.Parts {
 		meta.Parts = append(meta.Parts, PartInfo(entry))
-		inputs = append(inputs, partInput{name: entry.Path, minKey: entry.MinKey, maxKey: entry.MaxKey, rows: entry.Rows})
+		inputs = append(inputs, partInput{name: entry.Path, minKey: entry.MinKey, maxKey: entry.MaxKey, rows: entry.Rows,
+			firstRow: entry.FirstRow, fileRows: entry.FileRows})
 	}
 	r, err := openParts(ctx, inputs, meta.Key, opt)
 	if err != nil {
@@ -257,11 +283,11 @@ func openDataset(ctx context.Context, src Source, opt OpenOptions, local bool) (
 	return &Dataset{meta: meta, r: r}, nil
 }
 
-// readManifest reads the manifest whole within limit: through
-// ManifestReader when the Source has it, otherwise by opening it and
-// reading it through ReadAt.
-func readManifest(ctx context.Context, src Source, limit int64) ([]byte, string, error) {
-	if mr, ok := src.(ManifestReader); ok {
+// readManifest reads the manifest at name whole within limit: through
+// ManifestReader when the Source has it and name is manifest.json,
+// otherwise by opening it and reading it through ReadAt.
+func readManifest(ctx context.Context, src Source, name string, limit int64) ([]byte, string, error) {
+	if mr, ok := src.(ManifestReader); ok && name == ManifestName {
 		raw, identity, err := mr.ReadManifest(ctx, limit)
 		switch {
 		case errors.Is(err, ErrObjectChanged): // a broken pin, whatever else it wraps
@@ -277,29 +303,29 @@ func readManifest(ctx context.Context, src Source, limit int64) ([]byte, string,
 		}
 		return raw, identity, nil
 	}
-	f, err := src.Open(ctx, ManifestName)
+	f, err := src.Open(ctx, name)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) && !errors.Is(err, ErrObjectChanged) {
-			return nil, "", refuse(CodeNoManifest, "the dataset root has no %s", ManifestName)
+			return nil, "", refuse(CodeNoManifest, "the dataset root has no %s", name)
 		}
 		return nil, "", err
 	}
 	defer func() { _ = f.Close() }()
 	size := f.Size()
 	if size > limit {
-		return nil, "", exceeded(LimitManifestBytes, size, limit, "%s", ManifestName)
+		return nil, "", exceeded(LimitManifestBytes, size, limit, "%s", name)
 	}
 	if size < 0 {
-		return nil, "", fmt.Errorf("read %s: the source gives a negative size %d", ManifestName, size)
+		return nil, "", fmt.Errorf("read %s: the source gives a negative size %d", name, size)
 	}
 	if uint64(size) > uint64(math.MaxInt) {
-		return nil, "", exceeded(LimitManifestBytes, size, int64(math.MaxInt), "%s: beyond a slice's length", ManifestName)
+		return nil, "", exceeded(LimitManifestBytes, size, int64(math.MaxInt), "%s: beyond a slice's length", name)
 	}
 	raw := make([]byte, size)
 	// Manifest reads are not part reads: they count in no Source counter.
-	at := storageReader{r: bind(ctx, f), op: operationOf(ctx), name: ManifestName}
+	at := storageReader{r: bind(ctx, f), op: operationOf(ctx), name: name}
 	if err := at.readFull(raw, 0); err != nil {
-		return nil, "", fmt.Errorf("read %s: %w", ManifestName, err)
+		return nil, "", fmt.Errorf("read %s: %w", name, err)
 	}
 	return raw, "", nil
 }
@@ -332,7 +358,8 @@ func openPartFile(ctx context.Context, src Source, entry manifest.Part) (SourceF
 }
 
 // openDatasetPart opens one part, checks its size, footer, stamps and row
-// count against its manifest entry, and returns it with its footer. It
+// count against its manifest entry (the file's row count, file_rows, for a
+// sliced entry), and returns it with its footer. It
 // closes the file when it fails. With deferHead the part's head is not
 // read with its end when the window does not reach it (readFooter): the
 // caller establishes it (fetchedInput.tail.headDeferred), and a verdict
@@ -363,7 +390,10 @@ func openDatasetPart(ctx context.Context, src Source, m *manifest.Manifest, entr
 	if err := checkStamps(entry.Path, footer, m); err != nil {
 		return fetchedInput{}, err
 	}
-	if footer.NumRows() != entry.Rows {
+	switch {
+	case entry.FileRows != 0 && footer.NumRows() != entry.FileRows:
+		return fetchedInput{}, refusePart(CodePartMismatch, entry.Path, -1, "the part holds %d rows, its manifest entries' file_rows %d", footer.NumRows(), entry.FileRows)
+	case entry.FileRows == 0 && footer.NumRows() != entry.Rows:
 		return fetchedInput{}, refusePart(CodePartMismatch, entry.Path, -1, "the part holds %d rows, its manifest entry %d", footer.NumRows(), entry.Rows)
 	}
 	in.footer = footer
@@ -372,7 +402,9 @@ func openDatasetPart(ctx context.Context, src Source, m *manifest.Manifest, entr
 
 // checkStamps applies STAMP-1 and STAMP-2: each stamp exactly once, no
 // draft_revision stamp unless format_version is 0, values compared as exact
-// strings with the manifest's canonical decimal and schema_id.
+// strings with the manifest's canonical decimal and schema_id. A manifest
+// of draft revision 2 also accepts a part stamped draft revision 1: the
+// part file format is the same in both.
 func checkStamps(name string, footer *parquet.File, m *manifest.Manifest) error {
 	want := []string{
 		strconv.FormatInt(m.Version.FormatVersion, 10),
@@ -400,6 +432,7 @@ func checkStamps(name string, footer *parquet.File, m *manifest.Manifest) error 
 			return refusePart(CodeStampMismatch, name, -1, "the footer has no %s", key)
 		case len(values) > 1:
 			return refusePart(CodeStampMismatch, name, -1, "the footer has %s %d times", key, len(values))
+		case i == 1 && m.Version.DraftRevision == 2 && values[0] == "1":
 		case values[0] != want[i]:
 			return refusePart(CodeStampMismatch, name, -1, "%s is %q, the manifest's %q", key, values[0], want[i])
 		}
@@ -409,7 +442,7 @@ func checkStamps(name string, footer *parquet.File, m *manifest.Manifest) error 
 
 // checkSorted applies RG-1: a non-empty row group declares the key column
 // ascending as its first sorting column.
-func checkSorted(p *part, physical int, group *format.RowGroup) error {
+func checkSorted(p *dataFile, physical int, group *format.RowGroup) error {
 	sorting := group.SortingColumns
 	if len(sorting) == 0 || int(sorting[0].ColumnIdx) != p.key.index || sorting[0].Descending {
 		return refusePart(CodeMissingSortingColumns, p.name, physical, "the row group does not declare %s ascending as its first sorting column", p.r.key.Column)

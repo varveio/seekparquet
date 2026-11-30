@@ -132,20 +132,20 @@ func (v *valueScan) span(start, end int64, fn func(*ValueBatch) error) error {
 		if err != nil {
 			return err
 		}
-		j := sort.Search(len(p.groups), func(j int) bool { return p.groups[j].start+p.groups[j].rows > start })
+		j := sort.Search(len(p.groups), func(j int) bool { return p.groups[j].end() > start })
 		for ; j < len(p.groups) && p.groups[j].start < end; j++ {
 			grp := p.groups[j]
 			if err := v.open(p, groupRef{i, j}); err != nil {
 				return err
 			}
-			from, to := max(start, grp.start)-grp.start, min(end, grp.start+grp.rows)-grp.start
+			from, to := grp.row(max(start, grp.start)), grp.row(min(end, grp.end()))
 			for row := from; row < to; {
 				k, err := v.load(row, to)
 				if err != nil {
 					return err
 				}
 				b := &v.b
-				b.start, b.n = grp.start+row, int(k)
+				b.start, b.n = grp.ordinal(row), int(k)
 				for c, cp := range v.pages {
 					if cp != nil {
 						at := row - cp.first
@@ -202,7 +202,7 @@ func (v *valueScan) open(p *part, g groupRef) error {
 // they all hold.
 func (v *valueScan) load(row, to int64) (int64, error) {
 	if v.plan != nil {
-		v.plan.w.release(v.r.group(v.g).start + row)
+		v.plan.w.release(v.r.group(v.g).ordinal(row))
 		for _, cp := range v.pages {
 			if cp == nil || row >= cp.first && row < cp.first+int64(len(cp.values)) {
 				continue
@@ -250,7 +250,7 @@ func (v *valueScan) load(row, to int64) (int64, error) {
 func (v *valueScan) wave(row int64) {
 	rp := v.plan
 	g := v.g
-	from := v.r.group(g).start + row
+	from := v.r.group(g).ordinal(row)
 	var exts []extent
 	var total int64
 	for g.part < len(v.r.parts) {

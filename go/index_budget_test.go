@@ -145,7 +145,7 @@ func TestFirstKeyAdmissionFailureDoesNotPublish(t *testing.T) {
 // oneGroup returns a reader of one checked part holding one row group.
 func oneGroup(lim Limits) *reader {
 	r := &reader{limits: lim}
-	p := &part{r: r, groups: []*group{{}}}
+	p := &part{dataFile: &dataFile{r: r}, groups: []*group{{}}}
 	p.ready.Store(true)
 	r.parts = []*part{p}
 	return r

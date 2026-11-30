@@ -271,7 +271,7 @@ func (w *batcher) walk(s *scan, n int64, fn func(*Batch) error) error {
 		}
 		// Load only the page containing the first row in each slot, then
 		// intersect their ends. None may move again until fn returns.
-		k := min(n, int64(s.kp.page.len()-s.kp.next))
+		k := min(n, int64(s.kp.limit-s.kp.next))
 		for _, cp := range w.pages {
 			if cp != nil {
 				if err := cp.load(s.row); err != nil {

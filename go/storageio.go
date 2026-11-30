@@ -572,7 +572,7 @@ type retained struct {
 // here: an index is decoded when a request first needs it, so an index no
 // request uses never causes a refusal. With DisableSpeculation, or as
 // OpenDir reads a local file, nothing is kept.
-func (r *reader) retainTail(p *part, tail footerTail) {
+func (r *reader) retainTail(p *dataFile, tail footerTail) {
 	if r.policy.DisableSpeculation || r.local || len(tail.data) == 0 || tail.footerStart <= tail.off {
 		return
 	}
@@ -618,7 +618,7 @@ func (r *reader) retainTail(p *part, tail footerTail) {
 // Limits.PageIndexCacheMemory; clock orders their uses for eviction.
 type metaCache struct {
 	mu     sync.Mutex
-	parts  []*part
+	parts  []*dataFile
 	memory int64
 	clock  atomic.Int64
 }
@@ -636,7 +636,7 @@ func (r *reader) metaCache() *metaCache {
 // retainedBytes returns the length bytes at off from the part's retained
 // metadata, or nil when they are not all kept. The bytes are shared and
 // read-only.
-func (p *part) retainedBytes(off, length int64) []byte {
+func (p *dataFile) retainedBytes(off, length int64) []byte {
 	m := p.meta.Load()
 	if m == nil || length <= 0 || off < m.off || length > int64(len(m.data)) || off-m.off > int64(len(m.data))-length {
 		return nil
@@ -648,7 +648,7 @@ func (p *part) retainedBytes(off, length int64) []byte {
 // retainedSuffix returns how many of the length bytes at off, a suffix of
 // them, the part's retained metadata holds, and those bytes: zero when it
 // holds none of them, or all of them (retainedBytes).
-func (p *part) retainedSuffix(off, length int64) (int64, []byte) {
+func (p *dataFile) retainedSuffix(off, length int64) (int64, []byte) {
 	m := p.meta.Load()
 	if m == nil || length <= 0 || off < 0 || off >= m.off || length > m.off-off+int64(len(m.data)) {
 		return 0, nil

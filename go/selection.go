@@ -57,8 +57,9 @@ type rowRange struct{ start, end int64 }
 // a projected chunk of the group has no OffsetIndex, or its locations are
 // not kept.
 type groupBytes struct {
-	start   int64 // the dataset ordinal of the group's first row
-	rows    int64 // the group's row count
+	start   int64 // the dataset ordinal of the group's first selected row
+	rows    int64 // the group's selected rows
+	first   int64 // the row group's row of the group's first selected row
 	bytes   int64
 	partial bool
 	// chunks are the group's distinct projected chunks. Repeated projection
@@ -96,7 +97,7 @@ func (gb *groupBytes) price(spans []span) {
 			if sp.start >= hi {
 				break
 			}
-			from, to := max(sp.start, lo)-lo, min(sp.end, hi)-lo
+			from, to := max(sp.start, lo)-lo+gb.first, min(sp.end, hi)-lo+gb.first
 			if last < 0 {
 				gb.bytes += pc.dict
 			}
@@ -165,8 +166,10 @@ func (plan *Plan) Count() (n int64, exact bool) { return plan.rows, plan.exact }
 // the projected columns: for each column chunk the rows span, the extents
 // its OffsetIndex gives the pages holding them and, when the chunk has a
 // dictionary page, the dictionary's, each counted once however many
-// ranges share it. Footers, page indexes and implicit key reads are
-// excluded; an explicitly projected key column is counted. It does not
+// ranges share it; an extent that the rows of two sliced manifest entries
+// of one file share is counted for each entry, as Scan reads it for each.
+// Footers, page indexes and implicit key reads are excluded; an explicitly
+// projected key column is counted. It does not
 // say how many storage requests read them: windowing or coalescing may
 // join or split extents. exact is false when a projected
 // chunk has no OffsetIndex (COL-4), whose pages are found by walking their
@@ -342,12 +345,12 @@ func (plan *Plan) planColumns(ctx context.Context, st *ReadStats) error {
 			if err := p.checkProjection(plan.columns); err != nil {
 				return err
 			}
-			for j := sort.Search(len(p.groups), func(j int) bool { return p.groups[j].start+p.groups[j].rows > sp.start }); j < len(p.groups) && p.groups[j].start < sp.end; j++ {
+			for j := sort.Search(len(p.groups), func(j int) bool { return p.groups[j].end() > sp.start }); j < len(p.groups) && p.groups[j].start < sp.end; j++ {
 				if g := (groupRef{i, j}); g != current {
 					current = g
 					grp := p.groups[j]
 					var keptLocs [][]pageLoc
-					gb := groupBytes{start: grp.start, rows: grp.rows, chunks: make([]plannedChunk, 0, len(plan.columns))}
+					gb := groupBytes{start: grp.start, rows: grp.rows(), first: grp.lo, chunks: make([]plannedChunk, 0, len(plan.columns))}
 					for c, name := range plan.columns {
 						if slices.Contains(plan.columns[:c], name) {
 							continue

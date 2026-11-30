@@ -96,7 +96,7 @@ func (s *scan) readAhead(req *ListQuery, remaining int) {
 	}
 	a.lastG, a.lastAt = s.g, at
 	a.remaining = remaining
-	ordinal := s.r.group(s.g).start + index.pages[at].first
+	ordinal := s.r.group(s.g).bound(index.pages[at].first)
 	a.w.release(min(a.passed, ordinal))
 	a.passed = ordinal
 	a.w.fetchAhead(a.chain(s, s.g, index, at, cur, nil, 0, 0))
@@ -137,6 +137,10 @@ func (s *scan) readAhead(req *ListQuery, remaining int) {
 func (a *readAhead) chain(s *scan, g groupRef, index *groupIndex, pos int, cur []byte, exts []extent, size int64, n int) []extent {
 	r := s.r
 	p := r.parts[g.part]
+	file := p.dataFile
+	// first and stop bound the pages holding the rows the part selects of
+	// row group g: the prediction names no page outside them.
+	first, stop := index.selected(r.group(g))
 	// adjacent says the last step went to the page after the one before
 	// it; crossed counts the row groups this prediction has entered.
 	adjacent, crossed := true, 0
@@ -161,7 +165,7 @@ func (a *readAhead) chain(s *scan, g groupRef, index *groupIndex, pos int, cur [
 			if !ok {
 				break
 			}
-			if j = index.pageFor(max(pos, 0), next, true); j == pos {
+			if j = index.pageFor(max(pos, first), next, true); j == pos {
 				// The next entry may be on this page: predict past the
 				// common prefix of its maximum when that is later.
 				if c := commonPrefix(index.pages[pos].hi, a.prefix, a.delim); c != nil && bytes.Compare(c, cur) > 0 {
@@ -172,7 +176,7 @@ func (a *readAhead) chain(s *scan, g groupRef, index *groupIndex, pos int, cur [
 			}
 		}
 		adjacent = j == pos+1
-		if j >= len(index.pages) {
+		if j >= stop {
 			// The listing continues in the next row group. A prediction
 			// enters at most indexAhead groups, so a prefix that spans
 			// many costs it a bounded walk, and it ends with the request.
@@ -190,17 +194,18 @@ func (a *readAhead) chain(s *scan, g groupRef, index *groupIndex, pos int, cur [
 				exts = append(exts, a.indexExtents(s, g, cur != nil && !adjacent)...)
 				break
 			}
-			pos, last = -1, -1
+			first, stop = index.selected(r.group(g))
+			pos, last = first-1, -1
 			continue
 		}
 		page := &index.pages[j]
 		if s.end != nil && bytes.Compare(page.lo, s.end) >= 0 {
 			break
 		}
-		if len(exts) == 0 && a.w.holds(p, page.offset, page.size) {
+		if len(exts) == 0 && a.w.holds(file, page.offset, page.size) {
 			return nil // read ahead already: predict again once the scan reaches what is not
 		}
-		if s.log.memo.get(p, page.offset, page.size) != nil {
+		if s.log.memo.get(file, page.offset, page.size) != nil {
 			// The request has read the page (a routing probe): the scan
 			// takes it from the request's memo.
 			n++
@@ -221,15 +226,15 @@ func (a *readAhead) chain(s *scan, g groupRef, index *groupIndex, pos int, cur [
 			if last >= 0 {
 				for k := last + 1; k < j; k++ {
 					skipped := &index.pages[k]
-					exts = append(exts, extent{p, skipped.offset, skipped.size, r.group(g).start + skipped.first + skipped.rows})
+					exts = append(exts, extent{file, skipped.offset, skipped.size, r.group(g).bound(skipped.first + skipped.rows)})
 				}
 			} else {
-				exts = append(exts, extent{p, end, gap, r.group(g).start + page.first + page.rows})
+				exts = append(exts, extent{file, end, gap, r.group(g).bound(page.first + page.rows)})
 			}
 			size += gap
 		}
 		size += page.size
-		exts = append(exts, extent{p, page.offset, page.size, r.group(g).start + page.first + page.rows})
+		exts = append(exts, extent{file, page.offset, page.size, r.group(g).bound(page.first + page.rows)})
 		n++
 		pos, end, last = j, page.offset+page.size, j
 		cur = commonPrefix(page.hi, a.prefix, a.delim)
@@ -298,8 +303,8 @@ func (a *readAhead) indexExtents(s *scan, g groupRef, skipping bool) []extent {
 			if x[0] <= 0 || x[1] <= 0 || x[1] > math.MaxInt32 || p.checkIndexExtent(grp.physical, x[0], int32(x[1])) != nil {
 				return exts
 			}
-			if p.retainedBytes(x[0], x[1]) == nil && !a.w.holds(p, x[0], x[1]) {
-				exts = append(exts, extent{p, x[0], x[1], grp.start + grp.rows})
+			if p.retainedBytes(x[0], x[1]) == nil && !a.w.holds(p.dataFile, x[0], x[1]) {
+				exts = append(exts, extent{p.dataFile, x[0], x[1], grp.end()})
 			}
 		}
 	}
@@ -340,7 +345,7 @@ func (a *readAhead) hint(r *reader, g groupRef) *groupIndex {
 // group from bytes already read: the part's retained metadata, or the
 // windows w. It is nil when neither holds both of its page indexes or they
 // are not a valid index. It publishes nothing and counts nothing.
-func (p *part) keyIndexAtHand(physical int, w *windows) *groupIndex {
+func (p *dataFile) keyIndexAtHand(physical int, w *windows) *groupIndex {
 	rg := &p.footer.Metadata().RowGroups[physical]
 	meta := &rg.Columns[p.key.index]
 	start, end, ok := chunkRange(&meta.MetaData)
@@ -392,7 +397,7 @@ func (p *part) keyIndexAtHand(physical int, w *windows) *groupIndex {
 // the entry its maximum stands for.
 func (a *readAhead) landing(s *scan, k *keyPages, i int) {
 	page := &k.index.pages[i]
-	if page.size > s.r.limits.PageBytes || a.w.holds(k.part, page.offset, page.size) {
+	if page.size > s.r.limits.PageBytes || a.w.holds(k.part.dataFile, page.offset, page.size) {
 		return
 	}
 	if a.delim == '/' && s.listIndex != nil && s.listIndex.group(k.g) != nil {
@@ -406,16 +411,16 @@ func (a *readAhead) landing(s *scan, k *keyPages, i int) {
 	}
 	var exts []extent
 	var size int64
-	if s.log.memo.get(k.part, page.offset, page.size) == nil { // else the walker takes it from the request's memo
-		exts, size = []extent{{k.part, page.offset, page.size, s.r.group(k.g).start + page.first + page.rows}}, page.size
+	if s.log.memo.get(k.part.dataFile, page.offset, page.size) == nil { // else the walker takes it from the request's memo
+		exts, size = []extent{{k.part.dataFile, page.offset, page.size, k.grp.bound(page.first + page.rows)}}, page.size
 	}
 	a.w.fetchAhead(a.chain(s, k.g, k.index, i, commonPrefix(page.hi, a.prefix, a.delim), exts, size, 1))
 }
 
 // following appends to exts, of size bytes and n pages, the key pages of
-// row group g from page i on, and of the groups after it in its part, up
-// to the read-ahead's bounds and the listing's upper bound, and returns
-// them and their pages. Pages are located by the group's checked key page
+// row group g from page i on, and of the groups after it in its part, those
+// holding rows the part selects, up to the read-ahead's bounds and the
+// listing's upper bound, and returns them and their pages. Pages are located by the group's checked key page
 // index, or by the OffsetIndex held in the part's retained metadata; a
 // group located by neither ends them.
 func (a *readAhead) following(s *scan, g groupRef, i int, exts []extent, size int64, n int, covered int64, rows bool) ([]extent, int) {
@@ -436,7 +441,8 @@ func (a *readAhead) following(s *scan, g groupRef, i int, exts []extent, size in
 			break
 		}
 		index := p.index[grp.physical].Load()
-		for ; i < len(locs) && covered < int64(a.remaining) && n < min(a.pages, MaxReadRanges); i++ {
+		first, last := selectedPages(locs, grp)
+		for i = max(i, first); i < last && covered < int64(a.remaining) && n < min(a.pages, MaxReadRanges); i++ {
 			loc := locs[i]
 			if s.end != nil && index != nil && bytes.Compare(index.pages[i].lo, s.end) >= 0 {
 				return exts, n
@@ -445,7 +451,7 @@ func (a *readAhead) following(s *scan, g groupRef, i int, exts []extent, size in
 				return exts, n
 			}
 			size += loc.size
-			exts = append(exts, extent{p, loc.offset, loc.size, grp.start + loc.first + loc.rows})
+			exts = append(exts, extent{p.dataFile, loc.offset, loc.size, grp.bound(loc.first + loc.rows)})
 			n++
 			if rows {
 				covered += max(loc.rows/4, 1) // as yield counts a page of rows

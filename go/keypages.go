@@ -9,12 +9,14 @@ import (
 	"unicode/utf8"
 )
 
-// keyPages walks the key column of one row group forward, holding the
-// page it decoded last. Unless its chunk has scratch, decoded pages are
-// never reused, so a key it returns stays valid after it moves on. Only
-// the batch walker gives it scratch (scan.keyScratch): there a key it
-// returns is valid until the next page is decoded, and reuse, called
-// before each decode, lets the scan save what it keeps of the old page.
+// keyPages walks the key column of one row group forward, over the rows
+// its part selects of it (group), holding the page it decoded last. A page
+// is decoded and checked whole; the walker returns only its selected rows.
+// Unless its chunk has scratch, decoded pages are never reused, so a key it
+// returns stays valid after it moves on. Only the batch walker gives it
+// scratch (scan.keyScratch): there a key it returns is valid until the next
+// page is decoded, and reuse, called before each decode, lets the scan save
+// what it keeps of the old page.
 type keyPages struct {
 	// deferFirst leaves cross-group certification and first-key cache warming
 	// to the list-index coordinator, after independent group decoding.
@@ -22,11 +24,17 @@ type keyPages struct {
 	r          *reader
 	part       *part
 	g          groupRef // the row group's position in the dataset
+	grp        *group
 	index      *groupIndex
 	chunk      *chunk
-	// page holds the keys of page at, next the position in them.
-	page     pageKeys
-	at, next int
+	// first and end bound the pages holding the group's selected rows:
+	// pages first to end-1 of index.
+	first, end int
+	// page holds the keys of page at, -1 before any is decoded; next is the
+	// position in them, and limit the position after the last selected row
+	// of the page: its length unless the group ends inside it.
+	page            pageKeys
+	at, next, limit int
 	// log holds the pages the request decoded, shared by its walkers.
 	log *pageLog
 	// reuse, when set, is called before a page is decoded into the
@@ -62,7 +70,8 @@ func (r *reader) loadKeyPages(ctx context.Context, g groupRef, log *pageLog, st 
 	if log != nil && !r.local {
 		c.memo = log.pageMemo()
 	}
-	return &keyPages{r: r, part: p, g: g, index: index, chunk: c, at: -1, log: log}, nil
+	first, end := index.selected(grp)
+	return &keyPages{r: r, part: p, g: g, grp: grp, index: index, chunk: c, first: first, end: end, at: -1, log: log}, nil
 }
 
 // seek returns the first key at or after from (after it when !inclusive)
@@ -70,13 +79,13 @@ func (r *reader) loadKeyPages(ctx context.Context, g groupRef, log *pageLog, st 
 // group holds none.
 func (k *keyPages) seek(from []byte, inclusive bool) (key []byte, row int64, ok bool, err error) {
 	for {
-		for n := k.page.len(); k.next < n; k.next++ {
+		for ; k.next < k.limit; k.next++ {
 			key := k.page.key(k.next)
 			if order := bytes.Compare(key, from); from == nil || order > 0 || order == 0 && inclusive {
 				return key, k.index.pages[k.at].first + int64(k.next), true, nil
 			}
 		}
-		target := k.at + 1
+		target := max(k.at+1, k.first)
 		if from != nil {
 			if page := k.index.pageFor(target, from, inclusive); page > target {
 				if k.at >= 0 {
@@ -85,7 +94,7 @@ func (k *keyPages) seek(from []byte, inclusive bool) (key []byte, row int64, ok 
 				target = page
 			}
 		}
-		if target >= len(k.index.pages) {
+		if target >= k.end {
 			return nil, 0, false, nil
 		}
 		if err := k.decode(target); err != nil {
@@ -100,8 +109,8 @@ func (k *keyPages) advance() (key []byte, row int64, ok bool, err error) {
 	return k.seek(nil, true)
 }
 
-// seekRow moves to row of the row group, decoding only the page holding
-// it, and returns its key.
+// seekRow moves to row of the row group, a selected row, decoding only the
+// page holding it, and returns its key.
 func (k *keyPages) seekRow(row int64) ([]byte, error) {
 	if i := k.index.pageAt(row); i != k.at {
 		if i > k.at+1 {
@@ -116,15 +125,27 @@ func (k *keyPages) seekRow(row int64) ([]byte, error) {
 }
 
 // rewind moves back to the row group's start without decoding anything.
-func (k *keyPages) rewind() { k.page, k.at, k.next = pageKeys{}, -1, 0 }
+func (k *keyPages) rewind() { k.before(0) }
+
+// before moves to before page i without decoding anything: the next seek
+// decodes page i, or the first page of the selected rows when that is later.
+func (k *keyPages) before(i int) { k.page, k.at, k.next, k.limit = pageKeys{}, i-1, 0, 0 }
+
+// selected returns the first and last keys of the rows the part selects of
+// the page the walker holds.
+func (k *keyPages) selected() (first, last []byte) {
+	return k.page.key(k.next), k.page.key(k.limit - 1)
+}
 
 // decode reads key page i and checks it (CHECK-2): its header locates
 // exactly one data page of the rows its OffsetIndex entry gives it (RG-3);
 // it holds one non-empty key per row (KEY-2), valid UTF-8 for a STRING key
 // (KEY-6), in the declared order (KEY-3), inside the page's ColumnIndex
-// bounds (RG-5), inside its part's bounds and equal to them at the part's
-// ends (bounds_mismatch), and in dataset order with every other page the
-// request decoded (KEY-3).
+// bounds (RG-5); the rows its part selects of it are inside the part's
+// bounds and equal to them at the part's ends, the rows around a sliced
+// part's ends outside them (PART-8, bounds_mismatch), and in dataset order
+// with every other page the request decoded (KEY-3). It leaves the walker
+// on the page's first selected row.
 func (k *keyPages) decode(i int) error {
 	c := k.chunk
 	if err := c.ctx.Err(); err != nil {
@@ -148,8 +169,11 @@ func (k *keyPages) decode(i int) error {
 		}
 		return err
 	}
-	k.page, k.at, k.next = page, i, 0
 	n := page.len()
+	// The rows of the page the part selects: all of it, unless the group
+	// begins or ends inside it.
+	from, to := int(max(k.grp.lo-meta.first, 0)), int(min(k.grp.hi-meta.first, int64(n)))
+	k.page, k.at, k.next, k.limit = page, i, from, to
 	c.stats.KeysDecoded += int64(n)
 	var previous []byte
 	for j := range n {
@@ -169,33 +193,48 @@ func (k *keyPages) decode(i int) error {
 	if bytes.Compare(first, meta.lo) < 0 || bytes.Compare(last, meta.hi) > 0 {
 		return refusePart(CodeInvalidPageIndex, p.name, c.physical, "key page %d holds a key outside its ColumnIndex bounds", i)
 	}
-	if err := k.checkPartBounds(i, first, last); err != nil {
+	if err := k.checkPartBounds(i); err != nil {
 		return err
 	}
-	if err := k.log.add(pageSpan{g: k.g, page: i, part: p.name, physical: c.physical, firstRow: meta.first, first: first, last: last}); err != nil {
+	first, last = k.selected()
+	if err := k.log.add(pageSpan{g: k.g, page: i, part: p.name, physical: c.physical, firstRow: meta.first + int64(from), first: first, last: last}); err != nil {
 		return err
 	}
-	if i == 0 && !k.deferFirst {
+	if i == k.first && !k.deferFirst {
 		return k.r.noteFirst(k.g, first)
 	}
 	return nil
 }
 
-// checkPartBounds requires a decoded page's keys to lie within its part's
-// manifest bounds, and the part's first and last keys to equal them.
-func (k *keyPages) checkPartBounds(i int, first, last []byte) error {
+// checkPartBounds requires the selected keys of the page the walker holds
+// to lie within its part's manifest bounds, and the part's first and last
+// keys to equal them. Where the part is sliced and begins or ends inside
+// the page, the key before its first row must be below its minimum key and
+// the key after its last row above its maximum key (PART-8): a part never
+// divides a group of equal keys.
+func (k *keyPages) checkPartBounds(i int) error {
 	p := k.part
 	bad := func(what string) error {
 		return refusePart(CodeBoundsMismatch, p.name, k.chunk.physical, "key page %d: %s", i, what)
 	}
+	first, last := k.selected()
+	rows := k.index.pages[i].first
 	if p.minKey != nil {
-		if cmp := bytes.Compare(first, p.minKey); cmp < 0 || cmp != 0 && i == 0 && k.g.index == 0 {
+		starts := k.g.index == 0 && rows+int64(k.next) == k.grp.lo // the part's first row
+		if cmp := bytes.Compare(first, p.minKey); cmp < 0 || cmp != 0 && starts {
 			return bad("the part's first key differs from its minimum key")
+		}
+		if starts && k.next > 0 && bytes.Compare(k.page.key(k.next-1), p.minKey) >= 0 {
+			return bad("the row before the part's first row has its minimum key")
 		}
 	}
 	if p.maxKey != nil {
-		if cmp := bytes.Compare(last, p.maxKey); cmp > 0 || cmp != 0 && i == len(k.index.pages)-1 && k.g.index == len(p.groups)-1 {
+		ends := k.g.index == len(p.groups)-1 && rows+int64(k.limit) == k.grp.hi // the part's last row
+		if cmp := bytes.Compare(last, p.maxKey); cmp > 0 || cmp != 0 && ends {
 			return bad("the part's last key differs from its maximum key")
+		}
+		if ends && k.limit < k.page.len() && bytes.Compare(k.page.key(k.limit), p.maxKey) <= 0 {
+			return bad("the row after the part's last row has its maximum key")
 		}
 	}
 	return nil

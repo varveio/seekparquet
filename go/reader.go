@@ -36,7 +36,10 @@ type reader struct {
 	limits      Limits
 	policy      ReadPolicy
 	concurrency int // internal limit for independent logical reads
-	parts       []*part
+	// parts are the manifest's entries in dataset order, and files the
+	// files they name, each once, in the order the entries first name them.
+	parts []*part
+	files []*dataFile
 	// rows is the dataset's row count.
 	rows int64
 	// bounded reports that every part has its key bounds, so reads are
@@ -103,24 +106,50 @@ var readerIDs atomic.Uint64
 // first seen in.
 type column struct{ signature, part string }
 
-// part is one part: its manifest entry, and once checked, its parsed
-// footer, located columns and the key page index of each row group,
-// decoded once on first use.
+// part is one manifest entry: the rows it selects of its file, in dataset
+// order, and the file's state, which it shares with every other entry that
+// names the file (dataFile). An entry that is not sliced selects its whole
+// file and is the only entry of it.
 type part struct {
+	*dataFile
+	// minKey and maxKey are the entry's exact bounds, the keys of its first
+	// and last selected rows, nil when not given.
+	minKey, maxKey []byte
+	// rows is the entry's row count and start the dataset ordinal of its
+	// first row: the rows of every entry before it.
+	rows, start int64
+	// firstRow is the index in the file of the entry's first row; sliced
+	// reports an entry that selects a range of its file's rows, which may
+	// be all of them, and whose file other entries may name.
+	firstRow int64
+	sliced   bool
+	// flags holds partLastChecked.
+	flags atomic.Uint32
+	// groups are the entry's rows by row group: the non-empty row groups of
+	// its file that hold a selected row, each clipped to the rows selected.
+	// The file's check sets them, before ready.
+	groups []*group
+}
+
+// dataFile is one part file, and what its check established of it: the
+// state the entries naming the file share. It is opened, its footer read
+// and its page indexes kept once, however many entries select rows of it.
+type dataFile struct {
 	r    *reader
 	name string
-	// minKey and maxKey are the part's exact bounds, nil when not given.
-	minKey, maxKey []byte
-	// rows is the part's row count and start the dataset ordinal of its
-	// first row: the rows of every part before it.
-	rows, start int64
-	// check is held while the part is checked, and err keeps its refusal
-	// for the reader's lifetime. ready is set once the check has passed.
-	check chan struct{}
-	err   error
-	ready atomic.Bool
-	// flags holds partRefused and partLastChecked.
-	flags atomic.Uint32
+	// entries are the parts that name the file, in dataset order.
+	entries []*part
+	// fileRows is the file's row count as its entries give it (file_rows
+	// of sliced entries, the row count of an entry that is not), which the
+	// footer's must equal; 0 when the part was given without it.
+	fileRows int64
+	// check is held while the file is checked, and err keeps its refusal
+	// for the reader's lifetime. ready is set once the check has passed,
+	// refused once err is kept, for readers not holding check.
+	check   chan struct{}
+	err     error
+	ready   atomic.Bool
+	refused atomic.Bool
 
 	// The fields below are set by the check, before ready; file and size
 	// are set from the start when the part was given open, and footer when
@@ -130,8 +159,10 @@ type part struct {
 	size   int64
 	footer *parquet.File
 	key    leaf
-	// groups are the part's non-empty row groups.
-	groups []*group
+	// starts are the file row indexes of the first rows of the file's
+	// non-empty row groups, and physicals those groups, in file order.
+	starts    []int64
+	physicals []int
 	// utf8Key reports a key column annotated STRING or UTF8 (KEY-6).
 	utf8Key bool
 	// leaves are the top-level non-repeated leaf columns by name, key
@@ -144,30 +175,54 @@ type part struct {
 	// chunks, by physical row group and column, published on first use
 	// within Limits.OffsetIndexMemory (openColumn, reader.keepLocations).
 	locs [][]atomic.Pointer[[]pageLoc]
-	// meta holds the page-index bytes of the part's end that its check
+	// meta holds the page-index bytes of the file's end that its check
 	// read, nil when none are kept (reader.retainTail).
 	meta atomic.Pointer[retained]
 }
 
 // The flags of a part.
 const (
-	// partRefused is set once the part's err is kept, for readers not
-	// holding its check.
-	partRefused uint32 = 1 << iota
 	// partLastChecked is set once Verify decoded and checked the part's
 	// last key page against its bounds.
-	partLastChecked
+	partLastChecked uint32 = 1 << iota
+	// partCutsChecked is set once Verify checked the rows around a sliced
+	// part's ends (checkCuts).
+	partCutsChecked
 )
 
-// group is one non-empty row group.
+// group is the rows a part selects of one non-empty row group: rows lo to
+// hi of the row group, the whole of it unless the part is sliced and begins
+// or ends inside it. A row of the group is named by its index in the row
+// group, as the page indexes name it, whatever the part selects.
 type group struct {
 	physical int
-	rows     int64
-	// start is the dataset ordinal of the group's first row.
+	// lo and hi bound the selected rows, [lo, hi) of the row group.
+	lo, hi int64
+	// start is the dataset ordinal of the group's first selected row.
 	start int64
-	// first is the group's decoded first key, once a read decoded it.
+	// first is the decoded key of the group's first selected row, once a
+	// read decoded it.
 	first atomic.Pointer[[]byte]
 }
+
+// rows returns the number of rows the part selects of the group.
+func (g *group) rows() int64 { return g.hi - g.lo }
+
+// end returns the dataset ordinal after the group's last selected row.
+func (g *group) end() int64 { return g.start + g.hi - g.lo }
+
+// ordinal returns the dataset ordinal of the row group's row, a selected
+// row or the one after the last.
+func (g *group) ordinal(row int64) int64 { return g.start + row - g.lo }
+
+// row returns the row group's row at a dataset ordinal of the group.
+func (g *group) row(ordinal int64) int64 { return ordinal - g.start + g.lo }
+
+// bound returns the dataset ordinal of the row group's row when the part
+// selects it, and otherwise of the nearest end of the group's selected
+// rows: where a page that begins at row begins among the selected rows, or
+// where one that ends before row ends among them.
+func (g *group) bound(row int64) int64 { return g.ordinal(min(max(row, g.lo), g.hi)) }
 
 // groupRef locates a row group in dataset order: its part, and its
 // position among the part's non-empty row groups. A position past the
@@ -202,6 +257,10 @@ type partInput struct {
 	minKey, maxKey []byte
 	// rows, when positive, is the part's exact row count.
 	rows int64
+	// fileRows, when positive, makes the part a sliced entry: rows firstRow
+	// to firstRow+rows of a file of fileRows rows, which other sliced
+	// inputs of the same name share. Such a part is given without its file.
+	firstRow, fileRows int64
 }
 
 // fetchedInput is a part's input as a check opened it, with the end of its
@@ -236,12 +295,25 @@ func openParts(ctx context.Context, inputs []partInput, key Key, opt OpenOptions
 		return nil, invalidRequest("empty key column")
 	}
 	lazy := true
+	var shared map[string]*dataFile // the files of sliced inputs, by name
 	for i, in := range inputs {
 		if in.file == nil && in.rows <= 0 {
 			return nil, fmt.Errorf("seekparquet: part %s has no file", in.name)
 		}
-		p := &part{r: r, name: in.name, file: in.file, size: in.size, footer: in.footer, rows: in.rows,
-			minKey: bytes.Clone(in.minKey), maxKey: bytes.Clone(in.maxKey), check: make(chan struct{}, 1)}
+		f := shared[in.name]
+		if f == nil || in.fileRows <= 0 {
+			f = &dataFile{r: r, name: in.name, file: in.file, size: in.size, footer: in.footer, fileRows: in.rows, check: make(chan struct{}, 1)}
+			r.files = append(r.files, f)
+			if in.fileRows > 0 {
+				if f.fileRows = in.fileRows; shared == nil {
+					shared = map[string]*dataFile{}
+				}
+				shared[in.name] = f
+			}
+		}
+		p := &part{dataFile: f, rows: in.rows, firstRow: in.firstRow, sliced: in.fileRows > 0,
+			minKey: bytes.Clone(in.minKey), maxKey: bytes.Clone(in.maxKey)}
+		f.entries = append(f.entries, p)
 		r.parts = append(r.parts, p)
 		if p.minKey == nil || p.maxKey == nil {
 			r.bounded = false
@@ -268,7 +340,9 @@ func openParts(ctx context.Context, inputs []partInput, key Key, opt OpenOptions
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		p.start, p.rows = r.rows, 0
+		if p.start = r.rows; !p.sliced {
+			p.rows, p.fileRows = 0, 0
+		}
 		if _, err := r.part(ctx, i, &st); err != nil {
 			return nil, err
 		}
@@ -351,10 +425,10 @@ func (r *reader) partWith(ctx context.Context, i int, st *ReadStats, pre *fetche
 		switch {
 		case errors.As(err, &refusal):
 			p.err = detach(refusal)
-			p.flags.Or(partRefused)
+			p.refused.Store(true)
 		case errors.As(err, &unsupported):
 			p.err = detach(unsupported)
-			p.flags.Or(partRefused)
+			p.refused.Store(true)
 		}
 		return nil, err
 	}
@@ -362,8 +436,9 @@ func (r *reader) partWith(ctx context.Context, i int, st *ReadStats, pre *fetche
 	return p, nil
 }
 
-// checkPart opens part i when the reader fetches its parts, checks it and
-// fills it in. The caller holds p.check.
+// checkPart opens the file of part i when the reader fetches its parts,
+// checks it and fills it in, with every part that names it. The caller
+// holds the file's check.
 func (r *reader) checkPart(ctx context.Context, i int, st *ReadStats, pre *fetchedPart) error {
 	p := r.parts[i]
 	in := fetchedInput{partInput: partInput{name: p.name, file: p.file, size: p.size, footer: p.footer}}
@@ -381,7 +456,7 @@ func (r *reader) checkPart(ctx context.Context, i int, st *ReadStats, pre *fetch
 	default:
 		st.PartsOpened++
 	}
-	err := r.fill(ctx, p, in, st)
+	err := r.fill(ctx, p.dataFile, in, st)
 	if err != nil && (r.fetch != nil || pre != nil) {
 		closeFile(in.file)
 	}
@@ -391,8 +466,9 @@ func (r *reader) checkPart(ctx context.Context, i int, st *ReadStats, pre *fetch
 	return err
 }
 
-// fill checks the footer of a part's file and fills in the part.
-func (r *reader) fill(ctx context.Context, p *part, in fetchedInput, st *ReadStats) error {
+// fill checks the footer of a part file and fills in the file, and the row
+// groups of every part that names it (selectGroups).
+func (r *reader) fill(ctx context.Context, p *dataFile, in fetchedInput, st *ReadStats) error {
 	footer := in.footer
 	if footer == nil {
 		var err error
@@ -402,15 +478,16 @@ func (r *reader) fill(ctx context.Context, p *part, in fetchedInput, st *ReadSta
 	}
 	// A row count given with the part (the manifest's) is never rewritten:
 	// reads route by it while other parts are checked.
-	rows := p.rows
+	whole := p.entries[0]
 	switch {
-	case rows == 0: // a part given without its row count, checked when the reader opens
-		if footer.NumRows() > math.MaxInt64-p.start {
+	case p.fileRows == 0: // a part given without its row count, checked when the reader opens
+		if footer.NumRows() > math.MaxInt64-whole.start {
 			return exceeded(LimitDatasetRows, -1, math.MaxInt64, "the dataset row count overflows at part %s", p.name)
 		}
-		rows = footer.NumRows()
-	case footer.NumRows() != rows:
-		return refusePart(CodePartMismatch, in.name, -1, "the part holds %d rows, its manifest entry %d", footer.NumRows(), rows)
+	case footer.NumRows() != p.fileRows && whole.sliced:
+		return refusePart(CodePartMismatch, in.name, -1, "the part holds %d rows, its manifest entries' file_rows %d", footer.NumRows(), p.fileRows)
+	case footer.NumRows() != p.fileRows:
+		return refusePart(CodePartMismatch, in.name, -1, "the part holds %d rows, its manifest entry %d", footer.NumRows(), p.fileRows)
 	}
 	meta := footer.Metadata()
 	top, dup := topLevel(meta.Schema)
@@ -439,8 +516,9 @@ func (r *reader) fill(ctx context.Context, p *part, in fetchedInput, st *ReadSta
 	for physical := range meta.RowGroups {
 		p.locs[physical] = make([]atomic.Pointer[[]pageLoc], len(meta.RowGroups[physical].Columns))
 	}
-	var groups []*group
-	start := p.start
+	var starts []int64
+	var physicals []int
+	rows := int64(0)
 	for physical := range meta.RowGroups {
 		rg := &meta.RowGroups[physical]
 		if rg.NumRows == 0 {
@@ -449,11 +527,14 @@ func (r *reader) fill(ctx context.Context, p *part, in fetchedInput, st *ReadSta
 		if err := checkSorted(p, physical, rg); err != nil {
 			return err
 		}
-		groups = append(groups, &group{physical: physical, rows: rg.NumRows, start: start})
-		start += rg.NumRows
+		starts, physicals = append(starts, rows), append(physicals, physical)
+		rows += rg.NumRows
 	}
-	if len(groups) == 0 && (p.minKey != nil || p.maxKey != nil) {
-		return refusePart(CodeBoundsMismatch, in.name, -1, "the part holds no rows but has key bounds")
+	selected := make([][]*group, len(p.entries))
+	for i, e := range p.entries {
+		if selected[i], err = e.selectGroups(meta.RowGroups, starts, physicals, footer.NumRows()); err != nil {
+			return err
+		}
 	}
 	// COL-5 last, so that only parts that passed every other check set the
 	// signatures later parts are held to.
@@ -470,12 +551,41 @@ func (r *reader) fill(ctx context.Context, p *part, in fetchedInput, st *ReadSta
 			r.columns[name] = signatures[i]
 		}
 	}
-	if p.rows == 0 {
-		p.rows = rows
+	if whole.rows == 0 {
+		whole.rows = footer.NumRows()
 	}
-	p.file, p.size, p.groups = in.file, in.size, groups
+	for i, e := range p.entries {
+		e.groups = selected[i]
+	}
+	p.file, p.size, p.starts, p.physicals = in.file, in.size, starts, physicals
 	r.retainTail(p, in.tail)
 	return nil
+}
+
+// selectGroups returns the part's rows by row group, of a file of fileRows
+// rows whose non-empty row groups are physicals and begin at the file rows
+// starts: every one of them for a part that is not sliced, and for a
+// sliced part those holding one of its rows, the first and the last clipped
+// to them. A sliced part's rows must lie in the file (PART-6).
+func (p *part) selectGroups(rowGroups []format.RowGroup, starts []int64, physicals []int, fileRows int64) ([]*group, error) {
+	first, end := int64(0), fileRows
+	if p.sliced {
+		if p.firstRow < 0 || p.rows < 1 || p.firstRow > fileRows-p.rows {
+			return nil, refusePart(CodePartMismatch, p.name, -1, "a manifest entry selects %d rows from row %d of a part of %d rows", p.rows, p.firstRow, fileRows)
+		}
+		first, end = p.firstRow, p.firstRow+p.rows
+	}
+	// The first row group that ends after the part's first row.
+	i := sort.Search(len(starts), func(i int) bool { return starts[i]+rowGroups[physicals[i]].NumRows > first })
+	var groups []*group
+	for ; i < len(starts) && starts[i] < end; i++ {
+		lo, hi := max(first, starts[i]), min(end, starts[i]+rowGroups[physicals[i]].NumRows)
+		groups = append(groups, &group{physical: physicals[i], lo: lo - starts[i], hi: hi - starts[i], start: p.start + lo - first})
+	}
+	if len(groups) == 0 && (p.minKey != nil || p.maxKey != nil) {
+		return nil, refusePart(CodeBoundsMismatch, p.name, -1, "the part holds no rows but has key bounds")
+	}
+	return groups, nil
 }
 
 // checkParts checks every part that no read has checked, in manifest order.
@@ -488,9 +598,11 @@ func (r *reader) checkParts(ctx context.Context, st *ReadStats) error {
 	return nil
 }
 
-// verify checks every part, then decodes every row group's first key page
-// and each bounded part's last key page, in dataset order, as one request
-// (CHECK-3), counting into st. Parts are fetched, and the pages it needs
+// verify checks every part, then decodes the key page holding the first
+// row each part selects of every row group and the one holding each bounded
+// part's last row, in dataset order, as one request (CHECK-3), counting
+// into st; where a sliced part begins or ends between two key pages, it
+// also checks the row on the other side (checkCuts, PART-8). Parts are fetched, and the pages it needs
 // read, within the internal part limit (verifyParts); the
 // checks that depend on other parts, the verdicts kept, and the decodes run
 // in manifest order, the pages taken from the request's memo, so that
@@ -513,11 +625,17 @@ func (r *reader) verify(ctx context.Context, st *ReadStats) error {
 				if err != nil {
 					return err
 				}
-				if err := k.decode(len(k.index.pages) - 1); err != nil {
+				if err := k.decode(k.end - 1); err != nil {
 					return err
 				}
 				p.flags.Or(partLastChecked)
 			}
+		}
+		if p.sliced && p.flags.Load()&partCutsChecked == 0 {
+			if err := r.checkCuts(ctx, p, st); err != nil {
+				return err
+			}
+			p.flags.Or(partCutsChecked)
 		}
 	}
 	return nil
@@ -580,10 +698,22 @@ func (r *reader) verifyPartRange(ctx context.Context, memo *pageMemo, st *ReadSt
 			pre.close()
 		}
 	}()
+	// fetching holds the files of several parts whose check a fetch of this
+	// call is reading for: the file is fetched once, for the first of them.
+	var fetching map[*dataFile]bool
 	launch := func(i int) {
 		p := r.parts[first+i]
-		check := r.fetch != nil && !p.ready.Load() && p.flags.Load()&partRefused == 0
+		check := r.fetch != nil && !p.ready.Load() && !p.refused.Load()
 		probes := want != probeNone && !r.local && p.ready.Load() && r.wantsProbes(p)
+		if check && len(p.entries) > 1 {
+			if fetching[p.dataFile] {
+				return
+			}
+			if fetching == nil {
+				fetching = map[*dataFile]bool{}
+			}
+			fetching[p.dataFile] = true
+		}
 		if !check && !probes {
 			return
 		}
@@ -664,7 +794,8 @@ func (r *reader) prefetchPart(ctx context.Context, i int, pre *fetchedPart, want
 }
 
 // wantsProbes reports whether Verify would read a page of checked part p:
-// a row group's first key page not yet known, or its last.
+// the key page of a row group's first selected row, its key not yet known,
+// or the page of the part's last row.
 func (r *reader) wantsProbes(p *part) bool {
 	if p.maxKey != nil && p.flags.Load()&partLastChecked == 0 && len(p.groups) > 0 {
 		return true
@@ -694,9 +825,9 @@ const (
 const headMergeGap = 64 << 10
 
 // fetchProbes reads together, into memo, the key pages Verify will decode
-// in part p whose footer is footer: the first page of each row group whose
-// first key is not known and, when p has bounds and they were not checked,
-// its last page; and, with wantHead, the part's 4-byte head, merged into
+// in part p whose footer is footer: the page holding the first row p
+// selects of each row group whose first key is not known and, when p has
+// bounds and they were not checked, the page holding its last row; and, with wantHead, the part's 4-byte head, merged into
 // the first group's page when it begins within headMergeGap. Page
 // locations come from the key OffsetIndexes that lookup finds in retained
 // bytes, decoded but not checked: a page whose location cannot be found
@@ -711,13 +842,24 @@ func (r *reader) fetchProbes(ctx context.Context, p *part, file io.ReaderAt, siz
 	var probes []probe
 	leaf, ok := footer.Schema().Lookup(r.key.Column)
 	groups := footer.Metadata().RowGroups
-	lastGroup := -1
-	for g := range groups {
-		if groups[g].NumRows > 0 {
-			lastGroup = g
+	// selected are the part's rows by row group: the check's, or before it
+	// the same selection made from the footer at hand.
+	selected := p.groups
+	if !p.ready.Load() {
+		var starts []int64
+		var physicals []int
+		rows := int64(0)
+		for g := range groups {
+			if groups[g].NumRows > 0 {
+				starts, physicals = append(starts, rows), append(physicals, g)
+				rows += groups[g].NumRows
+			}
 		}
+		selected, _ = p.selectGroups(groups, starts, physicals, rows)
 	}
-	located := func(g int, last bool) (probe, bool) {
+	// located returns the key page of row group g holding row, or its last
+	// page.
+	located := func(g int, row int64, last bool) (probe, bool) {
 		if !ok || leaf.ColumnIndex >= len(groups[g].Columns) {
 			return probe{}, false
 		}
@@ -734,9 +876,17 @@ func (r *reader) fetchProbes(ctx context.Context, p *part, file io.ReaderAt, siz
 		if _, err := decodeBounded(raw, &index, r.limits.MetadataMemory); err != nil || len(index.PageLocations) == 0 {
 			return probe{}, false
 		}
-		loc := index.PageLocations[0]
-		if last {
-			loc = index.PageLocations[len(index.PageLocations)-1]
+		locs := index.PageLocations
+		loc := locs[0]
+		switch {
+		case last:
+			loc = locs[len(locs)-1]
+		case row > 0:
+			i := sort.Search(len(locs), func(i int) bool { return locs[i].FirstRowIndex > row }) - 1
+			if i < 0 {
+				return probe{}, false
+			}
+			loc = locs[i]
 		}
 		n := int64(loc.CompressedPageSize)
 		if n <= 0 || loc.Offset < 0 || loc.Offset > size-n || n > r.limits.PageBytes+r.limits.headerBytes() {
@@ -744,27 +894,17 @@ func (r *reader) fetchProbes(ctx context.Context, p *part, file io.ReaderAt, siz
 		}
 		return probe{loc.Offset, n}, true
 	}
-	known := func(physical int) bool {
-		if !p.ready.Load() {
-			return false
-		}
-		for _, grp := range p.groups {
-			if grp.physical == physical {
-				return grp.first.Load() != nil
-			}
-		}
-		return true
-	}
-	for g := range groups {
-		if want == probeNone || groups[g].NumRows == 0 || known(g) {
+	for _, grp := range selected {
+		if want == probeNone || grp.first.Load() != nil {
 			continue
 		}
-		if pr, ok := located(g, false); ok {
+		if pr, ok := located(grp.physical, grp.lo, false); ok {
 			probes = append(probes, pr)
 		}
 	}
-	if want == probeVerify && p.maxKey != nil && p.flags.Load()&partLastChecked == 0 && lastGroup >= 0 {
-		if pr, ok := located(lastGroup, true); ok {
+	if want == probeVerify && p.maxKey != nil && p.flags.Load()&partLastChecked == 0 && len(selected) > 0 {
+		grp := selected[len(selected)-1]
+		if pr, ok := located(grp.physical, grp.hi-1, grp.hi == groups[grp.physical].NumRows); ok {
 			probes = append(probes, pr)
 		}
 	}
@@ -778,7 +918,7 @@ func (r *reader) fetchProbes(ctx context.Context, p *part, file io.ReaderAt, siz
 	merged := false
 	total := int64(0)
 	for i, pr := range probes {
-		if total+pr.size > budget || memo.get(p, pr.off, pr.size) != nil {
+		if total+pr.size > budget || memo.get(p.dataFile, pr.off, pr.size) != nil {
 			continue
 		}
 		total += pr.size
@@ -802,7 +942,7 @@ func (r *reader) fetchProbes(ctx context.Context, p *part, file io.ReaderAt, siz
 			if int64(len(rg.Buf)) != pr.size {
 				page = ownCopy(page) // keep the page, not the head before it
 			}
-			memo.put(p, pr.off, page, false)
+			memo.put(p.dataFile, pr.off, page, false)
 			break
 		}
 	}
@@ -833,8 +973,9 @@ func closeFile(file io.ReaderAt) error {
 	return nil
 }
 
-// first returns the first key of row group g, decoding its first key page
-// (with the group's key page index, CHECK-2) when no read has yet. The
+// first returns the first key of row group g, the key of the first row its
+// part selects of it, decoding the key page holding that row (with the
+// group's key page index, CHECK-2) when no read has yet. The
 // page joins the request's log.
 func (r *reader) first(ctx context.Context, g groupRef, log *pageLog, st *ReadStats) ([]byte, error) {
 	if _, err := r.part(ctx, g.part, st); err != nil {
@@ -852,10 +993,11 @@ func (r *reader) first(ctx context.Context, g groupRef, log *pageLog, st *ReadSt
 	if err != nil {
 		return nil, err
 	}
-	if err := k.decode(0); err != nil {
+	if err := k.decode(k.first); err != nil {
 		return nil, err
 	}
-	return k.page.key(0), nil
+	key, _ := k.selected()
+	return key, nil
 }
 
 // noteFirst records the decoded first key of row group g, after checking
@@ -870,7 +1012,7 @@ func (r *reader) noteFirst(g groupRef, key []byte) error {
 	}
 	check := func(a, b groupRef, previous, next []byte) error {
 		if r.outOfOrder(previous, next) || bytes.Equal(previous, next) && a.part != b.part {
-			e := keyOrder(r.parts[b.part].name, r.group(b).physical, 0, next)
+			e := keyOrder(r.parts[b.part].name, r.group(b).physical, r.group(b).lo, next)
 			e.Detail = "a row group's first key breaks the declared key order with the row group before it"
 			return e
 		}
@@ -1037,8 +1179,13 @@ func (r *reader) routeWindows(ctx context.Context, at func(int) groupRef, a, b i
 				if locs := p.planLocs(grp.physical, p.key, start, end); len(locs) > 0 {
 					// Key dictionaries precede the first data page.
 					size := locs[0].offset + locs[0].size - start
+					if first, _ := selectedPages(locs, grp); first > 0 {
+						// The probe decodes the page of the group's first
+						// selected row, not the chunk's first page.
+						start, size = locs[first].offset, locs[first].size
+					}
 					if size <= r.limits.PageBytes {
-						exts = append(exts, extent{p, start, size, grp.start + grp.rows})
+						exts = append(exts, extent{p.dataFile, start, size, grp.end()})
 					}
 				}
 			}
@@ -1070,7 +1217,7 @@ func (r *reader) groupAt(ctx context.Context, ordinal int64, st *ReadStats) (gro
 	if err != nil {
 		return groupRef{}, err
 	}
-	return groupRef{i, sort.Search(len(p.groups), func(j int) bool { return p.groups[j].start+p.groups[j].rows > ordinal })}, nil
+	return groupRef{i, sort.Search(len(p.groups), func(j int) bool { return p.groups[j].end() > ordinal })}, nil
 }
 
 // startOf returns the dataset ordinal of row group g's first row: that of
@@ -1117,7 +1264,7 @@ func bind(ctx context.Context, file io.ReaderAt) io.ReaderAt {
 
 // at returns the part's file for reads under ctx, its errors marked as
 // the source's own, its calls counted in st.
-func (p *part) at(ctx context.Context, st *ReadStats) storageReader {
+func (p *dataFile) at(ctx context.Context, st *ReadStats) storageReader {
 	op := operationOf(ctx)
 	return storageReader{r: bind(ctx, p.file), op: op, st: st, name: p.name}
 }
@@ -1187,9 +1334,9 @@ func (r *reader) close() error {
 		}
 		r.mu.Unlock()
 		var errs []error
-		for _, p := range r.parts {
-			if err := closeFile(p.file); err != nil {
-				errs = append(errs, fmt.Errorf("close %s: %w", p.name, err))
+		for _, f := range r.files {
+			if err := closeFile(f.file); err != nil {
+				errs = append(errs, fmt.Errorf("close %s: %w", f.name, err))
 			}
 		}
 		if r.root != nil {

@@ -72,6 +72,9 @@ type ValidateOptions struct {
 	// incomplete; it is not a fault of the data. IndexMemory does not
 	// apply: the validator keeps no page index after it checks it.
 	Limits Limits
+	// Manifest is the path of the manifest to validate, under the root, as
+	// OpenOptions.Manifest: empty means manifest.json.
+	Manifest string
 }
 
 // Location is where a level found a fault or stopped: a part, a row group
@@ -171,7 +174,7 @@ func ValidateDir(ctx context.Context, path string, opt ValidateOptions) (*Valida
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	return runValidation(ctx, dirSource{root}, opt.Limits.withDefaults(), levels)
+	return runValidation(ctx, dirSource{root}, opt, levels)
 }
 
 // Validate validates the dataset at src up to opt.Level (§8). It never
@@ -190,7 +193,7 @@ func Validate(ctx context.Context, src Source, opt ValidateOptions) (*Validation
 	if err != nil {
 		return nil, err
 	}
-	return runValidation(ctx, src, opt.Limits.withDefaults(), levels)
+	return runValidation(ctx, src, opt, levels)
 }
 
 // levels checks opt and returns the levels it asks for, in the order they
@@ -212,9 +215,14 @@ func (opt ValidateOptions) levels() ([]ValidationLevel, error) {
 	return nil, invalidRequest("unknown validation level %q", opt.Level)
 }
 
-// runValidation runs levels over src with limits, which carry their defaults.
-func runValidation(ctx context.Context, src Source, limits Limits, levels []ValidationLevel) (*ValidationReport, error) {
-	v := &validator{ctx: ctx, src: src, limits: limits}
+// runValidation runs levels over the dataset of src that opt names, with
+// opt's limits and their defaults.
+func runValidation(ctx context.Context, src Source, opt ValidateOptions, levels []ValidationLevel) (*ValidationReport, error) {
+	name, err := manifestPath(opt.Manifest)
+	if err != nil {
+		return nil, err
+	}
+	v := &validator{ctx: ctx, src: src, limits: opt.Limits.withDefaults(), manifest: name}
 	defer v.close()
 	report := &ValidationReport{}
 	var previous *LevelReport

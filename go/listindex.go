@@ -355,20 +355,21 @@ func (r *reader) buildWindows(w *windows, g groupRef, groups int64) {
 				return
 			}
 			total += stop - start
-			end := grp.start + grp.rows
+			end := grp.end()
 			if locs := p.planLocs(grp.physical, p.key, start, stop); locs != nil {
 				if prefix := locs[0].offset - start; prefix > 0 && prefix <= r.limits.PageBytes {
-					exts = append(exts, extent{p, start, prefix, end})
+					exts = append(exts, extent{p.dataFile, start, prefix, end})
 				}
-				for _, loc := range locs {
+				first, last := selectedPages(locs, grp)
+				for _, loc := range locs[first:last] {
 					if loc.size > r.limits.PageBytes {
 						w.fetch(exts, false)
 						return
 					}
-					exts = append(exts, extent{p, loc.offset, loc.size, end})
+					exts = append(exts, extent{p.dataFile, loc.offset, loc.size, end})
 				}
 			} else if stop-start <= r.limits.PageBytes {
-				exts = append(exts, extent{p, start, stop - start, end})
+				exts = append(exts, extent{p.dataFile, start, stop - start, end})
 			}
 		}
 	}
@@ -394,22 +395,25 @@ func (r *reader) buildListGroup(ctx context.Context, ref groupRef, opt ListIndex
 	k.deferFirst = true
 	var previous []byte
 	denseBefore := false
-	for pg, meta := range k.index.pages {
+	for pg := k.first; pg < k.end; pg++ {
+		meta := k.index.pages[pg]
 		if err = k.decode(pg); err != nil {
 			return g, pages, err
 		}
+		// The rows of the page the part selects.
+		from, to := k.next, k.limit
 		// Sequential builds need only the preceding page for order validation.
 		log.spans[0] = log.spans[len(log.spans)-1]
 		clear(log.spans[1:])
 		log.spans = log.spans[:1]
 		pages++
-		if pg == 0 {
-			g.base = bytes.Clone(k.page.key(0))
+		if pg == k.first {
+			g.base = bytes.Clone(k.page.key(from))
 		}
-		g.last = bytes.Clone(k.page.key(k.page.len() - 1))
+		g.last = bytes.Clone(k.page.key(to - 1))
 		changes := 0
 		prev := previous
-		for j := range k.page.len() {
+		for j := from; j < to; j++ {
 			dir := directory(k.page.key(j))
 			if prev != nil && !bytes.Equal(prev, dir) {
 				changes++
@@ -417,23 +421,23 @@ func (r *reader) buildListGroup(ctx context.Context, ref groupRef, opt ListIndex
 			prev = dir
 		}
 		if changes > opt.MaxChangesPerPage {
-			g.add(meta.first, k.page.key(0))
+			g.add(meta.first+int64(from), k.page.key(from))
 			g.runs[len(g.runs)-1].size = ^g.runs[len(g.runs)-1].size
 			g.runs[len(g.runs)-1].denseThrough++
 			g.dense = true
 			denseBefore = true
 		} else {
-			for j := range k.page.len() {
+			for j := from; j < to; j++ {
 				key := k.page.key(j)
 				dir := directory(key)
-				if pg == 0 && j == 0 || denseBefore && j == 0 || !bytes.Equal(previous, dir) {
+				if pg == k.first && j == from || denseBefore && j == from || !bytes.Equal(previous, dir) {
 					g.add(meta.first+int64(j), key)
 				}
 				previous = dir
 			}
 			denseBefore = false
 		}
-		previous = bytes.Clone(directory(k.page.key(k.page.len() - 1)))
+		previous = bytes.Clone(directory(k.page.key(to - 1)))
 		// The candidate cannot be admitted. Bound temporary storage too; the
 		// caller treats this as an over-budget candidate, not a failed group.
 		// A flat run retains nothing if the entire group stays flat. Finish
@@ -449,7 +453,7 @@ func (r *reader) buildListGroup(ctx context.Context, ref groupRef, opt ListIndex
 		g.data = nil
 		return g, pages, nil
 	}
-	g.last = bytes.Clone(k.page.key(k.page.len() - 1))
+	g.last = bytes.Clone(k.page.key(k.limit - 1))
 	g.base = bytes.Clone(g.base)
 	g.data = append(make([]byte, 0, len(g.data)), g.data...)
 	g.runs = append(make([]listBoundary, 0, len(g.runs)), g.runs...)
