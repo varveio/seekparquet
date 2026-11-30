@@ -17,12 +17,6 @@ import (
 	"github.com/varveio/seekparquet/go/internal/testutil"
 )
 
-// slicedEntriesReadable enables the tests that open a manifest with sliced
-// entries: chained replacements and reading their results back. They need
-// the reader of proposal 0002 (row-range entries); set it to true, or
-// remove it, once the reader reads sliced entries.
-const slicedEntriesReadable = false
-
 // replaceRow is a row of the ReplaceRanges tests: its key and the file and
 // row it was written as, so that a read says where each row came from.
 type replaceRow struct {
@@ -325,9 +319,6 @@ func TestReplaceRangesModel(t *testing.T) {
 // TestReplaceRangesChained applies replacement after replacement, storing
 // and reopening each result, and reads every result back.
 func TestReplaceRangesChained(t *testing.T) {
-	if !slicedEntriesReadable {
-		t.Skip("needs the reader of sliced entries (slicedEntriesReadable)")
-	}
 	for _, repeated := range []bool{false, true} {
 		t.Run(fmt.Sprintf("repeated=%v", repeated), func(t *testing.T) {
 			rng := rand.New(rand.NewPCG(4, map[bool]uint64{false: 5, true: 6}[repeated]))
@@ -496,9 +487,6 @@ func TestReplaceRangesRepeatedKeys(t *testing.T) {
 // replacement: the earlier patch file leaves the manifest, and the entries
 // it split join again.
 func TestReplaceRangesReplacesPatch(t *testing.T) {
-	if !slicedEntriesReadable {
-		t.Skip("needs the reader of sliced entries (slicedEntriesReadable)")
-	}
 	dir, model := writeReplaceDataset(t, false, evenKeys(0, 40), evenKeys(40, 80))
 	d, err := OpenDir(ctx, dir, OpenOptions{})
 	must(t, err)
