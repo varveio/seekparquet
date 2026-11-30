@@ -40,9 +40,16 @@ class Dataset:
         self.types = {c["name"]: c["type"] for c in doc["columns"]}
         allcols = [c["name"] for c in doc["columns"]]
         self.rows = []  # (key bytes, {column: value}, set of columns present in the row's part)
-        for part in doc["parts"]:
+        # A document with entries (draft revision 2 sliced entries) selects a range of a part's rows per
+        # entry; the rows of the dataset are the selected rows, in entry order (section 3.3).
+        entries = doc.get("entries") or [{"part": i} for i in range(len(doc["parts"]))]
+        for e in entries:
+            part = doc["parts"][e["part"]]
             present = set(part.get("columns") or allcols)
-            for r in part["rows"]:
+            rows = part["rows"]
+            if "first_row" in e:
+                rows = rows[e["first_row"]:e["first_row"] + e["rows"]]
+            for r in rows:
                 self.rows.append((base64.b64decode(r["key_base64"], validate=True), r["values"], present))
         keys = [k for k, _v, _p in self.rows]
         # Source rows obey the declared ordering mode (KEY-2, KEY-3).

@@ -231,6 +231,42 @@
       }
     },
     {
+      "id": "open/sliced-entries",
+      "description": "Draft revision 2 sliced entries: data/a.parquet in three entries (rows 2-10, 12-20, 21-26 of 30; rows 0-1, 11 and 27-29 are no row of the dataset), data/b.parquet in two entries interleaved with them, and data/c.parquet in one sliced entry that selects every row. Cuts fall inside key pages and row groups; parts are stamped revision 1.",
+      "family": "open/valid-dataset",
+      "requirements": [
+        "CHECK-1",
+        "LAYOUT-1",
+        "MAN-1",
+        "MAN-3"
+      ],
+      "dataset": "datasets/sliced-entries",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "ok"
+      }
+    },
+    {
+      "id": "open/sliced-repeated",
+      "description": "Draft revision 2 sliced entries over repeated keys: data/r.parquet groups a\u00d72 b\u00d73 c d\u00d73 e\u00d72 f\u00d72 in entries of rows 0-1, 5 and 6-10 (b and f are no rows of the dataset), cut on group boundaries inside pages and row groups, and the unsliced data/s.parquet (b/x\u00d72) between the first two.",
+      "family": "open/valid-dataset",
+      "requirements": [
+        "CHECK-1",
+        "LAYOUT-1",
+        "MAN-1",
+        "MAN-3"
+      ],
+      "dataset": "datasets/sliced-repeated",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "ok"
+      }
+    },
+    {
       "id": "open/truncated-bounds",
       "description": "binary-keys with every key-page bound longer than 16 bytes shortened conservatively (lower bounds to a 16-byte prefix, upper bounds to an incremented prefix, except that an upper bound whose first 16 bytes are all 0xFF is kept full). Adjacent page bounds overlap. Row group 1 of part 0 is marked UNORDERED.",
       "family": "open/valid-dataset",

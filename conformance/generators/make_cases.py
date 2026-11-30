@@ -1159,8 +1159,110 @@ def rulings_group(lock, validators):
     return g
 
 
+# Draft revision 2 sliced entries (proposal 0002). The oracle reads the selected rows of each entry, so every
+# expected answer is that of an unsliced dataset holding the same rows; keys of rows no entry selects are probed
+# as starts, ends and lookups and must never be returned.
+SLICED = ["PART-6", "PART-7", "LAYOUT-1"]
+SLICED_UNSELECTED = {"sliced-entries": [b"logs/00/f0", b"logs/00/f1", b"logs/03/f2", b"logs/09/f0", b"logs/09/f2"],
+                     "sliced-repeated": [b"b", b"f"]}
+
+
+def entry_bounds(name):
+    """[(first key, last key)] of each entry of a sliced dataset, from its rows document."""
+    doc = load_rows(name)
+    out = []
+    for e in doc["entries"]:
+        rows = doc["parts"][e["part"]]["rows"]
+        if "first_row" in e:
+            rows = rows[e["first_row"]:e["first_row"] + e["rows"]]
+        out.append((dec(rows[0]["key_base64"]), dec(rows[-1]["key_base64"])))
+    return out
+
+
+def sliced_range(g):
+    def add(cid, reqs, name, req, desc=None):
+        g.add(cid, reqs, name, run(oracle.Dataset.load(name), req), request=req, desc=desc)
+
+    R = ["RANGE-1"] + SLICED
+    g.fam("sliced", "ranges and lookups over draft revision 2 sliced entries: probes at each entry's first and "
+                    "last selected key, and at keys of rows no entry selects, which no result may contain")
+    for name in ("sliced-entries", "sliced-repeated"):
+        add(f"{name}/all", R + ["RANGE-2"], name, rq_range(columns=["size"]), "every selected row, in entry order")
+        for i, (lo, hi) in enumerate(entry_bounds(name)):
+            add(f"{name}/entry-{i}/start-at-first", R, name, rq_range(start=lo, limit=3))
+            add(f"{name}/entry-{i}/exclusive-at-last", R, name, rq_range(start=hi, start_exclusive=True, limit=3))
+            add(f"{name}/entry-{i}/end-at-first", R, name, rq_range(end=lo, start=lo[:-1] if len(lo) > 1 else None))
+            add(f"{name}/entry-{i}/end-after-last", R, name, rq_range(start=lo, end=hi + b"\x00", columns=["size"]))
+        for k in SLICED_UNSELECTED[name]:
+            add(f"{name}/unselected/{show(k)}/lookup", R, name, rq_range(start=k, end=k + b"\x00"),
+                "a key stored only in a row no entry selects: no rows")
+            add(f"{name}/unselected/{show(k)}/start", R, name, rq_range(start=k, limit=2),
+                "starts at a key of an unselected row: the next selected row")
+            add(f"{name}/unselected/{show(k)}/end", R, name, rq_range(end=k + b"\x00", start=b"", columns=["size"]))
+    for p in (b"logs/03/", b"logs/07/", b"logs/09/", b"zz/"):
+        add(f"sliced-entries/prefix/{show(p)}", R, "sliced-entries", rq_range(prefix=p, columns=["size"]))
+    for p in (b"b", b"d", b"e"):
+        add(f"sliced-repeated/prefix/{show(p)}", R, "sliced-repeated", rq_range(prefix=p, columns=["size"]))
+    return g
+
+
+def sliced_list(g):
+    g.fam("sliced", "delimited listings over draft revision 2 sliced entries; rows no entry selects make no "
+                    "entry and no common prefix")
+    for name, prefix, delim, end in (("sliced-entries", b"", b"/", None), ("sliced-entries", b"logs/", b"/", None),
+                                     ("sliced-entries", b"logs/03/", b"/", None), ("sliced-entries", b"logs/07", b"/", None),
+                                     ("sliced-entries", b"logs/", b"/", b"logs/03/g"), ("sliced-entries", b"logs/09/", b"/", None),
+                                     ("sliced-repeated", b"", b"/", None), ("sliced-repeated", b"", b"x", None)):
+        req = rq_list(prefix=prefix, delimiter=delim, end=end, columns=["size"])
+        cid = f"{name}/{show(prefix) or 'root'}-{delim.hex()}" + (f"-end-{show(end)}" if end else "")
+        g.add(cid, ["LIST-2", "LIST-3", "LIST-4"] + SLICED, name, run(oracle.Dataset.load(name), req), request=req)
+    return g
+
+
+def sliced_pagination(g):
+    g.fam("sliced", "listings and ranges over draft revision 2 sliced entries read page by page with the cursor "
+                    "of the previous page's last entry; the pages concatenate to the unpaginated result")
+    for name, prefix, delim, n in (("sliced-entries", b"", b"/", 1), ("sliced-entries", b"logs/", b"/", 2),
+                                   ("sliced-entries", b"logs/", b"\xff", 4), ("sliced-repeated", b"", b"/", 1)):
+        ds = oracle.Dataset.load(name)
+        full = ds.list(prefix=prefix, delimiter=delim, limit=BIG)
+        scenario = f"sliced/list/{name}/{show(prefix) or 'root'}-{delim.hex()}-limit{n}"
+        got, after, i = [], None, 0
+        while True:
+            req = rq_list(prefix=prefix, delimiter=delim, after=after, limit=n)
+            exp = run(ds, req)
+            g.add(f"{scenario}/page-{i:02d}", ["PAGE-1", "PAGE-2", "LIST-6"] + SLICED, name, exp, request=req,
+                  meta={"scenario_id": scenario, "step": i})
+            got += exp["entries"]
+            if len(exp["entries"]) < n:
+                break
+            after = cursor_after(exp["entries"][-1])
+            i += 1
+        assert got == full, f"pagination of {name} does not concatenate to the full listing"
+    for name, n in (("sliced-entries", 4), ("sliced-repeated", 2)):
+        ds = oracle.Dataset.load(name)
+        full = ds.range(limit=BIG)
+        scenario = f"sliced/range/{name}-limit{n}"
+        got, after, i = [], None, 0
+        while True:
+            req = rq_range(limit=n)
+            if after is not None:
+                req["after"] = after
+            exp = run(ds, req)
+            g.add(f"{scenario}/page-{i:02d}", ["PAGE-1", "PAGE-2", "RANGE-1"] + SLICED, name, exp, request=req,
+                  meta={"scenario_id": scenario, "step": i})
+            got += exp["entries"]
+            if len(exp["entries"]) < n:
+                break
+            after = cursor_after(exp["entries"][-1])
+            i += 1
+        assert got == full, f"range pagination of {name} does not concatenate"
+    return g
+
+
 def build_all(lock):
-    groups = [repeated_group(), open_group(lock), range_group(), prefix_group(), list_group(), pagination_group(),
+    groups = [repeated_group(), open_group(lock), sliced_range(range_group()), prefix_group(),
+              sliced_list(list_group()), sliced_pagination(pagination_group()),
               projection_group(), planning_group(), requests_group()] + refusal_groups(lock)
     groups.append(rulings_group(lock, groups))
     core, core_files = load_core()

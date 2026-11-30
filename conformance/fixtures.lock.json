@@ -7,7 +7,7 @@
     "requirements": "generators/requirements.txt"
   },
   "reproducibility": "Byte-reproducible with the pinned pyarrow on Python 3.13: generators/check_reproducible.py regenerates everything in a temporary directory and compares it with the checked-in files (pyarrow 26.0.1 footers carry no timestamps). If a future writer is not byte-reproducible, the checked-in bytes stay authoritative and STRUCTURE.txt must remain identical.",
-  "total_bytes": 868300,
+  "total_bytes": 880707,
   "largest_file_bytes": 9285,
   "datasets": [
     {
@@ -524,6 +524,84 @@
           "path": "datasets/brotli-key/manifest.json",
           "bytes": 353,
           "sha256": "f5e2efd26edb2463a5a5589462df24f3a64d36d1ede5e8dfc7c62c6352c8ebdc",
+          "producer": "generators/pyarrow_fixtures.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-entries",
+      "dir": "datasets/sliced-entries",
+      "valid": true,
+      "description": "Draft revision 2 sliced entries: data/a.parquet in three entries (rows 2-10, 12-20, 21-26 of 30; rows 0-1, 11 and 27-29 are no row of the dataset), data/b.parquet in two entries interleaved with them, and data/c.parquet in one sliced entry that selects every row. Cuts fall inside key pages and row groups; parts are stamped revision 1.",
+      "provenance": "native",
+      "producer": "pyarrow 26.0.1",
+      "rows": "generators/rows/sliced-entries.json",
+      "files": [
+        {
+          "path": "datasets/sliced-entries/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/sliced-entries/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/sliced-entries/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/sliced-entries/manifest.json",
+          "bytes": 1450,
+          "sha256": "b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca",
+          "producer": "generators/pyarrow_fixtures.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-repeated",
+      "dir": "datasets/sliced-repeated",
+      "valid": true,
+      "description": "Draft revision 2 sliced entries over repeated keys: data/r.parquet groups a\u00d72 b\u00d73 c d\u00d73 e\u00d72 f\u00d72 in entries of rows 0-1, 5 and 6-10 (b and f are no rows of the dataset), cut on group boundaries inside pages and row groups, and the unsliced data/s.parquet (b/x\u00d72) between the first two.",
+      "provenance": "native",
+      "producer": "pyarrow 26.0.1",
+      "rows": "generators/rows/sliced-repeated.json",
+      "files": [
+        {
+          "path": "datasets/sliced-repeated/data/r.parquet",
+          "bytes": 2289,
+          "sha256": "fd9c459b91bdc8ef766a504547281d7d0c178521977a7d44c3c8ca17426833c4",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/sliced-repeated/data/s.parquet",
+          "bytes": 1264,
+          "sha256": "05eeeed1164eddd10e3da3477a3cf0aaa9bbe8fa905dc46e55e6c378b98ab50b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/sliced-repeated/manifest.json",
+          "bytes": 909,
+          "sha256": "f30e73e1365fee042cb542d3f045e94f67c47e029117ea92c4acde174fdf8236",
           "producer": "generators/pyarrow_fixtures.py",
           "provenance": "generated",
           "command": "python generators/regenerate.py"

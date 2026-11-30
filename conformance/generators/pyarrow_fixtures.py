@@ -836,7 +836,32 @@ def assert_structure(data, doc, part, fault=None):
             assert exp == got_v, (n, exp, got_v)
 
 
+def sliced_manifest_for(doc, datas):
+    """The draft revision 2 manifest of a document with entries: each entry names a part (file) and, when
+    sliced, its first row and row count; an entry without them is the whole file, unsliced."""
+    mopt = doc.get("manifest", {})
+    parts = []
+    for e in doc["entries"]:
+        part, data = doc["parts"][e["part"]], datas[e["part"]]
+        rows = part["rows"]
+        if "first_row" in e:
+            rows = rows[e["first_row"]:e["first_row"] + e["rows"]]
+        keys = [b64d(r["key_base64"]) for r in rows]
+        entry = part_entry(part["path"], len(rows), data, keys[0], keys[-1], mopt.get("sha256", False))
+        if "first_row" in e:
+            sha = entry.pop("sha256", None)
+            entry["first_row"] = e["first_row"]
+            entry["file_rows"] = len(part["rows"])
+            if sha is not None:
+                entry["sha256"] = sha
+        parts.append(entry)
+    return manifest(parts, doc["schema_id"], doc["key"], format_version=FORMAT_VERSION, draft_revision=2,
+                    extensions=mopt.get("extensions"))
+
+
 def manifest_for(doc, datas, version=(FORMAT_VERSION, DRAFT_REVISION)):
+    if doc.get("entries"):
+        return sliced_manifest_for(doc, datas)
     mopt = doc.get("manifest", {})
     over = mopt.get("override_bounds", {})
     parts = []
@@ -935,8 +960,54 @@ def new_invalid_docs():
     return [d, split]
 
 
+def def_sliced():
+    """Row-range entries (proposal 0002): one file in three entries with rows no entry selects at its start,
+    middle and end, a second file whose ranges interleave with the first's, and a sliced entry that selects
+    its whole file. Cuts fall inside key pages and row groups. The parts are stamped draft revision 1 under a
+    draft revision 2 manifest (STAMP-2)."""
+    a = [b"logs/%02d/f%d" % (day, f) for day in range(10) for f in range(3)]
+    b = [b"logs/03/f1x", b"logs/03/g", b"logs/07/", b"logs/07/a"]
+    c = [b"zz/0", b"zz/1", b"zz/2"]
+    n = iter(range(1000))
+
+    def rows(keys):
+        return [{"key_base64": b64e(k), "values": {"size": I(next(n))}} for k in keys]
+    return {"dataset": "sliced-entries",
+            "description": ("Draft revision 2 sliced entries: data/a.parquet in three entries (rows 2-10, 12-20, "
+                            "21-26 of 30; rows 0-1, 11 and 27-29 are no row of the dataset), data/b.parquet in two "
+                            "entries interleaved with them, and data/c.parquet in one sliced entry that selects "
+                            "every row. Cuts fall inside key pages and row groups; parts are stamped revision 1."),
+            "schema_id": "conformance/sliced/v1", "key_type": "binary",
+            "columns": [{"name": "size", "type": "int64", "nullable": False}],
+            "parts": [{"path": "data/a.parquet", "row_groups": [7, 7, 7, 9], "writer": W(3), "rows": rows(a)},
+                      {"path": "data/b.parquet", "row_groups": [4], "writer": W(2), "rows": rows(b)},
+                      {"path": "data/c.parquet", "row_groups": [3], "writer": W(2), "rows": rows(c)}],
+            "entries": [{"part": 0, "first_row": 2, "rows": 9}, {"part": 1, "first_row": 0, "rows": 2},
+                        {"part": 0, "first_row": 12, "rows": 9}, {"part": 1, "first_row": 2, "rows": 2},
+                        {"part": 0, "first_row": 21, "rows": 6}, {"part": 2, "first_row": 0, "rows": 3}]}
+
+
+def def_sliced_repeated():
+    """Sliced entries over repeated keys, cut on group boundaries (PART-8), with an unsliced entry between."""
+    keys = [b"a"] * 2 + [b"b"] * 3 + [b"c"] + [b"d"] * 3 + [b"e"] * 2 + [b"f"] * 2
+    return {"dataset": "sliced-repeated",
+            "description": ("Draft revision 2 sliced entries over repeated keys: data/r.parquet groups a×2 b×3 c "
+                            "d×3 e×2 f×2 in entries of rows 0-1, 5 and 6-10 (b and f are no rows of the "
+                            "dataset), cut on group boundaries inside pages and row groups, and the unsliced "
+                            "data/s.parquet (b/x×2) between the first two."),
+            "schema_id": "conformance/sliced/v1", "key_type": "binary", "key": {"column": "key", "unique": False},
+            "columns": [{"name": "size", "type": "int64", "nullable": False}],
+            "parts": [{"path": "data/r.parquet", "row_groups": [4, 4, 5], "writer": W(2),
+                       "rows": [{"key_base64": b64e(k), "values": {"size": I(i)}} for i, k in enumerate(keys)]},
+                      {"path": "data/s.parquet", "row_groups": [2], "writer": W(2),
+                       "rows": [{"key_base64": b64e(b"b/x"), "values": {"size": I(100 + i)}} for i in range(2)]}],
+            "entries": [{"part": 0, "first_row": 0, "rows": 2}, {"part": 1}, {"part": 0, "first_row": 5, "rows": 1},
+                        {"part": 0, "first_row": 6, "rows": 5}]}
+
+
 VALID = [def_repeated, def_large_group, def_named_key, def_empty, def_basic, def_multipart, def_binary_keys, def_projection, def_delimiter, def_list_bounds,
-         def_non_utf8_keys, def_annotated, def_encodings, def_optional_codecs, def_lz4_raw, def_brotli_key]
+         def_non_utf8_keys, def_annotated, def_encodings, def_optional_codecs, def_lz4_raw, def_brotli_key,
+         def_sliced, def_sliced_repeated]
 
 
 def def_inconsistent_all():
