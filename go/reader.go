@@ -736,7 +736,8 @@ func (r *reader) verifyPartRange(ctx context.Context, memo *pageMemo, st *ReadSt
 		}
 	}()
 	// fetching holds the files of several parts whose check a fetch of this
-	// call is reading for: the file is fetched once, for the first of them.
+	// call is reading for: the file is fetched once, for the first of them,
+	// and dropped once that part's check consumes the fetch.
 	var fetching map[*dataFile]bool
 	launch := func(i int) {
 		p := r.parts[first+i]
@@ -790,6 +791,9 @@ func (r *reader) verifyPartRange(ctx context.Context, memo *pageMemo, st *ReadSt
 		if err != nil {
 			return err
 		}
+		// The file is checked: no later launch fetches it, so the map holds
+		// only the files of fetches in the window.
+		delete(fetching, r.parts[first+i].dataFile)
 	}
 	return nil
 }
