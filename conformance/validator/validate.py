@@ -30,6 +30,7 @@ import parquet_rules as rules  # noqa: E402
 
 LEVELS = ('structural', 'profile', 'full')
 MAX_INT = (1 << 63) - 1
+SUPPORTED = ((0, 1), (0, 2))  # (format_version, draft_revision)
 
 
 @dataclass(frozen=True)
@@ -143,7 +144,7 @@ def manifest(root, limits):
     fv, rev = m['format_version'], m.get('draft_revision')
     require(integer(rev, 1) if fv == 0 else 'draft_revision' not in m,
             'invalid_manifest', 'draft revision')
-    if (fv, rev) != (0, 1):
+    if (fv, rev) not in SUPPORTED:
         raise Invalid('unsupported_version', f'({fv}, {rev})')
     members(m, {'format', 'format_version', 'schema_id', 'key', 'parts', 'draft_revision'},
             {'format', 'format_version', 'schema_id', 'key', 'parts', 'draft_revision', 'extensions'})
@@ -155,24 +156,48 @@ def manifest(root, limits):
     require(isinstance(m['parts'], list), 'invalid_manifest', 'parts must be an array')
     if len(m['parts']) > limits.parts:
         raise Incomplete('configured parts limit exceeded')
-    seen, previous = set(), None
+    # first_row and file_rows are members in draft revision 2 only (MAN-3).
+    sliced_members = {'first_row', 'file_rows'} if rev == 2 else set()
+    by_path, previous = {}, None
     for entry in m['parts']:
         needed = {'path', 'rows', 'bytes', 'min_key_base64', 'max_key_base64'}
-        members(entry, needed, needed | {'sha256', 'extensions'})
+        members(entry, needed, needed | {'sha256', 'extensions'} | sliced_members)
         check_extensions(entry)
         rel = entry['path']
         require(name(rel) and not rel.startswith('/') and '\\' not in rel
-                and all(s not in ('', '.', '..') for s in rel.split('/')) and rel not in seen,
-                'invalid_manifest', 'invalid or duplicate part path')
-        seen.add(rel)
+                and all(s not in ('', '.', '..') for s in rel.split('/')),
+                'invalid_manifest', 'invalid part path')
+        by_path.setdefault(rel, []).append(entry)
         require(integer(entry['rows'], 1) and integer(entry['bytes'], 1), 'invalid_manifest', 'part counts')
+        require(('first_row' in entry) == ('file_rows' in entry), 'invalid_manifest',
+                'first_row and file_rows appear together (PART-6)')
+        if 'first_row' in entry:
+            require(integer(entry['first_row']) and integer(entry['file_rows'], 1)
+                    and entry['first_row'] + entry['rows'] <= entry['file_rows'],
+                    'invalid_manifest', 'sliced entry row range (PART-6)')
         lo, hi = key_bound(entry['min_key_base64']), key_bound(entry['max_key_base64'])
         require(lo <= hi and (previous is None or previous < lo), 'invalid_manifest', 'part bounds overlap or decrease')
         previous = hi
         require('sha256' not in entry or isinstance(entry['sha256'], str)
                 and re.fullmatch('[0-9a-f]{64}', entry['sha256']) is not None,
                 'invalid_manifest', 'sha256')
+    for rel, entries in by_path.items():
+        file_entries(rel, entries)
     return m
+
+
+def file_entries(rel, entries):
+    """PART-1 and PART-7 for the entries that name one path, in manifest order."""
+    if len(entries) == 1:
+        return
+    require(all('first_row' in e for e in entries), 'invalid_manifest',
+            f'{rel}: path named twice, and not only by sliced entries (PART-1)')
+    for e in entries[1:]:
+        require(all(e.get(k) == entries[0].get(k) for k in ('bytes', 'file_rows', 'sha256')),
+                'invalid_manifest', f'{rel}: entries disagree on bytes, file_rows or sha256 (PART-7)')
+    for a, b in zip(entries, entries[1:]):
+        require(a['first_row'] + a['rows'] <= b['first_row'], 'invalid_manifest',
+                f'{rel}: row ranges overlap or descend (PART-7)')
 
 
 def part_path(root, entry):
@@ -212,8 +237,12 @@ def field_tree(schema):
 
 
 class Part:
+    """A part file, checked once however many entries name it."""
+
     def __init__(self, root, entry, m, limits):
         self.entry, self.limits = entry, limits
+        # The entries that name a file agree on bytes and file_rows (PART-7).
+        self.rows = entry['file_rows'] if 'first_row' in entry else entry['rows']
         self.path = part_path(root, entry)
         self.file = self.mapping = None
         try:
@@ -258,17 +287,20 @@ class Part:
         counts = [g.get(p.RG_NUM_ROWS) for g in groups]
         require(all(integer(n) for n in counts), 'invalid_footer', 'negative/missing row group count')
         require(sum(counts) == self.pf.meta.get(p.FMD_NUM_ROWS), 'invalid_footer', 'footer row total')
-        require(sum(counts) == self.entry['rows'], 'part_mismatch', 'manifest row count')
+        require(sum(counts) == self.rows, 'part_mismatch', 'manifest row count (file_rows of a sliced entry)')
         want = {'format_version': str(m['format_version']), 'draft_revision': str(m['draft_revision']),
                 'schema_id': m['schema_id'], 'key_column': m['key']['column'],
                 'key_unique': str(m['key']['unique']).lower()}
+        # STAMP-2: a draft revision 2 manifest accepts parts stamped 1 or 2.
+        revisions = {b'1', b'2'} if m['draft_revision'] == 2 else {want['draft_revision'].encode()}
         stamps = {}
         for kv in self.pf.meta.items_of(p.FMD_KV):
             k = kv.get(p.KV_KEY)
             if k in [b'seekparquet.' + s.encode() for s in want]:
                 require(k not in stamps, 'stamp_mismatch', 'duplicate stamp')
                 stamps[k] = kv.get(p.KV_VALUE)
-        require(all(stamps.get(b'seekparquet.' + k.encode()) == v.encode() for k, v in want.items()),
+        require(all(stamps.get(b'seekparquet.' + k.encode()) == v.encode() for k, v in want.items()
+                    if k != 'draft_revision') and stamps.get(b'seekparquet.draft_revision') in revisions,
                 'stamp_mismatch', 'missing or differing stamp')
         matches = [f for f in self.fields if f[0].get(p.SE_NAME) == m['key']['column'].encode()]
         require(len(matches) == 1, 'invalid_key_column', 'missing/duplicate key field')
@@ -402,12 +434,16 @@ def validate_dataset(path, level='full', *, limits=None):
     if level not in (*LEVELS, 'digest'):
         raise ValueError('level must be structural, profile, full or digest')
     limits, root = limits or Limits(), Path(path)
-    parts = []
+    parts = []  # one Part per file, however many entries name it
     state = {}
     def structural():
         m = state['manifest'] = manifest(root, limits)
         signatures = {}
+        files = set()
         for entry in m['parts']:
+            if entry['path'] in files:
+                continue
+            files.add(entry['path'])
             try:
                 part = Part(root, entry, m, limits)
             except (p.ParquetMetaError, p.ThriftError) as e:
@@ -426,9 +462,9 @@ def validate_dataset(path, level='full', *, limits=None):
                         raise Invalid('invalid_parquet', str(e)) from None
     def profile():
         m = state['manifest']
-        previous = None
+        keys_of = {}
         for part in parts:
-            first, last, count = None, None, 0
+            previous, file_keys = None, []
             for ri, group in enumerate(part.pf.row_groups):
                 if not group.get(p.RG_NUM_ROWS):
                     continue
@@ -446,9 +482,7 @@ def validate_dataset(path, level='full', *, limits=None):
                             raise Invalid('invalid_key', 'non-UTF8 key') from None
                     require(previous is None or key > previous or (key == previous and not m['key']['unique']),
                             'key_order', 'keys decrease or duplicate unique key')
-                    previous = last = key
-                    if first is None:
-                        first = key
+                    previous = key
                 for (a, b), lo, hi in zip(positions, lower, upper):
                     if part.utf8:
                         try:
@@ -456,10 +490,25 @@ def validate_dataset(path, level='full', *, limits=None):
                         except UnicodeError:
                             raise Invalid('invalid_page_index', 'non-UTF8 page bound') from None
                     require(lo <= keys[a] and keys[b - 1] <= hi, 'invalid_page_index', 'page bound excludes keys')
-                count += len(keys)
-            require(count == part.entry['rows'], 'part_mismatch', 'actual part row count')
-            require(first == key_bound(part.entry['min_key_base64']) and last == key_bound(part.entry['max_key_base64']),
-                    'bounds_mismatch', 'exact manifest bounds differ from stored keys')
+                file_keys += keys
+            require(len(file_keys) == part.rows, 'part_mismatch', 'actual part row count')
+            keys_of[part.entry['path']] = file_keys
+        previous = None
+        for entry in m['parts']:
+            file_keys = keys_of[entry['path']]
+            start = entry.get('first_row', 0)
+            end = start + entry['rows']
+            keys = file_keys[start:end]
+            # KEY-3 from entry to entry, by the last and first selected keys.
+            require(previous is None or keys[0] > previous or (keys[0] == previous and not m['key']['unique']),
+                    'key_order', 'keys decrease or duplicate unique key from one entry to the next')
+            previous = keys[-1]
+            lo, hi = key_bound(entry['min_key_base64']), key_bound(entry['max_key_base64'])
+            require(keys[0] == lo and keys[-1] == hi, 'bounds_mismatch',
+                    'exact manifest bounds differ from the selected keys (PART-3)')
+            # PART-8: a sliced entry does not divide a group of equal keys at either end.
+            require((start == 0 or file_keys[start - 1] < lo) and (end == len(file_keys) or file_keys[end] > hi),
+                    'bounds_mismatch', 'a sliced entry divides a group of equal keys (PART-8)')
     def full():
         for part in parts:
             for ri, group in enumerate(part.pf.row_groups):
@@ -477,9 +526,11 @@ def validate_dataset(path, level='full', *, limits=None):
     def digest():
         m = manifest(root, limits)
         checked = 0
+        hashed = set()  # a file's entries agree on its sha256 (PART-7): it is hashed once
         for entry in m['parts']:
-            if 'sha256' not in entry:
+            if 'sha256' not in entry or entry['path'] in hashed:
                 continue
+            hashed.add(entry['path'])
             digest_hash = hashlib.sha256()
             try:
                 with part_path(root, entry).open('rb') as f:

@@ -18,8 +18,10 @@ Exit status is 0 when every reported level is complete, 1 when one failed, 2 whe
   restrictions, and key page indexes. It classifies headers at indexed key offsets under CHECK-5, then
   independently walks every physical key page header from the chunk extent in the footer and compares
   offsets, sizes, counts and first-row positions. An index that omits a physical page fails.
-- **profile**: decodes every key in row group order through PyArrow without filters, then checks byte order,
-  page bounds against the ColumnIndex, UTF-8 where the key is annotated so, and the manifest's exact bounds.
+- **profile**: decodes every key of every part file in row group order through PyArrow without filters, then
+  checks byte order, page bounds against the ColumnIndex, UTF-8 where the key is annotated so, and, entry by
+  entry, order across entries, the manifest's exact bounds of the selected rows and, for a sliced entry, that
+  no group of equal keys is divided at its ends (PART-8).
 - **full**: enumerates every stored column chunk, checks physical value totals against the column metadata,
   and has PyArrow decode every row group with page CRC verification.
 - **digest**: streams the declared parts without opening them as Parquet, so it runs even when structural
@@ -48,7 +50,7 @@ reference adapter, the oracle, the expected case outcomes nor source rows.
 - The limits bound inspected sizes and declared decompression work. They are not a total memory bound:
   PyArrow's table allocation, dictionary expansion and transient buffers can exceed the sum of declared page
   sizes. Run untrusted files under an OS memory limit.
-- Only immutable local snapshots of format 0, draft revision 1 are supported. Atomic publication, source
+- Only immutable local snapshots of format 0, draft revisions 1 and 2 are supported. Atomic publication, source
   completeness and concurrent mutation are not examined.
 
 ## Tests
