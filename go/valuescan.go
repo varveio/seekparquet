@@ -288,28 +288,20 @@ func (v *valueScan) load(row, to int64) (int64, error) {
 	return k, nil
 }
 
-// checkKeyPage checks the ends of sliced parts on the key page cp holds,
-// which the scan decoded as a projected column of a sliced part: those of
-// every part of the file on the page (checkPageEnds), or of the scan's own
-// part when it is the file's only one (part.checkEnds). The scan reads no
-// key page to check keys, but a key page it decodes for its values shows
-// a part's first and last keys and the rows around them as any decoded key
-// page does (PART-8). The keys between them are not checked here: without
-// FoldOptions.CheckKeys a fold does not certify the keys of its rows, of a
-// sliced part as of any other.
+// checkKeyPage checks the ends of the file's sliced parts on the key page
+// cp holds, which the scan decoded as a projected column of a sliced part
+// (dataFile.checkPageEnds). The scan reads no key page to check keys, but a
+// key page it decodes for its values shows a part's first and last keys
+// and the rows around them as any decoded key page does (PART-8). The keys
+// between them are not checked here: without FoldOptions.CheckKeys a fold
+// does not certify the keys of its rows, of a sliced part as of any other.
 func (v *valueScan) checkKeyPage(cp *columnPages) error {
-	p := v.part
-	physical := cp.c.physical
 	i := -1 // the page's number, known when the chunk has an OffsetIndex
 	if cp.locs != nil {
 		i = pageAt(cp.locs, cp.first)
 	}
 	key := func(j int) []byte { return cp.values[j].ByteArray() }
-	if len(p.entries) > 1 {
-		return p.checkPageEnds(physical, i, cp.first, len(cp.values), key)
-	}
-	fileRow := p.starts[sort.SearchInts(p.physicals, physical)] + cp.first
-	return p.checkEnds(physical, i, fileRow, len(cp.values), key)
+	return v.part.checkPageEnds(cp.c.physical, i, cp.first, len(cp.values), key)
 }
 
 // wave reads a bounded wave of projected pages from row on. It uses the

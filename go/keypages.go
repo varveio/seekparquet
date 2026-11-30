@@ -157,10 +157,10 @@ func (k *keyPages) selected() (first, last []byte) {
 // it holds one non-empty key per row (KEY-2), valid UTF-8 for a STRING key
 // (KEY-6), in the declared order (KEY-3), inside the page's ColumnIndex
 // bounds (RG-5); the rows its part selects of it are inside the part's
-// bounds and equal to them at the part's ends, the rows around a sliced
-// part's ends outside them (PART-8, bounds_mismatch), and in dataset order
-// with every other page the request decoded (KEY-3). It leaves the walker
-// on the page's first selected row.
+// bounds (checkPartBounds) and equal to them at the part's ends, the rows
+// around a sliced part's ends outside them (checkPageEnds, PART-8,
+// bounds_mismatch), and in dataset order with every other page the request
+// decoded (KEY-3). It leaves the walker on the page's first selected row.
 //
 // A page of a file that several parts name is decoded and checked once for
 // the parts that select rows of it: while a later part of the file begins
@@ -289,34 +289,26 @@ func (c *chunk) checkKeyPage(i int, meta *keyPage, page pageKeys) error {
 }
 
 // checkPartBounds requires the selected keys of the page the walker holds
-// to lie within its part's manifest bounds, and the part's first and last
-// keys to equal them. Where the part is sliced and begins or ends inside
-// the page, the key before its first row must be below its minimum key and
-// the key after its last row above its maximum key (PART-8): a part never
-// divides a group of equal keys.
+// to lie within its part's manifest bounds and, for a part that is its
+// whole file, the file's first and last keys to equal them. The ends of a
+// sliced part, and the rows around them (PART-8), are checked for every
+// part of its file when a page is decoded (dataFile.checkPageEnds).
 func (k *keyPages) checkPartBounds(i int) error {
 	p := k.part
 	bad := func(what string) error {
 		return refusePart(CodeBoundsMismatch, p.name, k.chunk.physical, "key page %d: %s", i, what)
 	}
 	first, last := k.selected()
-	rows := k.index.pages[i].first
 	if p.minKey != nil {
-		starts := k.g.index == 0 && rows+int64(k.next) == k.grp.lo // the part's first row
+		starts := !p.sliced && i == 0 && k.g.index == 0 // the file's first key
 		if cmp := bytes.Compare(first, p.minKey); cmp < 0 || cmp != 0 && starts {
 			return bad("the part's first key differs from its minimum key")
 		}
-		if starts && k.next > 0 && bytes.Compare(k.page.key(k.next-1), p.minKey) >= 0 {
-			return bad("the row before the part's first row has its minimum key")
-		}
 	}
 	if p.maxKey != nil {
-		ends := k.g.index == len(p.groups)-1 && rows+int64(k.limit) == k.grp.hi // the part's last row
+		ends := !p.sliced && i == len(k.index.pages)-1 && k.g.index == len(p.groups)-1 // the file's last key
 		if cmp := bytes.Compare(last, p.maxKey); cmp > 0 || cmp != 0 && ends {
 			return bad("the part's last key differs from its maximum key")
-		}
-		if ends && k.limit < k.page.len() && bytes.Compare(k.page.key(k.limit), p.maxKey) <= 0 {
-			return bad("the row after the part's last row has its maximum key")
 		}
 	}
 	return nil

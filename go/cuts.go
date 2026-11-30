@@ -101,6 +101,8 @@ func (p *dataFile) keyAt(ctx context.Context, physical int, index *groupIndex, i
 // equals its minimum key and the key of the row before it is below it; the
 // key of its last row equals its maximum key and the key of the row after
 // it is above it (PART-8). A row that is not on the page is not checked.
+// It is the one statement of a sliced part's bounds at its ends, applied
+// to every decoded key page through checkPageEnds.
 func (p *part) checkEnds(physical, i int, first int64, n int, key func(int) []byte) error {
 	bad := func(what string) error {
 		return refusePart(CodeBoundsMismatch, p.name, physical, "key page %d: %s", i, what)
@@ -124,26 +126,22 @@ func (p *part) checkEnds(physical, i int, first int64, n int, key func(int) []by
 	return nil
 }
 
-// checkPageEnds checks the ends of every sliced part of the file that fall
-// on a decoded key page (part.checkEnds): key page i of the pages of a
-// physical row group, holding n keys from the row group's row first on. A
-// read decodes the page for one part, and the page shows the ends of the
-// others on it as well. The parts of a file are in the order of their rows
-// (PART-7), so those on the page are found without passing the others. A
-// file of one part has no other part to check.
+// checkPageEnds checks the ends of every part of a file of sliced parts,
+// one or many, that fall on a decoded key page (part.checkEnds): key page i
+// of the pages of a physical row group, holding n keys from the row
+// group's row first on. A read decodes the page for one part, and the page
+// shows the ends of the others on it as well. The parts of a file are in
+// the order of their rows (PART-7), so those on the page are found without
+// passing the others.
 //
 // Nothing is kept of a page checked: every decode of the page checks the
 // parts on it again. Those are at most the page's keys and two more, so
 // the check costs no more than the page's own (chunk.checkKeyPage), and a
 // dataset retains nothing for it, whatever pages its reads decode.
 func (p *dataFile) checkPageEnds(physical, i int, first int64, n int, key func(int) []byte) error {
-	if len(p.entries) < 2 {
-		return nil
-	}
-
 	// The page's rows in the file, and the parts that touch them: from the
 	// first that ends at or after the page's first row.
-	first += p.starts[sort.SearchInts(p.physicals, physical)]
+	first += p.groupStart(physical)
 	entries := p.entries
 	j := sort.Search(len(entries), func(j int) bool { return entries[j].firstRow+entries[j].rows >= first })
 	for ; j < len(entries) && entries[j].firstRow <= first+int64(n); j++ {
