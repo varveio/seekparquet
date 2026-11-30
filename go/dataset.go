@@ -501,19 +501,25 @@ func checkSorted(p *dataFile, physical int, group *format.RowGroup) error {
 func (d *Dataset) Metadata() Metadata { return d.meta.clone() }
 
 // Verify checks every part now, as the first read to touch each would
-// (CHECK-1), then checks every non-empty row group's key page index and
-// decodes its first key page, and decodes each part's last key page
-// (CHECK-3): row-group first keys must be in the declared order and each
-// part's first and last keys equal its manifest bounds. It reads one
-// footer per part not yet checked and a few pages per row group, and suits
-// a long-lived reader of local files, or a caller that wants every part's
-// fault before its first query. A part it refuses stays refused for later
-// reads. It does not read every row (CHECK-4) or check digests (PART-5).
+// (CHECK-1), then, for each non-empty row group a part selects rows of,
+// checks the row group's key page index and decodes the key page of the
+// first row the part selects of it, and decodes the key page of each
+// part's last selected row (CHECK-3): row-group first keys must be in the
+// declared order and each part's first and last keys equal its manifest
+// bounds. Of a sliced part it also checks the rows just outside its range
+// (PART-8): by the page index where that decides them, otherwise by
+// decoding the boundary page that holds them. It reads one footer per
+// distinct file not yet checked, however many entries name the file, and
+// a few pages per row group, and suits a long-lived reader of local files,
+// or a caller that wants every part's fault before its first query. A part
+// it refuses stays refused for later reads. It does not read every row
+// (CHECK-4) or check digests (PART-5).
 //
 // Parts are checked, and the pages Verify decodes fetched, within an
-// internal part limit: a part's end first, then its row
-// groups' first key pages and its last key page together, the part's head
-// read with its first page when that page begins near it. The checks and
+// internal part limit: a file's end first, then the key pages of its
+// part's first selected row in each row group and of its last selected
+// row together, the file's head read with its first page when that page
+// begins near it. The checks and
 // decodes themselves run in manifest and row-group order, so the fault
 // Verify reports is the first in that order, whichever read ends first. A
 // row group's first key and a part's last key page, once checked, are not
