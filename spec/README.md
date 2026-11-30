@@ -2,7 +2,7 @@
 
 | File | What it is |
 |---|---|
-| [format-1.md](format-1.md) | The normative specification of format 1. **Draft revision 1.** |
+| [format-1.md](format-1.md) | The normative specification of format 1. **Draft revisions 1 and 2.** |
 | [IMPLEMENTING.md](IMPLEMENTING.md) | A guide for implementers. Not normative. |
 | [cursor-token-1.md](cursor-token-1.md) | The cursor token, version 1: a canonical text encoding of continuation cursors for protocols. Not part of the format; it changes no file or query result. |
 | [manifest.schema.json](manifest.schema.json) | JSON Schema for `manifest.json` (structure only; the semantic rules are in the specification). |
