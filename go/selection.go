@@ -168,9 +168,11 @@ func (plan *Plan) Count() (n int64, exact bool) { return plan.rows, plan.exact }
 // the projected columns: for each column chunk the rows span, the extents
 // its OffsetIndex gives the pages holding them and, when the chunk has a
 // dictionary page, the dictionary's, each counted once however many
-// ranges share it; an extent that the rows of two sliced manifest entries
-// of one file share is counted for each entry, as Scan reads it for each.
-// Footers, page indexes and implicit key reads are excluded; an explicitly
+// ranges share it. An extent is counted once for each manifest entry that
+// selects rows of it: when several sliced entries of one file select rows
+// of one page, n counts the page for each, though a scan may read it
+// once, so n is then an upper bound on the bytes a scan reads. Footers,
+// page indexes and implicit key reads are excluded; an explicitly
 // projected key column is counted. It does not
 // say how many storage requests read them: windowing or coalescing may
 // join or split extents. exact is false when a projected
