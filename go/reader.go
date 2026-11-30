@@ -877,9 +877,11 @@ const headMergeGap = 64 << 10
 // of the path, which a concurrent read may have checked the part with,
 // can lay the same rows out in other row groups. Page
 // locations come from the key OffsetIndexes that lookup finds in retained
-// bytes, decoded but not checked: a page whose location cannot be found
-// this way, or lies outside the file or the page limits, is not fetched,
-// and Verify reads it itself, checking its index first. Only the pages
+// bytes, decoded but not checked, or, for a published file that several
+// entries name, only from the checked key page indexes the Dataset keeps
+// (indexedProbe): a page whose location cannot be found this way, or lies
+// outside the file or the page limits, is not fetched, and Verify reads it
+// itself, checking its index first. Only the pages
 // within the part's share of requestMemoBytes are fetched; each is kept in
 // an allocation of its own. A page that fails is not kept, and fails when
 // Verify reads it; a failed merged range is followed by an exact 4-byte
@@ -892,6 +894,10 @@ func (r *reader) fetchProbes(ctx context.Context, p *part, file io.ReaderAt, siz
 	// located returns the key page of row group g holding row, or its last
 	// page.
 	located := func(g int, row int64, last bool) (probe, bool) {
+		if published != nil && len(p.entries) > 1 {
+			off, size, found := r.indexedProbe(p.dataFile, g, row, last)
+			return probe{off, size}, found
+		}
 		if !ok || leaf.ColumnIndex >= len(groups[g].Columns) {
 			return probe{}, false
 		}
@@ -1006,6 +1012,25 @@ func (r *reader) fetchProbes(ctx context.Context, p *part, file io.ReaderAt, siz
 		return nil, err
 	}
 	return head, nil
+}
+
+// indexedProbe locates, for fetchProbes, the key page of physical row
+// group g of a checked file that several entries name, holding row or,
+// with last, its last page: from the row group's checked key page index
+// when the Dataset keeps it, and otherwise not at all, so that the entries
+// of one row group do not each decode its OffsetIndex for a speculative
+// read. Verify reads a page not fetched itself.
+func (r *reader) indexedProbe(f *dataFile, g int, row int64, last bool) (off, size int64, ok bool) {
+	index := f.index[g].Load()
+	if index == nil {
+		return 0, 0, false
+	}
+	i := len(index.pages) - 1
+	if !last {
+		i = index.pageAt(row)
+	}
+	loc := index.pages[i].pageLoc
+	return loc.offset, loc.size, loc.size <= r.limits.PageBytes+r.limits.headerBytes()
 }
 
 // closeFile closes file when it implements io.Closer.

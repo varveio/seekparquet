@@ -6,6 +6,7 @@ package seekparquet
 import (
 	"fmt"
 	"math/rand"
+	"runtime"
 	"sync"
 	"testing"
 
@@ -325,5 +326,45 @@ func TestSlicedPageEndsKeepNothing(t *testing.T) {
 	})
 	if allocs != 0 {
 		t.Fatalf("checking a decoded page of a row group allocates %v times", allocs)
+	}
+}
+
+// TestSlicedProbesUseCheckedIndex: the key pages Verify fetches ahead for
+// an entry of a checked file that other entries share are located by the
+// row group's checked key page index, not by decoding the row group's
+// OffsetIndex again for each entry: the bytes fetchProbes allocates do not
+// grow with the row group's pages.
+func TestSlicedProbesUseCheckedIndex(t *testing.T) {
+	g := slicedGroups(rand.New(rand.NewSource(61)), 2000, true, 0)
+	// One row group of one-key pages, cut into one-row entries.
+	var segments []slicedSegment
+	for i := range g {
+		segments = append(segments, slicedSegment{groups: g[i : i+1], file: 0, selected: true})
+	}
+	ds := buildSlicedWith(t, true, segments, func(int) testutil.Part { return testutil.Part{PageBytes: 1, GroupRows: len(g)} })
+	d, err := OpenDataset(ctx, loadSliceStore(t, ds.dir, true), OpenOptions{ManifestPath: ds.manifest})
+	must(t, err)
+	defer d.Close()
+	must(t, d.Verify(ctx, nil))
+	p := d.r.parts[len(d.r.parts)/2]
+	index := p.index[p.groups[0].physical].Load()
+	if len(p.physicals) != 1 || index == nil || len(index.pages) < len(g)/2 {
+		t.Fatalf("the fixture has %d row groups, index %v", len(p.physicals), index != nil)
+	}
+
+	// As if Verify had not yet decoded the entry's pages.
+	p.flags.Store(0)
+	p.groups[0].first.Store(nil)
+	var memo pageMemo
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, err = d.r.fetchProbes(ctx, p, p.file, p.size, p.footer, p.groups, p.retainedBytes, false, probeVerify, &memo, new(ReadStats))
+	runtime.ReadMemStats(&after)
+	must(t, err)
+	if memo.get(p.dataFile, index.pages[index.pageAt(p.firstRow)].offset, index.pages[index.pageAt(p.firstRow)].size) == nil {
+		t.Fatal("the entry's key page was not fetched")
+	}
+	if n := after.TotalAlloc - before.TotalAlloc; n > uint64(len(index.pages))*8 {
+		t.Fatalf("fetching the probes of one entry allocated %d bytes for a row group of %d pages", n, len(index.pages))
 	}
 }
