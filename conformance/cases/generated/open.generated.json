@@ -336,6 +336,32 @@
       }
     },
     {
+      "id": "open/sliced-shared-page",
+      "description": "Draft revision 2 manifest: data/z.parquet (one row group, three-row pages) in two consecutive entries, rows 0-1 and 2-4, which share the first page of every column; row 5 is no row of the dataset.",
+      "family": "open/valid-dataset",
+      "requirements": [
+        "CHECK-1",
+        "LAYOUT-1",
+        "MAN-1",
+        "MAN-3",
+        "PART-6",
+        "PART-7",
+        "VER-3",
+        "STAMP-2"
+      ],
+      "dataset": "datasets/sliced-shared-page",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "ok"
+      }
+    },
+    {
       "id": "open/truncated-bounds",
       "description": "binary-keys with every key-page bound longer than 16 bytes shortened conservatively (lower bounds to a 16-byte prefix, upper bounds to an incremented prefix, except that an upper bound whose first 16 bytes are all 0xFF is kept full). Adjacent page bounds overlap. Row group 1 of part 0 is marked UNORDERED.",
       "family": "open/valid-dataset",

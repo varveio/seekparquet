@@ -7,7 +7,7 @@
     "requirements": "generators/requirements.txt"
   },
   "reproducibility": "Byte-reproducible with the pinned pyarrow on Python 3.13: generators/check_reproducible.py regenerates everything in a temporary directory and compares it with the checked-in files (pyarrow 26.0.1 footers carry no timestamps). If a future writer is not byte-reproducible, the checked-in bytes stay authoritative and STRUCTURE.txt must remain identical.",
-  "total_bytes": 1048712,
+  "total_bytes": 1054448,
   "largest_file_bytes": 9285,
   "datasets": [
     {
@@ -672,6 +672,33 @@
           "path": "datasets/revision-2-unsliced/manifest.json",
           "bytes": 481,
           "sha256": "39e9318ecf8f83073f026975a71ca4379356f79966fd741f97c4f26345fd9574",
+          "producer": "generators/pyarrow_fixtures.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-shared-page",
+      "dir": "datasets/sliced-shared-page",
+      "valid": true,
+      "description": "Draft revision 2 manifest: data/z.parquet (one row group, three-row pages) in two consecutive entries, rows 0-1 and 2-4, which share the first page of every column; row 5 is no row of the dataset.",
+      "provenance": "native",
+      "producer": "pyarrow 26.0.1",
+      "rows": "generators/rows/sliced-shared-page.json",
+      "files": [
+        {
+          "path": "datasets/sliced-shared-page/data/z.parquet",
+          "bytes": 1409,
+          "sha256": "afd608ad26bda6d5a83f1710ac321e0132318831bfd04f3982aa8c8d2b5bfc0f",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/sliced-shared-page/manifest.json",
+          "bytes": 569,
+          "sha256": "b7ac6a3b9d4e95fdf7c1d927d7013f52038900f3da644e98b44dffc08987d877",
           "producer": "generators/pyarrow_fixtures.py",
           "provenance": "generated",
           "command": "python generators/regenerate.py"
@@ -6844,6 +6871,45 @@
           "path": "datasets/invalid/sliced-entries-revision-1/manifest.json",
           "bytes": 1450,
           "sha256": "3f569f722fb8b99a957c4f8ab30670396a0c01d0612b4b7df77b6121643cdf92",
+          "producer": "generators/mutate_metadata.py",
+          "provenance": "mutated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "sliced-bound-on-decoded-page",
+      "dir": "datasets/invalid/sliced-bound-on-decoded-page",
+      "valid": false,
+      "description": "data/x.parquet (two-row key pages) is named by two one-row entries: row 0 (k/00, bounds k/00) and row 1 (k/01, declared bounds k/01x), then data/y.parquet. A read of [k/00, k/01) routes to the first entry only, but decodes the key page that holds the second entry's row, and so its bound.",
+      "provenance": "mutated",
+      "producer": "generators/mutate_metadata.py",
+      "derived_from": "datasets/sliced-stamped-2",
+      "changes": [
+        "manifest: parts replaced by data/x.parquet rows 0-0 (bounds k/00 .. k/00), data/x.parquet rows 1-1 (bounds k/01x .. k/01x; the row's key is k/01), and data/y.parquet"
+      ],
+      "fault_id": "sliced-bound-on-decoded-page",
+      "files": [
+        {
+          "path": "datasets/invalid/sliced-bound-on-decoded-page/data/x.parquet",
+          "bytes": 1736,
+          "sha256": "520dfb3cef8c91c9e3720d3f731f42f9af562e3cc73ab651e1b721b060bada40",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-stamped-2)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-bound-on-decoded-page/data/y.parquet",
+          "bytes": 1281,
+          "sha256": "23adca16eb7e18822ea96ca138f1351bfbb7e04706428b6031d738d8148b60d0",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-stamped-2)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/sliced-bound-on-decoded-page/manifest.json",
+          "bytes": 741,
+          "sha256": "7f7e7566c08cd4954c8ac3c5c5dc9242d3b7c2b4f6617e6ee03293ef72c8ce35",
           "producer": "generators/mutate_metadata.py",
           "provenance": "mutated",
           "command": "python generators/regenerate.py"

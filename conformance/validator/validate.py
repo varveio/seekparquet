@@ -51,9 +51,10 @@ class Limits:
 
 
 class Invalid(Exception):
-    def __init__(self, code, message):
+    def __init__(self, code, message, extra=None):
         super().__init__(message)
         self.code = code
+        self.extra = extra or {}  # members the failed level reports besides its code
 
 
 class Incomplete(Exception):
@@ -412,7 +413,7 @@ def _run_level(action):
             return {'result': 'incomplete', 'reason': str(e), 'category': 'unsupported', 'code': e.code}
         return {'result': 'failed', 'code': e.code, 'message': str(e)}
     except Invalid as e:
-        return {'result': 'failed', 'code': e.code, 'message': str(e)}
+        return {'result': 'failed', 'code': e.code, 'message': str(e), **e.extra}
     except p.ResourceLimit as e:
         return {'result': 'incomplete', 'reason': str(e), 'category': 'limit'}
     except Incomplete as e:
@@ -462,9 +463,17 @@ def validate_dataset(path, level='full', *, limits=None):
                         raise Invalid('invalid_parquet', str(e)) from None
     def profile():
         m = state['manifest']
-        keys_of = {}
+        # Keys are streamed per row group; of each file only the keys at its entries' ends and the rows just
+        # outside them (PART-3, PART-8, order across entries) are kept, never every key.
+        wanted = {}
+        for entry in m['parts']:
+            start = entry.get('first_row', 0)
+            end = start + entry['rows']
+            wanted.setdefault(entry['path'], set()).update((start - 1, start, end - 1, end))
+        kept_of, rows_of = {}, {}
         for part in parts:
-            previous, file_keys = None, []
+            previous, kept, row = None, {}, 0
+            want = wanted[part.entry['path']]
             for ri, group in enumerate(part.pf.row_groups):
                 if not group.get(p.RG_NUM_ROWS):
                     continue
@@ -490,24 +499,27 @@ def validate_dataset(path, level='full', *, limits=None):
                         except UnicodeError:
                             raise Invalid('invalid_page_index', 'non-UTF8 page bound') from None
                     require(lo <= keys[a] and keys[b - 1] <= hi, 'invalid_page_index', 'page bound excludes keys')
-                file_keys += keys
-            require(len(file_keys) == part.rows, 'part_mismatch', 'actual part row count')
-            keys_of[part.entry['path']] = file_keys
+                for i in want:
+                    if row <= i < row + len(keys):
+                        kept[i] = keys[i - row]
+                row += len(keys)
+            require(row == part.rows, 'part_mismatch', 'actual part row count')
+            kept_of[part.entry['path']], rows_of[part.entry['path']] = kept, row
         previous = None
         for entry in m['parts']:
-            file_keys = keys_of[entry['path']]
+            kept, rows = kept_of[entry['path']], rows_of[entry['path']]
             start = entry.get('first_row', 0)
             end = start + entry['rows']
-            keys = file_keys[start:end]
+            first, last = kept[start], kept[end - 1]
             # KEY-3 from entry to entry, by the last and first selected keys.
-            require(previous is None or keys[0] > previous or (keys[0] == previous and not m['key']['unique']),
+            require(previous is None or first > previous or (first == previous and not m['key']['unique']),
                     'key_order', 'keys decrease or duplicate unique key from one entry to the next')
-            previous = keys[-1]
+            previous = last
             lo, hi = key_bound(entry['min_key_base64']), key_bound(entry['max_key_base64'])
-            require(keys[0] == lo and keys[-1] == hi, 'bounds_mismatch',
+            require(first == lo and last == hi, 'bounds_mismatch',
                     'exact manifest bounds differ from the selected keys (PART-3)')
             # PART-8: a sliced entry does not divide a group of equal keys at either end.
-            require((start == 0 or file_keys[start - 1] < lo) and (end == len(file_keys) or file_keys[end] > hi),
+            require((start == 0 or kept[start - 1] < lo) and (end == rows or kept[end] > hi),
                     'bounds_mismatch', 'a sliced entry divides a group of equal keys (PART-8)')
     def full():
         for part in parts:
@@ -538,8 +550,9 @@ def validate_dataset(path, level='full', *, limits=None):
                         digest_hash.update(block)
             except FileNotFoundError:
                 raise Invalid('missing_part', entry['path']) from None
-            checked += 1
-            require(digest_hash.hexdigest() == entry['sha256'], 'digest_mismatch', entry['path'])
+            checked += 1  # a completed comparison counts, a mismatch too (VAL-2)
+            if digest_hash.hexdigest() != entry['sha256']:
+                raise Invalid('digest_mismatch', entry['path'], {'checked': checked})
         return {'checked': checked, 'message': 'no declared digests; nothing checked' if not checked else 'all declared digests match'}
     if level == 'digest':
         return {'digest': _run_level(digest)}

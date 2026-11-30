@@ -595,6 +595,39 @@
       }
     },
     {
+      "id": "validate-full/sliced-shared-page",
+      "family": "validate-full/valid-dataset",
+      "requirements": [
+        "VAL-1"
+      ],
+      "requires": [
+        "validate:full"
+      ],
+      "dataset": "datasets/sliced-shared-page",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "validate",
+        "level": "full"
+      },
+      "expect": {
+        "status": "ok",
+        "levels": {
+          "structural": {
+            "result": "complete"
+          },
+          "profile": {
+            "result": "complete"
+          },
+          "full": {
+            "result": "complete"
+          }
+        }
+      }
+    },
+    {
       "id": "validate-full/truncated-bounds",
       "family": "validate-full/valid-dataset",
       "requirements": [

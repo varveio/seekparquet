@@ -92,7 +92,7 @@
     },
     {
       "id": "validate-digest/sliced-digest-mismatch",
-      "description": "the three entries naming one file agree on a sha256 that does not match the file's bytes",
+      "description": "the three entries naming one file agree on a sha256 that does not match the file's bytes; it is the first file, and its comparison counts: 1 compared",
       "family": "validate-digest/digest",
       "fault_id": "sliced-digest-mismatch",
       "requirements": [
@@ -116,7 +116,8 @@
         "levels": {
           "digest": {
             "result": "failed",
-            "code": "digest_mismatch"
+            "code": "digest_mismatch",
+            "checked": 1
           }
         }
       }

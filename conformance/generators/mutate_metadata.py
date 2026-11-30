@@ -956,6 +956,15 @@ def build():
     return R + rulings.build()
 
 
+def bound_on_decoded_page(m, changes):
+    x, y = m["parts"][0], m["parts"][1]
+    first = dict(x, first_row=0, rows=1, min_key_base64=b64e(b"k/00"), max_key_base64=b64e(b"k/00"))
+    second = dict(x, first_row=1, rows=1, min_key_base64=b64e(b"k/01x"), max_key_base64=b64e(b"k/01x"))
+    m["parts"] = [first, second, y]
+    changes.append("manifest: parts replaced by data/x.parquet rows 0-0 (bounds k/00 .. k/00), data/x.parquet rows "
+                   "1-1 (bounds k/01x .. k/01x; the row's key is k/01), and data/y.parquet")
+
+
 def sliced_faults():
     """Invalid draft revision 2 manifests (proposal 0002), derived from sliced-entries and sliced-repeated.
 
@@ -1035,6 +1044,10 @@ def sliced_faults():
                parts={"data/c.parquet": set_stamp(b"seekparquet.draft_revision", b"3")}),
         derive("sliced-entries-revision-1", S, "The manifest of sliced-entries says draft_revision 1, in which "
                "first_row and file_rows are not members.", manifest=set_member(["draft_revision"], 1)),
+        derive("sliced-bound-on-decoded-page", "sliced-stamped-2", "data/x.parquet (two-row key pages) is named "
+               "by two one-row entries: row 0 (k/00, bounds k/00) and row 1 (k/01, declared bounds k/01x), then "
+               "data/y.parquet. A read of [k/00, k/01) routes to the first entry only, but decodes the key page that "
+               "holds the second entry's row, and so its bound.", manifest=bound_on_decoded_page),
         derive("sliced-cut-in-group-start", RP, "Part 3 selects rows 7-10 of data/r.parquet (d d e e): row 6, "
                "also d, is outside it, in the same two-row key page as row 7. Bounds are exact.",
                manifest=lambda m, ch: (set_member(["parts", 3, "first_row"], 7)(m, ch),

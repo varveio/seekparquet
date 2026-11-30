@@ -34173,6 +34173,541 @@
       }
     },
     {
+      "id": "range/sliced-shared-page/all",
+      "description": "every selected row, in entry order",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1",
+        "RANGE-2"
+      ],
+      "dataset": "datasets/sliced-shared-page",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "range",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "cy8w",
+            "offset": 0,
+            "values": [
+              {
+                "int": "0"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "cy8x",
+            "offset": 0,
+            "values": [
+              {
+                "int": "1"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "cy8y",
+            "offset": 0,
+            "values": [
+              {
+                "int": "2"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "cy8z",
+            "offset": 0,
+            "values": [
+              {
+                "int": "3"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "cy80",
+            "offset": 0,
+            "values": [
+              {
+                "int": "4"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/sliced-shared-page/entry-0/start-at-first",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-shared-page",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "range",
+        "start_base64": "cy8w",
+        "limit": 3
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "cy8w",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "cy8x",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "cy8y",
+            "offset": 0,
+            "values": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/sliced-shared-page/entry-0/exclusive-at-last",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-shared-page",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "range",
+        "start_base64": "cy8x",
+        "start_exclusive": true,
+        "limit": 3
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "cy8y",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "cy8z",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "cy80",
+            "offset": 0,
+            "values": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/sliced-shared-page/entry-0/end-at-first",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-shared-page",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "range",
+        "start_base64": "cy8=",
+        "end_base64": "cy8w",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "ok",
+        "entries": []
+      }
+    },
+    {
+      "id": "range/sliced-shared-page/entry-0/end-after-last",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-shared-page",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "range",
+        "start_base64": "cy8w",
+        "end_base64": "cy8xAA==",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "cy8w",
+            "offset": 0,
+            "values": [
+              {
+                "int": "0"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "cy8x",
+            "offset": 0,
+            "values": [
+              {
+                "int": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/sliced-shared-page/entry-1/start-at-first",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-shared-page",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "range",
+        "start_base64": "cy8y",
+        "limit": 3
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "cy8y",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "cy8z",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "cy80",
+            "offset": 0,
+            "values": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/sliced-shared-page/entry-1/exclusive-at-last",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-shared-page",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "range",
+        "start_base64": "cy80",
+        "start_exclusive": true,
+        "limit": 3
+      },
+      "expect": {
+        "status": "ok",
+        "entries": []
+      }
+    },
+    {
+      "id": "range/sliced-shared-page/entry-1/end-at-first",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-shared-page",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "range",
+        "start_base64": "cy8=",
+        "end_base64": "cy8y",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "cy8w",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "cy8x",
+            "offset": 0,
+            "values": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/sliced-shared-page/entry-1/end-after-last",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-shared-page",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "range",
+        "start_base64": "cy8y",
+        "end_base64": "cy80AA==",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "cy8y",
+            "offset": 0,
+            "values": [
+              {
+                "int": "2"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "cy8z",
+            "offset": 0,
+            "values": [
+              {
+                "int": "3"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "cy80",
+            "offset": 0,
+            "values": [
+              {
+                "int": "4"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "range/sliced-shared-page/unselected/s/5/lookup",
+      "description": "a key stored only in a row no entry selects: no rows",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-shared-page",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "range",
+        "start_base64": "cy81",
+        "end_base64": "cy81AA==",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "ok",
+        "entries": []
+      }
+    },
+    {
+      "id": "range/sliced-shared-page/unselected/s/5/start",
+      "description": "starts at a key of an unselected row: the next selected row",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-shared-page",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "range",
+        "start_base64": "cy81",
+        "limit": 2
+      },
+      "expect": {
+        "status": "ok",
+        "entries": []
+      }
+    },
+    {
+      "id": "range/sliced-shared-page/unselected/s/5/end",
+      "family": "range/sliced",
+      "requirements": [
+        "RANGE-1",
+        "PART-6",
+        "PART-7",
+        "LAYOUT-1"
+      ],
+      "dataset": "datasets/sliced-shared-page",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "range",
+        "start_base64": "",
+        "end_base64": "cy81AA==",
+        "limit": 100000,
+        "columns": [
+          "size"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "cy8w",
+            "offset": 0,
+            "values": [
+              {
+                "int": "0"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "cy8x",
+            "offset": 0,
+            "values": [
+              {
+                "int": "1"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "cy8y",
+            "offset": 0,
+            "values": [
+              {
+                "int": "2"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "cy8z",
+            "offset": 0,
+            "values": [
+              {
+                "int": "3"
+              }
+            ]
+          },
+          {
+            "kind": "row",
+            "key_base64": "cy80",
+            "offset": 0,
+            "values": [
+              {
+                "int": "4"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "range/sliced-entries/prefix/logs/03/",
       "family": "range/sliced",
       "requirements": [

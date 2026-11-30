@@ -155,7 +155,9 @@ are `invalid_request`. A row several ranges select is one row of the plan. The a
   column chunk that holds a selected row, the extent of its dictionary page (the bytes from the chunk's start,
   its dictionary page offset or else its first data page offset, to the first data page its OffsetIndex
   locates; zero without a dictionary) and the extents of the pages its OffsetIndex gives that hold selected
-  rows, each counted once however many ranges select its rows. A column a part lacks (COL-2) counts nothing.
+  rows, each counted once however many ranges select its rows, and once for each manifest entry whose selected
+  rows it holds: two sliced entries of one file whose rows share a page count it twice (proposal 0002), as a
+  scan reads it for each entry. A column a part lacks (COL-2) counts nothing.
   A chunk without an OffsetIndex (COL-4) is omitted, and `projected_bytes_exact` is then false. The key
   column's values may come from its key pages, so cases do not project it, nor a column twice.
 
@@ -185,7 +187,7 @@ when the case expects one; lower levels keep their results and higher levels are
 makes `structural` failed with its refusal code; an unsupported feature makes it incomplete with a reason.
 Dependent levels are incomplete. Validator targets so include the open-stage faults. The `digest` level has no
 prerequisite and does not open the dataset: it hashes the bytes of the parts the manifest lists, so a part
-that is not valid Parquet can still complete it. It adds `checked`, the number of part files whose digest it compared: each once, however many entries name it (VAL-2).
+that is not valid Parquet can still complete it. It adds `checked`, the number of part files whose digest it compared: each once, however many entries name it, and, when the level fails, counting the file that did not match (VAL-2).
 `status` is `ok` whenever validation ran, whatever it found.
 
 ## Responses

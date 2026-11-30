@@ -1,5 +1,5 @@
 {
-  "description": "Authored declaration of every invalid fixture's fault: the fault id (the dataset name), when a reader must detect it (open, touch: the first read that routes to the faulty part, read, or only by validation), the lowest validation level that detects it, the refusal codes of the fault itself, the requirements it breaks, any unavoidable secondary fault with its justification (its code is also accepted), and where the fault is. Reviewed by hand; make_cases.py and regenerate.py read it and never infer levels from codes. A fault with outcome 'unsupported' is a part that is not readable data and not a refusal either: its codes are unsupported codes, a reader must answer unsupported no later than reader_detect, and validation reports its level incomplete.",
+  "description": "Authored declaration of every invalid fixture's fault: the fault id (the dataset name), when a reader must detect it (open, touch: the first read that routes to the faulty part, read, or only by validation), the lowest validation level that detects it, the refusal codes of the fault itself, the requirements it breaks, any unavoidable secondary fault with its justification (its code is also accepted), and where the fault is; read_columns and read_request narrow the read of a fault detected on read. Reviewed by hand; make_cases.py and regenerate.py read it and never infer levels from codes. A fault with outcome 'unsupported' is a part that is not readable data and not a refusal either: its codes are unsupported codes, a reader must answer unsupported no later than reader_detect, and validation reports its level incomplete.",
   "faults": [
     {
       "id": "key-order-within-page",
@@ -2660,6 +2660,25 @@
         "PART-7"
       ],
       "location": "manifest.json (sha256 of the entries of data/a.parquet)"
+    },
+    {
+      "id": "sliced-bound-on-decoded-page",
+      "dataset": "datasets/invalid/sliced-bound-on-decoded-page",
+      "reader_detect": "read",
+      "validation_level": "profile",
+      "codes": [
+        "bounds_mismatch"
+      ],
+      "requirements": [
+        "PART-3",
+        "CHECK-2"
+      ],
+      "read_request": {
+        "start_base64": "ay8wMA==",
+        "end_base64": "ay8wMQ=="
+      },
+      "note": "The read is [k/00, k/01), not unbounded: it routes to the first entry only and must still check the second entry's bound, whose row is on the key page it decodes (CHECK-2).",
+      "location": "manifest.json (part 1's bounds), on the first key page of data/x.parquet"
     }
   ]
 }

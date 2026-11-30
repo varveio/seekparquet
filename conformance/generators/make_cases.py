@@ -739,14 +739,17 @@ def plan_expect(ds, dataset, ranges, columns):
     ordinals = [i for i, (k, o, _v, _p) in enumerate(ds.positioned()) if (oracle.b64(k), o) in selected]
     root = CONF / "datasets" / dataset
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    # Extents are counted per manifest entry: two entries of one file that select rows of one page each count it
+    # (proposal 0002), as a scan reads it for each; within an entry, once however many ranges share it.
     total, partial, start = 0, False, 0
     for part in manifest["parts"]:
         pf = pm.read_parquet((root / part["path"]).read_bytes())
         leaves = {path[0]: i for i, (path, _el, _d, _r) in enumerate(pf.leaf_columns()) if len(path) == 1}
-        group_start = start
+        group_start = start - part.get("first_row", 0)  # the dataset ordinal of the file's row 0
         for g, rg in enumerate(pf.row_groups):
             n = rg.get(pm.RG_NUM_ROWS)
-            rows = [o - group_start for o in ordinals if group_start <= o < group_start + n]
+            rows = [o - group_start for o in ordinals
+                    if start <= o < start + part["rows"] and group_start <= o < group_start + n]
             group_start += n
             if not rows:
                 continue
@@ -848,6 +851,16 @@ def planning_group():
     o = "one-large-group"
     for n in (0, 5, 11, 22):
         add(f"one-large-group/cursor-{n}", o, o, [rng(after=row_cursor(b"only", n))], ["size"], ["PAGE-1", "KEY-7"])
+    sp, se = "sliced-shared-page", "sliced-entries"
+    add("sliced-shared-page/all", sp, sp, every, ["size"], SLICED,
+        desc="two consecutive entries of one file share its first page: the page is counted for each entry")
+    add("sliced-shared-page/across-entries", sp, sp, [rng(start=b"s/1", end=b"s/3")], ["size"], SLICED,
+        desc="rows 1 and 2 of one page, in two entries: the page is counted twice")
+    add("sliced-shared-page/one-entry", sp, sp, [rng(start=b"s/0", end=b"s/2")], ["size"], SLICED,
+        desc="rows 0 and 1 of one page, in one entry: the page is counted once")
+    add("sliced-entries/all", se, se, every, ["size"], SLICED,
+        desc="sliced entries interleaved with another file's; entries 0 and 2 share a page of data/a.parquet")
+    add("sliced-entries/keys-only", se, se, every, [], SLICED, desc="no columns: no projected bytes")
     g.fam("invalid", "malformed plan requests: ranges missing or not an array, a range that is not an object, a "
                      "range with a member a planned range does not take (limit, columns), a prefix cursor")
     for cid, raw in (("no-ranges", {"op": "plan"}),
@@ -914,8 +927,9 @@ DIGEST_CASES = [
     ("sliced-digests", {"result": "complete", "checked": 3},
      "six entries name three files, each declaring its file's sha256: each file's digest is compared once, "
      "3 checked"),
-    ("invalid/sliced-digest-mismatch", {"result": "failed", "code": "digest_mismatch"},
-     "the three entries naming one file agree on a sha256 that does not match the file's bytes"),
+    ("invalid/sliced-digest-mismatch", {"result": "failed", "code": "digest_mismatch", "checked": 1},
+     "the three entries naming one file agree on a sha256 that does not match the file's bytes; it is the first "
+     "file, and its comparison counts: 1 compared"),
     ("invalid/digest-on-profile-invalid", {"result": "complete", "checked": 1},
      "the dataset has a profile fault (key_order) but its declared digest matches: digest validation is "
      "independent of the other levels and completes"),
@@ -949,7 +963,8 @@ def refusal_groups(lock):
     g_read = Group("refusals-read", "reader", "Faults a reader must detect no later than decoding the faulty "
                                               "data. Each request is an unbounded range whose limit covers every "
                                               "row (projecting the faulty column where the fault is in values), so "
-                                              "it decodes the faulty page under any correct access path.")
+                                              "it decodes the faulty page under any correct access path, unless "
+                                              "the fault names a narrower read_request that must decode it too.")
     g_open.fam("unsupported", "a part that uses a feature outside this draft (outcome unsupported in "
                               "generators/faults.json): the first read that touches it answers unsupported, never "
                               "rows or a refusal")
@@ -1014,7 +1029,7 @@ def refusal_groups(lock):
         elif f["reader_detect"] == "touch":
             g_open.add(fid, f["requirements"], ddir, exp, request=rq_range(limit=BIG), detect="touch", desc=desc, meta=meta)
         elif f["reader_detect"] == "read":
-            req = rq_range(limit=BIG, columns=f.get("read_columns"))
+            req = dict(rq_range(limit=BIG, columns=f.get("read_columns")), **f.get("read_request", {}))
             g_read.add(fid, f["requirements"], ddir, exp, request=req, detect="read", desc=desc, meta=meta)
         lvl = f["validation_level"]
         if lvl == "digest":
@@ -1201,7 +1216,8 @@ SLICED = ["PART-6", "PART-7", "LAYOUT-1"]
 SLICED_UNSELECTED = {"sliced-entries": [b"logs/00/f0", b"logs/00/f1", b"logs/03/f2", b"logs/09/f0", b"logs/09/f2"],
                      "sliced-repeated": [b"b", b"f"],
                      "sliced-stamped-2": [b"k/00", b"k/04", b"k/05", b"k/09"],
-                     "revision-2-unsliced": []}
+                     "revision-2-unsliced": [],
+                     "sliced-shared-page": [b"s/5"]}
 
 
 def entry_bounds(name):

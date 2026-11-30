@@ -1032,6 +1032,21 @@ def def_sliced_stamped_2():
             "entries": [{"part": 0, "first_row": 1, "rows": 3}, {"part": 1}, {"part": 0, "first_row": 6, "rows": 3}]}
 
 
+def def_sliced_shared_page():
+    """Two consecutive sliced entries of one file whose rows share a key page and a value page: planned bytes are
+    counted per entry (proposal 0002)."""
+    keys = [b"s/%d" % i for i in range(6)]
+    return {"dataset": "sliced-shared-page",
+            "description": ("Draft revision 2 manifest: data/z.parquet (one row group, three-row pages) in two "
+                            "consecutive entries, rows 0-1 and 2-4, which share the first page of every column; "
+                            "row 5 is no row of the dataset."),
+            "schema_id": "conformance/sliced/v1", "key_type": "binary",
+            "columns": [{"name": "size", "type": "int64", "nullable": False}],
+            "parts": [{"path": "data/z.parquet", "row_groups": [6], "writer": W(3),
+                       "rows": [{"key_base64": b64e(k), "values": {"size": I(i)}} for i, k in enumerate(keys)]}],
+            "entries": [{"part": 0, "first_row": 0, "rows": 2}, {"part": 0, "first_row": 2, "rows": 3}]}
+
+
 def def_revision_2_unsliced():
     """A draft revision 2 manifest with no sliced entry, its parts stamped 2 and 1 (VER-3: valid as revision 2,
     and refused by a reader of revision 1 only)."""
@@ -1049,7 +1064,8 @@ def def_revision_2_unsliced():
 
 VALID = [def_repeated, def_large_group, def_named_key, def_empty, def_basic, def_multipart, def_binary_keys, def_projection, def_delimiter, def_list_bounds,
          def_non_utf8_keys, def_annotated, def_encodings, def_optional_codecs, def_lz4_raw, def_brotli_key,
-         def_sliced, def_sliced_repeated, def_sliced_stamped_2, def_revision_2_unsliced]
+         def_sliced, def_sliced_repeated, def_sliced_stamped_2, def_revision_2_unsliced,
+         def_sliced_shared_page]
 
 
 def def_inconsistent_all():

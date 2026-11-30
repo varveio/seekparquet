@@ -277,6 +277,7 @@ class Part:
         # Every entry that names the file agrees on bytes and file_rows (PART-7), so any of them describes it.
         self.rows = entry["file_rows"] if is_sliced(entry) else entry["rows"]
         self.keys = None  # every key of the file, once the read-time checks of all its row groups passed
+        self.entries = []  # the manifest entries that name the file
         self.key_name = manifest["key"]["column"]
         self.unique = manifest["key"]["unique"]
         rel = entry["path"]
@@ -508,6 +509,7 @@ class Dataset:
             if e["path"] not in files:
                 files[e["path"]] = Part(self.root, e, self.manifest)
             self.entries.append(Entry(files[e["path"]], e, bounds))
+            files[e["path"]].entries.append(self.entries[-1])
         self.parts = list(files.values())
         sigs = {}
         for p in self.parts:
@@ -529,7 +531,8 @@ class Dataset:
     def entry_keys(self, selected):
         """[(entry index, its selected keys)] for the entries in selected, in manifest order, after the read-time
         checks: every row group of their files, key order from one entry's last selected key to the next one's
-        first (KEY-3), and a sliced entry's bounds and PART-8 at its cuts (CHECK-2)."""
+        first (KEY-3), and the bounds and PART-8 of every sliced entry of those files, selected or not: this
+        adapter decodes every key page of a file it reads, so every sliced end lies on a decoded page (CHECK-2)."""
         out = []
         prev = None
         for ei in selected:
@@ -537,8 +540,9 @@ class Dataset:
             keys = entry.keys()
             if prev is not None and (keys[0] < prev or self.unique and keys[0] == prev):
                 raise Refusal("key_order", f"entry {ei} starts at {keys[0]!r} after {prev!r}")
-            if entry.sliced:
-                entry.check_bounds()
+            for sibling in entry.part.entries:
+                if sibling.sliced:
+                    sibling.check_bounds()
             prev = keys[-1]
             out.append((ei, keys))
         return out

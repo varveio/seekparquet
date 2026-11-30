@@ -408,7 +408,7 @@ class HarnessSelfTest(unittest.TestCase):
         self.assertEqual(rep["counts"]["fail"], 0)
         # sliced-entries-revision-1 is a draft revision 1 manifest: refused invalid_manifest, not by version.
         refused = {r["id"] for r in rep["results"] if r.get("version_refusal")}
-        self.assertEqual(refused, {r["id"] for r in rep["results"]} - {
+        self.assertEqual(refused, {r["id"] for r in rep["results"] if r["result"] != "skip"} - {
             "refusals-open/sliced-entries-revision-1", "validate-structural/sliced-entries-revision-1"})
 
     def test_full_run_of_incomplete_reader_fails_and_does_not_qualify(self):
