@@ -4,14 +4,22 @@
 package io.varve.seekparquet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import io.varve.seekparquet.storage.LocalStorage;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalLong;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -26,6 +34,50 @@ class ConformanceFixturesTest {
         String dir = System.getProperty("seekparquet.conformance");
         assumeTrue(dir != null && Files.isDirectory(Path.of(dir)), "the conformance directory is not available");
         return Path.of(dir).resolve(relative);
+    }
+
+    private static final Pattern FORMAT_VERSION = Pattern.compile("\"format_version\"\\s*:\\s*(\\d+)");
+    private static final Pattern DRAFT_REVISION = Pattern.compile("\"draft_revision\"\\s*:\\s*(\\d+)");
+
+    /**
+     * {@return the version pair a valid fixture's manifest declares} Read from the manifest text, not
+     * through the reader, so that a reader that refuses the pair cannot hide the fixture.
+     */
+    static FormatVersion manifestVersion(Path dataset) throws IOException {
+        String manifest = Files.readString(dataset.resolve("manifest.json"));
+        Matcher f = FORMAT_VERSION.matcher(manifest);
+        Matcher d = DRAFT_REVISION.matcher(manifest);
+        assertTrue(f.find(), dataset + ": no format_version");
+        long format = Long.parseLong(f.group(1));
+        return new FormatVersion(format, d.find() ? OptionalLong.of(Long.parseLong(d.group(1))) : OptionalLong.empty());
+    }
+
+    /** {@return the names of the valid fixtures whose version this reader does not support (draft revision 2)} */
+    static Stream<String> validUnsupportedDatasets() throws IOException {
+        List<String> out = new ArrayList<>();
+        try (Stream<Path> dirs = Files.list(fixture("datasets"))) {
+            for (Path dir : dirs.sorted().toList()) {
+                Path structure = dir.resolve("STRUCTURE.txt");
+                if (Files.exists(structure) && Files.readString(structure).contains("\nvalid: yes\n")
+                        && !manifestVersion(dir).isSupported()) {
+                    out.add(dir.getFileName().toString());
+                }
+            }
+        }
+        return out.stream();
+    }
+
+    /**
+     * Tests that loop over every valid fixture cover those of a supported version; each of the others is
+     * refused on open with {@code unsupported_version} (VER-1), so that skipping them hides no regression.
+     */
+    @ParameterizedTest
+    @MethodSource("validUnsupportedDatasets")
+    void validDatasetsOfAnUnsupportedVersionAreRefused(String name) {
+        Path root = fixture("datasets/" + name);
+        RefusalException e = assertThrows(RefusalException.class,
+                () -> Dataset.open(LocalStorage.of(root), OpenOptions.DEFAULT, Cancellation.none()).close());
+        assertEquals(RefusalCode.UNSUPPORTED_VERSION, e.code(), name);
     }
 
     @ParameterizedTest

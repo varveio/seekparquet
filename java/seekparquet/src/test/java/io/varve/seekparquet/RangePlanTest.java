@@ -226,6 +226,10 @@ class RangePlanTest {
         assertEquals(want.size(), Reads.plan(d, ranges, List.of()).count().value(), name + " without columns");
     }
 
+    /**
+     * {@return the valid conformance datasets of a version this reader supports} Each of the others is
+     * checked to be refused (ConformanceFixturesTest.validDatasetsOfAnUnsupportedVersionAreRefused).
+     */
     static Stream<String> validDatasets() throws IOException {
         Path datasets = ConformanceFixturesTest.fixture("datasets");
         List<String> out = new ArrayList<>();
@@ -233,6 +237,7 @@ class RangePlanTest {
             for (Path dir : dirs.sorted().toList()) {
                 Path structure = dir.resolve("STRUCTURE.txt");
                 if (Files.exists(structure) && Files.readString(structure).contains("\nvalid: yes\n")
+                        && ConformanceFixturesTest.manifestVersion(dir).isSupported()
                         && !List.of("optional-codecs", "brotli-key").contains(dir.getFileName().toString())) {
                     out.add(dir.getFileName().toString());
                 }

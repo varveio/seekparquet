@@ -308,8 +308,8 @@ public final class Dataset implements AutoCloseable {
     }
 
     /**
-     * {@return the number of rows the manifest records} It fits a {@code long}: opening refuses a dataset
-     * whose total does not. The Go reader sums {@code PartInfo.Rows}.
+     * {@return the number of rows the manifest records: the sum of its part entries' {@code rows}} It fits
+     * a {@code long}: opening refuses a dataset whose total does not.
      */
     public long rowCount() {
         return manifest.rows();
