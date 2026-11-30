@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -585,7 +586,11 @@ func TestReplaceSpansRefused(t *testing.T) {
 	dir, _ := writeReplaceDataset(t, false, evenKeys(0, 40), evenKeys(40, 80))
 	writePatch(t, dir, "patch/ok", false, "", []string{"k00011", "k00051"})
 	writePatch(t, dir, "patch/other-schema", false, "other/v1", []string{"k00011"})
-	writePatch(t, dir, "patch/p\xff", false, "", []string{"k00011"})
+	// The part exists where the filesystem can hold its name, so that only
+	// the path check refuses it; APFS refuses a name that is not UTF-8.
+	if runtime.GOOS != "darwin" {
+		writePatch(t, dir, "patch/p\xff", false, "", []string{"k00011"})
+	}
 	narrow := replaceGeometry
 	narrow.Rows = []struct {
 		Key  []byte `parquet:"key"`
