@@ -259,7 +259,7 @@ func nearWindow(t *testing.T, dir string, n int) OpenOptions {
 	window := int64(1 << 62)
 	d := open(t, dir, OpenOptions{Read: ReadPolicy{DisableSpeculation: true}})
 	for _, p := range d.Metadata().Parts[:n] {
-		window = min(window, p.Bytes-64)
+		window = min(window, p.File.Bytes-64)
 	}
 	return OpenOptions{Read: ReadPolicy{MetadataPrefetchBytes: window}}
 }
@@ -354,7 +354,7 @@ func TestPartialTail(t *testing.T) {
 	footerLen := int64(0)
 	{
 		d := open(t, dir, OpenOptions{Read: ReadPolicy{DisableSpeculation: true}})
-		footerLen = d.Metadata().Parts[0].Bytes
+		footerLen = d.Metadata().Parts[0].File.Bytes
 	}
 	// A window whose start falls 10 bytes into the key ColumnIndex of row
 	// group 0.

@@ -36,18 +36,18 @@ func TestSlicedModel(t *testing.T) {
 					t.Fatalf("the layout has only %d entries", len(ds.entries))
 				}
 				t.Run("local", func(t *testing.T) {
-					d := open(t, ds.dir, OpenOptions{Manifest: ds.manifest})
+					d := open(t, ds.dir, OpenOptions{ManifestPath: ds.manifest})
 					checkSlicedReads(t, ds, d, seed)
 					checkSlicedCuts(t, ds, d)
 				})
 				t.Run("ranged", func(t *testing.T) {
-					d, err := OpenDataset(ctx, loadSliceStore(t, ds.dir, true), OpenOptions{Manifest: ds.manifest})
+					d, err := OpenDataset(ctx, loadSliceStore(t, ds.dir, true), OpenOptions{ManifestPath: ds.manifest})
 					must(t, err)
 					t.Cleanup(func() { _ = d.Close() })
 					checkSlicedReads(t, ds, d, seed)
 				})
 				t.Run("validate", func(t *testing.T) {
-					report, err := ValidateDir(ctx, ds.dir, ValidateOptions{Manifest: ds.manifest})
+					report, err := ValidateDir(ctx, ds.dir, ValidateOptions{ManifestPath: ds.manifest})
 					must(t, err)
 					if report.Result() != ResultComplete {
 						t.Fatalf("validation: %+v", report.Levels)
@@ -82,13 +82,13 @@ func TestSlicedLayouts(t *testing.T) {
 		for name, segments := range layouts {
 			t.Run(fmt.Sprintf("unique=%v/%s", unique, name), func(t *testing.T) {
 				ds := buildSliced(t, rand.New(rand.NewSource(11)), unique, segments)
-				d := open(t, ds.dir, OpenOptions{Manifest: ds.manifest})
+				d := open(t, ds.dir, OpenOptions{ManifestPath: ds.manifest})
 				checkSlicedReads(t, ds, d, 3)
-				d, err := OpenDataset(ctx, loadSliceStore(t, ds.dir, true), OpenOptions{Manifest: ds.manifest})
+				d, err := OpenDataset(ctx, loadSliceStore(t, ds.dir, true), OpenOptions{ManifestPath: ds.manifest})
 				must(t, err)
 				t.Cleanup(func() { _ = d.Close() })
 				checkSlicedReads(t, ds, d, 4)
-				report, err := ValidateDir(ctx, ds.dir, ValidateOptions{Manifest: ds.manifest})
+				report, err := ValidateDir(ctx, ds.dir, ValidateOptions{ManifestPath: ds.manifest})
 				must(t, err)
 				if report.Result() != ResultComplete {
 					t.Fatalf("validation: %+v", report.Levels)
@@ -156,7 +156,7 @@ func TestSlicedListSkipsGroup(t *testing.T) {
 		func(int) testutil.Part { return testutil.Part{PageBytes: 128, GroupRows: 50} })
 
 	for _, ranged := range []bool{false, true} {
-		d, err := OpenDataset(ctx, loadSliceStore(t, ds.dir, ranged), OpenOptions{Manifest: ds.manifest})
+		d, err := OpenDataset(ctx, loadSliceStore(t, ds.dir, ranged), OpenOptions{ManifestPath: ds.manifest})
 		must(t, err)
 		t.Cleanup(func() { _ = d.Close() })
 		must(t, d.Verify(ctx, nil))
@@ -611,7 +611,7 @@ func openWholeFiles(t *testing.T, ds *slicedDataset) []*Dataset {
 	for f, rows := range ds.files {
 		name := fmt.Sprintf("manifests/whole-%d.json", f)
 		ds.writeManifest(t, name, []slicedEntry{{file: f, rows: int64(len(rows)), whole: true}})
-		whole[f] = open(t, ds.dir, OpenOptions{Manifest: name})
+		whole[f] = open(t, ds.dir, OpenOptions{ManifestPath: name})
 	}
 	return whole
 }

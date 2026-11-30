@@ -884,7 +884,7 @@ func describeFixture(fx *ioFixture) string {
 	m := d.Metadata()
 	fmt.Fprintf(&b, "%d rows, %d parts, manifest %d B; part %d keys first %q mid %q other %q last %q", len(fx.keys), len(m.Parts), len(m.Manifest), fx.part, fx.first, fx.mid, fx.other, fx.last)
 	for _, p := range m.Parts {
-		fmt.Fprintf(&b, "\n  %s: %d rows, %d B, keys %q .. %q", p.Path, p.Rows, p.Bytes, p.MinKey, p.MaxKey)
+		fmt.Fprintf(&b, "\n  %s: %d rows, %d B, keys %q .. %q", p.File.Path, p.Rows, p.File.Bytes, p.MinKey, p.MaxKey)
 	}
 	return b.String()
 }

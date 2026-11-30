@@ -18,7 +18,7 @@ A dash means the language has no counterpart. Names are checked against the code
 | Check every part now | `Dataset.Verify` | `Dataset.verify` | Go: Verify(ctx, stats), with a *ReadStats or nil. Java: verify(ReadOptions). |
 | Manifest metadata | `Dataset.Metadata` | `Dataset.manifest` |  |
 | Parse a manifest | `ParseManifest` | `Manifest.parse` |  |
-| Dataset row total | — | `Dataset.rowCount` | In Go, sum PartInfo.Rows over Metadata().Parts. |
+| Dataset row total | — | `Dataset.rowCount` | In Go, sum PartEntry.Rows over Metadata().Parts. |
 | A part's columns | `Dataset.Columns` | `Dataset.columns` |  |
 | Close | `Dataset.Close` | `Dataset.close` |  |
 | Supported version pairs | `SupportedVersions` | `FormatVersion` |  |

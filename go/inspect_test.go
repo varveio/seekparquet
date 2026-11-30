@@ -96,10 +96,10 @@ func TestInspectConformanceFixtures(t *testing.T) {
 		must(t, err)
 		structure := readStructure(t, filepath.Join(dir, "STRUCTURE.txt"))
 		for _, p := range m.Parts {
-			name := filepath.Base(dir) + "/" + p.Path
-			f, err := os.Open(filepath.Join(dir, filepath.FromSlash(p.Path)))
+			name := filepath.Base(dir) + "/" + p.File.Path
+			f, err := os.Open(filepath.Join(dir, filepath.FromSlash(p.File.Path)))
 			must(t, err)
-			ft, err := InspectFooter(f, p.Bytes)
+			ft, err := InspectFooter(f, p.File.Bytes)
 			if err != nil {
 				f.Close()
 				t.Fatalf("%s: %v", name, err)
@@ -107,12 +107,12 @@ func TestInspectConformanceFixtures(t *testing.T) {
 			if ft.Rows != p.Rows || ft.Key != m.Key || ft.SchemaID != m.SchemaID || ft.Version != m.Version || len(ft.Columns) == 0 {
 				t.Errorf("%s: footer %+v, manifest key %+v rows %d", name, ft, m.Key, p.Rows)
 			}
-			pages, err := InspectKeyPages(f, p.Bytes, m.Key.Column)
+			pages, err := InspectKeyPages(f, p.File.Bytes, m.Key.Column)
 			f.Close()
 			if err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}
-			want, ok := structure[p.Path]
+			want, ok := structure[p.File.Path]
 			if !ok {
 				t.Fatalf("%s: not in STRUCTURE.txt", name)
 			}

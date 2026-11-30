@@ -157,7 +157,7 @@ func Commit(ops Ops, m seekparquet.Manifest) (installed bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	for _, p := range m.Parts {
+	for _, p := range m.Files() {
 		fi, err := ops.Root.Lstat(filepath.FromSlash(p.Path))
 		if err != nil {
 			return false, fmt.Errorf("commit: part %s: %w", p.Path, err)

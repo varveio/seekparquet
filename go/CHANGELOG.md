@@ -12,15 +12,19 @@ both revisions, and the conformance adapter's hello does too.
 
 ### Added
 
-- Sliced entries: `PartInfo.FirstRow` and `PartInfo.FileRows` select the file's rows `FirstRow` to
-  `FirstRow+Rows` of `FileRows`; `FileRows` 0 is an entry of the whole file. `ParseManifest` and
-  `MarshalManifest` read and write them as `first_row` and `file_rows`. A file several entries name is opened
-  and checked once.
-- `OpenOptions.Manifest` and `ValidateOptions.Manifest` open or validate the manifest at another path under the
-  root; empty means `manifest.json`. A `ManifestReader` reads `manifest.json` only.
-- `Dataset.ReplaceRanges` returns the dataset's manifest with the rows of each key span replaced by the rows of
-  one part file in that span. It reads the part's footer and key pages, no value page, and writes nothing:
-  store the result with `MarshalManifest`.
+- Sliced entries. A manifest entry is now a `PartEntry`: the file it names as a `PartFile` (`Path`, `Rows`,
+  the file's row count, `Bytes` and `SHA256`), and the rows it selects, `FirstRow` to `FirstRow+Rows`, with its
+  bounds and extensions. `PartEntry.Sliced` reports an entry that selects fewer rows than its file holds.
+  `ParseManifest` reads `first_row` and `file_rows`, and accepts them on an entry of the whole file;
+  `MarshalManifest` writes them on sliced entries only. `Manifest.Files` and `Metadata.Files` give each file
+  once. A file several entries name is opened and checked once. `PartEntry` replaces `PartInfo`, whose `Path`,
+  `Bytes` and `SHA256` are now under `File`; `write.PartWriter.Seal` returns a `PartEntry`.
+- `OpenOptions.ManifestPath` and `ValidateOptions.ManifestPath` open or validate the manifest at another path
+  under the root; empty means `manifest.json`. A `ManifestReader` reads `manifest.json` only.
+- `Dataset.ReplaceSpans` returns the dataset's manifest with the rows of each key span replaced by the rows of
+  one part file in that span, named by a `Replacement` with an optional digest it carries onto the file's
+  entries. It reads the part's footer and key pages, no value page, and writes nothing: store the result with
+  `MarshalManifest`.
 
 ## v0.3.0 (2026-11-27)
 

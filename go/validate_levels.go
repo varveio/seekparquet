@@ -57,7 +57,7 @@ func (v *validator) close() {
 // page header at every OffsetIndex entry, which must begin one data page
 // of exactly the entry's size and rows (RG-3). Page data is not read.
 func (v *validator) structural(lr *LevelReport) error {
-	d, err := OpenDataset(v.ctx, v.src, OpenOptions{Limits: v.limits, Manifest: v.manifest})
+	d, err := OpenDataset(v.ctx, v.src, OpenOptions{Limits: v.limits, ManifestPath: v.manifest})
 	if err != nil {
 		return err
 	}
@@ -756,8 +756,9 @@ func valueIndexError(ctx context.Context, p *dataFile, physical, column int, whi
 	return refusePart(CodeInvalidParquet, p.name, physical, "column chunk %d: the %s: %v", column, which, err)
 }
 
-// digest reads the manifest and streams every part that declares a
-// sha256 through SHA-256, comparing the digests (PART-5). It does not open
+// digest reads the manifest and streams every file that declares a
+// sha256 through SHA-256, once however many entries name it, comparing
+// the digests (PART-5). It does not open
 // the parts as Parquet. A manifest that cannot be read or parsed fails the
 // level with its refusal, as opening would.
 func (v *validator) digest(lr *LevelReport) error {
@@ -770,24 +771,17 @@ func (v *validator) digest(lr *LevelReport) error {
 		return err
 	}
 	buf := make([]byte, 1<<20)
-	var hashed map[string]bool // the files of sliced entries, each hashed once
-	for _, entry := range m.Parts {
-		if entry.SHA256 == "" || hashed[entry.Path] {
+	for _, file := range manifestOf(m).Files() {
+		if file.SHA256 == "" {
 			continue
 		}
-		if entry.FileRows != 0 {
-			if hashed == nil {
-				hashed = map[string]bool{}
-			}
-			hashed[entry.Path] = true
-		}
-		lr.At = Location{Part: entry.Path, RowGroup: -1, Page: -1}
-		sum, err := v.hashPart(entry.Path, buf)
+		lr.At = Location{Part: file.Path, RowGroup: -1, Page: -1}
+		sum, err := v.hashPart(file.Path, buf)
 		if err != nil {
 			return err
 		}
-		if sum != entry.SHA256 {
-			return refusePart(CodeDigestMismatch, entry.Path, -1, "the part's SHA-256 is %s, its manifest entry %s", sum, entry.SHA256)
+		if sum != file.SHA256 {
+			return refusePart(CodeDigestMismatch, file.Path, -1, "the part's SHA-256 is %s, its manifest entry %s", sum, file.SHA256)
 		}
 		lr.Checked.Digests++
 		lr.Checked.Parts++

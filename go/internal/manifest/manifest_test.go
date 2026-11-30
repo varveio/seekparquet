@@ -38,7 +38,7 @@ func TestParseValid(t *testing.T) {
 	if m.Version != (Version{0, 1}) || m.SchemaID != "example/objects/v1" || len(m.Parts) != 2 {
 		t.Fatalf("%+v", m)
 	}
-	if string(m.Parts[0].MinKey) != "logs/2026/01/a.gz" || m.Parts[1].SHA256 != "" || m.Parts[0].Rows != 3 {
+	if string(m.Parts[0].MinKey) != "logs/2026/01/a.gz" || m.Parts[1].File.SHA256 != "" || m.Parts[0].Rows != 3 {
 		t.Fatalf("%+v", m.Parts)
 	}
 	if !bytes.Contains(m.Extensions, []byte(`"complete": true`)) {
@@ -110,10 +110,13 @@ func TestParseSliced(t *testing.T) {
 	if m.Version != (Version{0, 2}) || len(m.Parts) != 7 {
 		t.Fatalf("%+v", m)
 	}
-	type span struct{ first, rows, file int64 }
-	want := []span{{0, 2, 10}, {3, 4, 8}, {4, 3, 10}, {7, 1, 8}, {9, 1, 10}, {0, 6, 0}, {0, 5, 5}}
+	type span struct {
+		first, rows, file int64
+		ranged            bool
+	}
+	want := []span{{0, 2, 10, true}, {3, 4, 8, true}, {4, 3, 10, true}, {7, 1, 8, true}, {9, 1, 10, true}, {0, 6, 6, false}, {0, 5, 5, true}}
 	for i, p := range m.Parts {
-		if got := (span{p.FirstRow, p.Rows, p.FileRows}); got != want[i] {
+		if got := (span{p.FirstRow, p.Rows, p.File.Rows, p.Ranged}); got != want[i] {
 			t.Errorf("part %d: %+v, want %+v", i, got, want[i])
 		}
 	}
@@ -292,25 +295,24 @@ func FuzzParse(f *testing.F) {
 		}
 		last := map[string]Part{}
 		for i, p := range m.Parts {
-			if CheckPath(p.Path) != nil || p.Rows < 1 || p.Bytes < 1 || len(p.MinKey) == 0 || bytes.Compare(p.MinKey, p.MaxKey) > 0 {
+			if CheckPath(p.File.Path) != nil || p.Rows < 1 || p.File.Bytes < 1 || len(p.MinKey) == 0 || bytes.Compare(p.MinKey, p.MaxKey) > 0 {
 				t.Fatalf("accepted part %d %+v", i, p)
 			}
-			if p.FileRows != 0 && (!slicing(m.Version) || p.FirstRow < 0 || p.FirstRow > p.FileRows-p.Rows) {
+			if p.Ranged && (!slicing(m.Version) || p.FirstRow < 0 || p.FirstRow > p.File.Rows-p.Rows) {
 				t.Fatalf("accepted sliced part %d %+v", i, p)
 			}
-			if p.FileRows == 0 && p.FirstRow != 0 {
-				t.Fatalf("accepted first_row without file_rows: part %d %+v", i, p)
+			if !p.Ranged && (p.FirstRow != 0 || p.File.Rows != p.Rows) {
+				t.Fatalf("accepted an entry of part of a file without first_row and file_rows: part %d %+v", i, p)
 			}
-			if prev, dup := last[p.Path]; dup {
-				if prev.FileRows == 0 || p.FileRows == 0 || prev.Bytes != p.Bytes || prev.FileRows != p.FileRows ||
-					prev.SHA256 != p.SHA256 || prev.FirstRow+prev.Rows > p.FirstRow {
+			if prev, dup := last[p.File.Path]; dup {
+				if !prev.Ranged || !p.Ranged || prev.File != p.File || prev.FirstRow+prev.Rows > p.FirstRow {
 					t.Fatalf("accepted part %d %+v after %+v", i, p, prev)
 				}
 			}
 			if i > 0 && bytes.Compare(m.Parts[i-1].MaxKey, p.MinKey) >= 0 {
 				t.Fatalf("accepted overlapping parts")
 			}
-			last[p.Path] = p
+			last[p.File.Path] = p
 		}
 	})
 }

@@ -85,17 +85,17 @@ func oracle(t *testing.T, dir string, meta Metadata, column string) ([]oracleRow
 	var rows []oracleRow
 	var extents []chunkExtent
 	for _, part := range meta.Parts {
-		raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(part.Path)))
+		raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(part.File.Path)))
 		must(t, err)
 		// Use the reader's footer decoding and normalization: STAMP-2
 		// permits valueless metadata that parquet-go's decoder rejects.
 		// Pages are still decoded independently through parquet-go below.
 		lim := Limits{}.withDefaults()
-		f, _, err := readFooter(ctx, part.Path, bytes.NewReader(raw), int64(len(raw)), &lim, nil, 0, 1, false)
+		f, _, err := readFooter(ctx, part.File.Path, bytes.NewReader(raw), int64(len(raw)), &lim, nil, 0, 1, false)
 		must(t, err)
 		keyLeaf, ok := f.Schema().Lookup(meta.Key.Column)
 		if !ok {
-			t.Fatalf("%s: no key column", part.Path)
+			t.Fatalf("%s: no key column", part.File.Path)
 		}
 		valueLeaf, hasValue := f.Schema().Lookup(column)
 		for g, rg := range f.RowGroups() {
@@ -108,7 +108,7 @@ func oracle(t *testing.T, dir string, meta Metadata, column string) ([]oracleRow
 				if m.DictionaryPageOffset != 0 {
 					start = m.DictionaryPageOffset
 				}
-				extents = append(extents, chunkExtent{part.Path, start, start + m.TotalCompressedSize})
+				extents = append(extents, chunkExtent{part.File.Path, start, start + m.TotalCompressedSize})
 			}
 			for i, k := range keys {
 				row := oracleRow{key: bytes.Clone(k.ByteArray())}

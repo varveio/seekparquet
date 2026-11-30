@@ -3,7 +3,7 @@
 
 package seekparquet_test
 
-// Chains of Dataset.ReplaceRanges checked against a model of the rows,
+// Chains of Dataset.ReplaceSpans checked against a model of the rows,
 // through every public read, at every version.
 
 import (
@@ -80,7 +80,7 @@ func (c *bbChain) rowsFor(keys []string) []bbRow {
 	return rows
 }
 
-func (c *bbChain) writePart(path string, rows []bbRow) seekparquet.PartInfo {
+func (c *bbChain) writePart(path string, rows []bbRow) seekparquet.PartEntry {
 	p := bbWritePart(c.t, c.root, path, rows, c.unique, c.geom)
 	c.files[path] = slices.Clone(rows)
 	return p
@@ -190,7 +190,7 @@ func bbInAny(ivs []bbInterval, key string) bool {
 	return false
 }
 
-// step applies one ReplaceRanges and checks the new version.
+// step applies one ReplaceSpans and checks the new version.
 func (c *bbChain) step(ctx context.Context) {
 	t := c.t
 	prev := c.versions[len(c.versions)-1]
@@ -222,9 +222,9 @@ func (c *bbChain) step(ctx context.Context) {
 	slices.SortStableFunc(rows, func(a, b bbRow) int { return bytes.Compare([]byte(a.Key), []byte(b.Key)) })
 
 	desc := fmt.Sprintf("step %d: spans %s, part %q (%d rows)", len(c.versions), bbSpansString(spans), part, len(repl))
-	m, err := d.ReplaceRanges(ctx, spans, part, nil)
+	m, err := d.ReplaceSpans(ctx, spans, seekparquet.Replacement{Path: part}, nil)
 	if err != nil {
-		t.Fatalf("%s: ReplaceRanges: %v", desc, err)
+		t.Fatalf("%s: ReplaceSpans: %v", desc, err)
 	}
 	c.checkManifest(desc, prev.m, m, rows)
 	name := fmt.Sprintf("versions/v%03d.json", len(c.versions))
@@ -269,32 +269,31 @@ func (c *bbChain) checkManifest(desc string, prev, m seekparquet.Manifest, rows 
 	pos := 0
 	for i, p := range m.Parts {
 		total += p.Rows
-		src, ok := c.files[p.Path]
+		src, ok := c.files[p.File.Path]
 		if !ok {
-			t.Errorf("%s: entry %d names unknown file %q", desc, i, p.Path)
+			t.Errorf("%s: entry %d names unknown file %q", desc, i, p.File.Path)
 			continue
 		}
-		fi, err := os.Stat(filepath.Join(c.root, filepath.FromSlash(p.Path)))
+		fi, err := os.Stat(filepath.Join(c.root, filepath.FromSlash(p.File.Path)))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if p.Bytes != fi.Size() {
-			t.Errorf("%s: entry %d bytes %d, file has %d", desc, i, p.Bytes, fi.Size())
+		if p.File.Bytes != fi.Size() {
+			t.Errorf("%s: entry %d bytes %d, file has %d", desc, i, p.File.Bytes, fi.Size())
 		}
-		if p.SHA256 != "" {
-			raw, _ := os.ReadFile(filepath.Join(c.root, filepath.FromSlash(p.Path)))
+		if p.File.SHA256 != "" {
+			raw, _ := os.ReadFile(filepath.Join(c.root, filepath.FromSlash(p.File.Path)))
 			sum := sha256.Sum256(raw)
-			if p.SHA256 != hex.EncodeToString(sum[:]) {
+			if p.File.SHA256 != hex.EncodeToString(sum[:]) {
 				t.Errorf("%s: entry %d sha256 is not the file's", desc, i)
 			}
 		}
-		first, n := int64(0), p.Rows
-		if p.FileRows != 0 {
+		first, n := p.FirstRow, p.Rows
+		if p.File.Rows != int64(len(src)) {
+			t.Errorf("%s: entry %d file_rows %d, file has %d", desc, i, p.File.Rows, len(src))
+		}
+		if p.Sliced() {
 			sliced = true
-			first = p.FirstRow
-			if p.FileRows != int64(len(src)) {
-				t.Errorf("%s: entry %d file_rows %d, file has %d", desc, i, p.FileRows, len(src))
-			}
 		} else if p.Rows != int64(len(src)) || p.FirstRow != 0 {
 			t.Errorf("%s: unsliced entry %d rows %d first %d, file has %d", desc, i, p.Rows, p.FirstRow, len(src))
 		}
@@ -304,7 +303,7 @@ func (c *bbChain) checkManifest(desc string, prev, m seekparquet.Manifest, rows 
 		}
 		sel := src[first : first+n]
 		if pos+len(sel) > len(rows) || !slices.Equal(sel, rows[pos:pos+len(sel)]) {
-			t.Errorf("%s: entry %d (%s rows %d+%d) does not select the model's rows at %d", desc, i, p.Path, first, n, pos)
+			t.Errorf("%s: entry %d (%s rows %d+%d) does not select the model's rows at %d", desc, i, p.File.Path, first, n, pos)
 		}
 		pos += len(sel)
 		if string(p.MinKey) != sel[0].Key || string(p.MaxKey) != sel[len(sel)-1].Key {
@@ -320,22 +319,22 @@ func (c *bbChain) checkManifest(desc string, prev, m seekparquet.Manifest, rows 
 		if i > 0 && bytes.Compare(m.Parts[i-1].MaxKey, p.MinKey) >= 0 {
 			t.Errorf("%s: entries %d and %d out of order", desc, i-1, i)
 		}
-		fs := files[p.Path]
+		fs := files[p.File.Path]
 		if fs == nil {
-			fs = &fileState{bytes: p.Bytes, fileRows: p.FileRows, sha: p.SHA256, lastEnd: -1, lastIndex: -10}
-			files[p.Path] = fs
+			fs = &fileState{bytes: p.File.Bytes, fileRows: p.File.Rows, sha: p.File.SHA256, lastEnd: -1, lastIndex: -10}
+			files[p.File.Path] = fs
 		} else {
-			if fs.bytes != p.Bytes || fs.fileRows != p.FileRows || fs.sha != p.SHA256 {
-				t.Errorf("%s: entries of %s disagree on bytes, file_rows or sha256", desc, p.Path)
+			if fs.bytes != p.File.Bytes || fs.fileRows != p.File.Rows || fs.sha != p.File.SHA256 {
+				t.Errorf("%s: entries of %s disagree on bytes, file_rows or sha256", desc, p.File.Path)
 			}
 			if first < fs.lastEnd {
-				t.Errorf("%s: entries of %s overlap or descend", desc, p.Path)
+				t.Errorf("%s: entries of %s overlap or descend", desc, p.File.Path)
 			}
 			if first == fs.lastEnd && fs.lastIndex == i-1 {
-				t.Errorf("%s: entries %d and %d of %s are adjacent row ranges, not joined", desc, i-1, i, p.Path)
+				t.Errorf("%s: entries %d and %d of %s are adjacent row ranges, not joined", desc, i-1, i, p.File.Path)
 			}
 		}
-		if p.FileRows != 0 {
+		if p.Sliced() {
 			fs.sliced = true
 		} else {
 			fs.whole = true
@@ -353,7 +352,7 @@ func (c *bbChain) checkManifest(desc string, prev, m seekparquet.Manifest, rows 
 		}
 		if fs.entries == 1 && fs.sliced && fs.lastEnd == fs.fileRows {
 			for _, p := range m.Parts {
-				if p.Path == path && p.FirstRow == 0 {
+				if p.File.Path == path && p.FirstRow == 0 {
 					t.Errorf("%s: the only entry of %s selects the whole file but is sliced", desc, path)
 				}
 			}
@@ -424,7 +423,7 @@ func (c *bbChain) checkReads(ctx context.Context, desc, name string, rows []bbRo
 		t.Errorf("%s: Verify: %v", desc, err)
 	}
 	for _, level := range []seekparquet.ValidationLevel{seekparquet.LevelFull, seekparquet.LevelDigest} {
-		rep, err := seekparquet.ValidateDir(ctx, c.root, seekparquet.ValidateOptions{Level: level, Manifest: name})
+		rep, err := seekparquet.ValidateDir(ctx, c.root, seekparquet.ValidateOptions{Level: level, ManifestPath: name})
 		if err != nil {
 			t.Errorf("%s: Validate %s: %v", desc, level, err)
 			continue
@@ -704,8 +703,8 @@ func bbRunChain(t *testing.T, seed uint64, unique bool, parts int, g bbGeometry,
 	for _, v := range c.versions {
 		per := map[string]int{}
 		for _, p := range v.m.Parts {
-			per[p.Path]++
-			if p.FileRows != 0 {
+			per[p.File.Path]++
+			if p.Sliced() {
 				sliced++
 			}
 		}

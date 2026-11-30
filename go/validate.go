@@ -72,9 +72,9 @@ type ValidateOptions struct {
 	// incomplete; it is not a fault of the data. IndexMemory does not
 	// apply: the validator keeps no page index after it checks it.
 	Limits Limits
-	// Manifest is the path of the manifest to validate, under the root, as
-	// OpenOptions.Manifest: empty means manifest.json.
-	Manifest string
+	// ManifestPath is the path of the manifest to validate, under the root, as
+	// OpenOptions.ManifestPath: empty means manifest.json.
+	ManifestPath string
 }
 
 // Location is where a level found a fault or stopped: a part, a row group
@@ -218,7 +218,7 @@ func (opt ValidateOptions) levels() ([]ValidationLevel, error) {
 // runValidation runs levels over the dataset of src that opt names, with
 // opt's limits and their defaults.
 func runValidation(ctx context.Context, src Source, opt ValidateOptions, levels []ValidationLevel) (*ValidationReport, error) {
-	name, err := manifestPath(opt.Manifest)
+	name, err := manifestPath(opt.ManifestPath)
 	if err != nil {
 		return nil, err
 	}

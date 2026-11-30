@@ -16,55 +16,67 @@ import (
 	"github.com/varveio/seekparquet/go/internal/manifest"
 )
 
-// ReplaceRanges returns the manifest of d with the rows of each key span
-// replaced by the rows of the part file at part whose keys lie in that span.
-// It writes nothing: the caller marshals the result with MarshalManifest
-// and stores it.
+// Replacement names the part file whose rows take the place of the
+// replaced spans. The zero Replacement leaves every span empty.
+type Replacement struct {
+	// Path is the file's slash-separated path under the dataset root.
+	Path string
+	// SHA256 is optional: the file's digest, 64 lowercase hexadecimal
+	// digits, carried onto every entry that names the file. It is not
+	// checked against the file's bytes (PART-5).
+	SHA256 string
+}
+
+// ReplaceSpans returns the manifest of d with the rows of each key span
+// replaced by the rows of rep's file whose keys lie in that span. It writes
+// nothing: the caller marshals the result with MarshalManifest and stores
+// it.
 //
 // spans must be non-empty, each selecting some keys, in ascending key order
 // and not overlapping; otherwise the request is ErrInvalidRequest. Spans
 // select whole groups of equal keys, so no cut divides a group (PART-8).
 //
-// part is a path relative to the dataset root, valid UTF-8 and valid as a
-// part path (PART-1), not named by any entry of d's manifest, and opened
-// through the Source d was opened from; otherwise ErrInvalidRequest. It
-// must be a valid part file stamped with d's schema id and key declaration
-// and a format version d's manifest can hold, or it is refused with a
-// *RefusalError as a read would refuse it. When it contributes rows, each
-// of its top-level columns that a file the result keeps from d also has
-// must agree with that file's in physical type, repetition and nesting
-// (COL-5), or the request is refused with inconsistent_column; this checks
-// the footer of every file the result keeps, as a read first touching it
-// would. Every row of part must lie in some span, or the request is
-// ErrInvalidRequest. An empty part leaves every span empty.
+// rep.Path is a path relative to the dataset root, valid UTF-8 and valid as
+// a part path (PART-1), not named by any entry of d's manifest, and opened
+// through the Source d was opened from; rep.SHA256 is empty or 64 lowercase
+// hexadecimal digits, and empty when rep.Path is; otherwise the request is
+// ErrInvalidRequest. The file must be a valid part file stamped with d's
+// schema id and key declaration and a format version d's manifest can hold,
+// or it is refused with a *RefusalError as a read would refuse it. When it
+// contributes rows, each of its top-level columns that a file the result
+// keeps from d also has must agree with that file's in physical type,
+// repetition and nesting (COL-5), or the request is refused with
+// inconsistent_column; this checks the footer of every file the result
+// keeps, as a read first touching it would. Every row of the file must lie
+// in some span, or the request is ErrInvalidRequest. An empty file leaves
+// every span empty.
 //
-// For each span, d's rows in the span are dropped and part's rows in the
-// span take their place; a span with no rows in part is emptied. The result
-// carries d's Key, SchemaID and Extensions unchanged and lists, in key
-// order: d's entries outside every span, unchanged; d's entries cut at a
-// span's edge, as sliced entries of the rows that remain, with their exact
-// first and last keys and the entry's file size, digest and extensions; and
-// sliced entries of part's rows in each span, with the file's size and row
-// count and no digest. Entries wholly inside a span are left out. Entries of
-// one file whose row ranges end up next to each other are joined when their
-// extensions are equal, and an entry that selects its whole file with no
-// other entry naming that file is written unsliced. The result's Version is
-// draft revision 2 when an entry is sliced or part is stamped revision 2,
-// and d's otherwise.
+// For each span, d's rows in the span are dropped and the file's rows in
+// the span take their place; a span with no rows in the file is emptied.
+// The result carries d's Key, SchemaID and Extensions unchanged and lists,
+// in key order: d's entries outside every span, unchanged; d's entries cut
+// at a span's edge, as sliced entries of the rows that remain, with their
+// exact first and last keys and the entry's file and extensions; and
+// sliced entries of the file's rows in each span, with the file's size, row
+// count and rep.SHA256. Entries wholly inside a span are left out. Entries
+// of one file whose row ranges end up next to each other are joined when
+// their extensions are equal, and an entry that selects its whole file is
+// not sliced. The result's Version is draft revision 2 when an entry is
+// sliced or the file is stamped revision 2, and d's otherwise.
 //
 // It finds each cut's row by reading the key pages at the cut, in d and in
-// part, and part's footer; it reads no value page. st, when not nil, is
-// reset on entry and receives the sum of those reads, including on error.
-// Close waits for ReplaceRanges to return, and ends its reads, the opening
-// of part included, as it ends any read's.
-func (d *Dataset) ReplaceRanges(ctx context.Context, spans []Span, part string, st *ReadStats) (_ Manifest, err error) {
+// the file, and the file's footer; it reads no value page. st, when not
+// nil, is reset on entry and receives the sum of those reads, including on
+// error. Close waits for ReplaceSpans to return, and ends its reads, the
+// opening of the file included, as it ends any read's.
+func (d *Dataset) ReplaceSpans(ctx context.Context, spans []Span, rep Replacement, st *ReadStats) (_ Manifest, err error) {
 	st, spare := takeStats(st)
 	defer dropStats(spare)
 
 	if err := checkReplaceSpans(spans); err != nil {
 		return Manifest{}, err
 	}
-	if err := d.checkReplacePart(part); err != nil {
+	if err := d.checkReplacement(rep); err != nil {
 		return Manifest{}, err
 	}
 	rctx, err := d.r.begin(ctx)
@@ -72,18 +84,18 @@ func (d *Dataset) ReplaceRanges(ctx context.Context, spans []Span, part string, 
 		return Manifest{}, err
 	}
 	defer rctx.done(ctx, &err, st)
-	return d.replaceRanges(rctx, spans, part, st)
+	return d.replaceSpans(rctx, spans, rep, st)
 }
 
-// replaceRanges is ReplaceRanges within its operation, ctx.
-func (d *Dataset) replaceRanges(ctx context.Context, spans []Span, part string, st *ReadStats) (Manifest, error) {
+// replaceSpans is ReplaceSpans within its operation, ctx.
+func (d *Dataset) replaceSpans(ctx context.Context, spans []Span, rep Replacement, st *ReadStats) (Manifest, error) {
 	dropped, err := spanRows(ctx, d, spans, st)
 	if err != nil {
 		return Manifest{}, err
 	}
 	var patch *replacement
-	if part != "" {
-		if patch, err = d.openReplacement(ctx, part, spans, st); err != nil {
+	if rep.Path != "" {
+		if patch, err = d.openReplacement(ctx, rep, spans, st); err != nil {
 			return Manifest{}, err
 		}
 		defer patch.close()
@@ -102,11 +114,12 @@ func (d *Dataset) replaceRanges(ctx context.Context, spans []Span, part string, 
 	return d.replacedManifest(pieces, patch), nil
 }
 
-// replacement is the part file of a ReplaceRanges request, opened as a
+// replacement is the part file of a ReplaceSpans request, opened as a
 // dataset of its own: its rows in each span, its row count, its stamps and
 // the signature of each top-level column by name (COL-5).
 type replacement struct {
 	path    string
+	sha256  string
 	ds      *Dataset
 	size    int64
 	rows    int64
@@ -165,21 +178,27 @@ func keyInterval(sp *Span) (low, high []byte) {
 	return low, end
 }
 
-// checkReplacePart requires part to be empty or a valid part path that no
-// entry of d names.
-func (d *Dataset) checkReplacePart(part string) error {
-	if part == "" {
+// checkReplacement requires rep to be the zero Replacement, or a valid part
+// path that no entry of d names with an optional well-formed digest.
+func (d *Dataset) checkReplacement(rep Replacement) error {
+	if rep.Path == "" {
+		if rep.SHA256 != "" {
+			return invalidRequest("a replacement digest without a path")
+		}
 		return nil
 	}
-	if !utf8.ValidString(part) {
-		return invalidRequest("part path %q is not valid UTF-8", part)
+	if !utf8.ValidString(rep.Path) {
+		return invalidRequest("part path %q is not valid UTF-8", rep.Path)
 	}
-	if err := manifest.CheckPath(part); err != nil {
-		return invalidRequest("part path %q: %v", part, err)
+	if err := manifest.CheckPath(rep.Path); err != nil {
+		return invalidRequest("part path %q: %v", rep.Path, err)
+	}
+	if rep.SHA256 != "" && !manifest.IsSHA256(rep.SHA256) {
+		return invalidRequest("part %s: sha256 %q is not 64 lowercase hexadecimal digits", rep.Path, rep.SHA256)
 	}
 	for _, p := range d.meta.Parts {
-		if p.Path == part {
-			return invalidRequest("part %s is already in the manifest", part)
+		if p.File.Path == rep.Path {
+			return invalidRequest("part %s is already in the manifest", rep.Path)
 		}
 	}
 	return nil
@@ -207,10 +226,11 @@ func spanRows(ctx context.Context, ds *Dataset, spans []Span, st *ReadStats) ([]
 	return out, nil
 }
 
-// openReplacement opens part through d's Source as a one-part dataset,
-// checks its stamps against d, and plans spans on it, requiring every row
-// of it to lie in some span.
-func (d *Dataset) openReplacement(ctx context.Context, part string, spans []Span, st *ReadStats) (_ *replacement, err error) {
+// openReplacement opens rep's file through d's Source as a one-part
+// dataset, checks its stamps against d, and plans spans on it, requiring
+// every row of it to lie in some span.
+func (d *Dataset) openReplacement(ctx context.Context, rep Replacement, spans []Span, st *ReadStats) (_ *replacement, err error) {
+	part := rep.Path
 	f, err := d.src.Open(ctx, part)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) && !errors.Is(err, ErrObjectChanged) {
@@ -233,7 +253,7 @@ func (d *Dataset) openReplacement(ctx context.Context, part string, spans []Span
 	if err != nil {
 		return nil, err // openParts closed f
 	}
-	p := &replacement{path: part, ds: &Dataset{r: r}, size: f.Size(), rows: r.rows, footer: stamps, columns: map[string]string{}}
+	p := &replacement{path: part, sha256: rep.SHA256, ds: &Dataset{r: r}, size: f.Size(), rows: r.rows, footer: stamps, columns: map[string]string{}}
 	top, _ := topLevel(footer.Metadata().Schema)
 	for name, e := range top {
 		p.columns[name] = e.signature
@@ -286,7 +306,7 @@ func (d *Dataset) checkReplacementColumns(ctx context.Context, pieces []rowPiece
 	}
 	checked := map[string]bool{}
 	for _, pc := range pieces {
-		if pc.entry < 0 || checked[d.meta.Parts[pc.entry].Path] {
+		if pc.entry < 0 || checked[d.meta.Parts[pc.entry].File.Path] {
 			continue
 		}
 		p, err := d.r.part(ctx, pc.entry, st)
@@ -476,11 +496,10 @@ func keysAt(ctx context.Context, ds *Dataset, ordinals []int64, st *ReadStats) (
 }
 
 // replacedManifest returns the manifest of pieces: one entry per piece,
-// pieces of one file whose rows meet joined, a lone entry of a whole file
-// unsliced.
+// pieces of one file whose rows meet joined.
 func (d *Dataset) replacedManifest(pieces []rowPiece, patch *replacement) Manifest {
 	starts := d.entryStarts()
-	var parts []PartInfo
+	var parts []PartEntry
 	for _, pc := range pieces {
 		next := d.pieceEntry(pc, starts, patch)
 		if n := len(parts); n > 0 && joins(parts[n-1], next) {
@@ -490,44 +509,27 @@ func (d *Dataset) replacedManifest(pieces []rowPiece, patch *replacement) Manife
 		}
 		parts = append(parts, next)
 	}
-	unsliceWholeFiles(parts)
 
 	out := Manifest{Key: d.meta.Key, Version: d.meta.Version, SchemaID: d.meta.SchemaID, Parts: parts, Extensions: bytes.Clone(d.meta.Extensions)}
-	sliced := slices.ContainsFunc(parts, func(p PartInfo) bool { return p.FileRows != 0 })
-	if sliced || patch != nil && patch.footer.Version.DraftRevision > out.Version.DraftRevision {
+	if slices.ContainsFunc(parts, PartEntry.Sliced) || patch != nil && patch.footer.Version.DraftRevision > out.Version.DraftRevision {
 		out.Version = Version{FormatVersion: 0, DraftRevision: 2}
 	}
 	return out
 }
 
-// pieceEntry returns the sliced entry of one piece.
-func (d *Dataset) pieceEntry(pc rowPiece, starts []int64, patch *replacement) PartInfo {
+// pieceEntry returns the entry of one piece.
+func (d *Dataset) pieceEntry(pc rowPiece, starts []int64, patch *replacement) PartEntry {
 	if pc.entry < 0 {
-		return PartInfo{Path: patch.path, Rows: pc.hi - pc.lo, Bytes: patch.size, FirstRow: pc.lo, FileRows: patch.rows,
-			MinKey: bytes.Clone(pc.minKey), MaxKey: bytes.Clone(pc.maxKey)}
+		return PartEntry{File: PartFile{Path: patch.path, Rows: patch.rows, Bytes: patch.size, SHA256: patch.sha256},
+			FirstRow: pc.lo, Rows: pc.hi - pc.lo, MinKey: bytes.Clone(pc.minKey), MaxKey: bytes.Clone(pc.maxKey)}
 	}
 	entry := d.meta.Parts[pc.entry]
-	fileRows := entry.FileRows
-	if fileRows == 0 {
-		fileRows = entry.Rows
-	}
-	return PartInfo{Path: entry.Path, Rows: pc.hi - pc.lo, Bytes: entry.Bytes, FirstRow: entry.FirstRow + pc.lo - starts[pc.entry], FileRows: fileRows,
-		MinKey: bytes.Clone(pc.minKey), MaxKey: bytes.Clone(pc.maxKey), SHA256: entry.SHA256, Extensions: bytes.Clone(entry.Extensions)}
+	return PartEntry{File: entry.File, FirstRow: entry.FirstRow + pc.lo - starts[pc.entry], Rows: pc.hi - pc.lo,
+		MinKey: bytes.Clone(pc.minKey), MaxKey: bytes.Clone(pc.maxKey), Extensions: bytes.Clone(entry.Extensions)}
 }
 
 // joins reports whether next continues prev's rows in the same file, with
 // the same extensions, so that one entry can hold both.
-func joins(prev, next PartInfo) bool {
-	return prev.Path == next.Path && prev.FirstRow+prev.Rows == next.FirstRow && bytes.Equal(prev.Extensions, next.Extensions)
-}
-
-// unsliceWholeFiles writes unsliced each entry that selects its whole
-// file: no other entry can name that file without overlapping it (PART-7).
-func unsliceWholeFiles(parts []PartInfo) {
-	for i := range parts {
-		p := &parts[i]
-		if p.FirstRow == 0 && p.Rows == p.FileRows {
-			p.FirstRow, p.FileRows = 0, 0
-		}
-	}
+func joins(prev, next PartEntry) bool {
+	return prev.File.Path == next.File.Path && prev.FirstRow+prev.Rows == next.FirstRow && bytes.Equal(prev.Extensions, next.Extensions)
 }

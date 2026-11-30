@@ -105,13 +105,13 @@ type OpenOptions struct {
 	Limits Limits
 	// Read controls tail reads and optional speculation.
 	Read ReadPolicy
-	// Manifest is the slash-separated path, under the root, of the manifest
+	// ManifestPath is the slash-separated path, under the root, of the manifest
 	// to open; empty means manifest.json (ManifestName). It is held to the
 	// rules of a part path (PART-1): another is ErrInvalidRequest. Part
 	// paths stay relative to the root, wherever the manifest is. A Source's
 	// ManifestReader reads manifest.json only: a manifest at another path
 	// is opened and read as a file of the Source.
-	Manifest string
+	ManifestPath string
 }
 
 // Key declares the exact key column and whether keys must be unique.
@@ -126,7 +126,7 @@ type Metadata struct {
 	Key      Key
 	Version  Version
 	SchemaID string
-	Parts    []PartInfo
+	Parts    []PartEntry
 	// Extensions is the manifest's extensions object exactly as written
 	// (EXT-2), nil when the manifest has none; an empty object is "{}".
 	Extensions json.RawMessage
@@ -138,25 +138,66 @@ type Metadata struct {
 	ManifestIdentity string
 }
 
-// PartInfo is one part's manifest entry.
-type PartInfo struct {
-	Path  string
-	Rows  int64
+// PartFile is one Parquet file a manifest names: the facts every entry
+// that names it gives alike (PART-7).
+type PartFile struct {
+	// Path is the file's slash-separated path under the dataset root.
+	Path string
+	// Rows is the file's row count, whatever rows its entries select.
+	Rows int64
+	// Bytes is the file's size.
 	Bytes int64
-	// FirstRow and FileRows select a range of the file's rows: the entry
-	// is the file's rows FirstRow to FirstRow+Rows, and FileRows is the
-	// file's row count. FileRows is 0 when the entry is the whole file;
-	// Rows is then the file's row count and Bytes always its size.
-	FirstRow int64
-	FileRows int64
-	MinKey   []byte
-	MaxKey   []byte
 	// SHA256 is the declared lowercase hex digest, "" when none. Neither
 	// opening nor Verify checks it (PART-5).
 	SHA256 string
+}
+
+// PartEntry is one manifest entry: a contiguous range of a file's rows,
+// rows FirstRow to FirstRow+Rows of File. An entry of the whole file has
+// FirstRow 0 and Rows equal to File.Rows.
+type PartEntry struct {
+	File PartFile
+	// FirstRow is the index in the file of the entry's first row.
+	FirstRow int64
+	// Rows is the number of rows the entry selects.
+	Rows int64
+	// MinKey and MaxKey are the keys of the entry's first and last rows.
+	MinKey []byte
+	MaxKey []byte
 	// Extensions is the part's extensions object exactly as written
 	// (EXT-2), nil when the part has none. The reader ignores it (EXT-3).
 	Extensions json.RawMessage
+}
+
+// Sliced reports whether the entry selects fewer rows than its file holds.
+// A manifest writes first_row and file_rows on the entries that are.
+func (e PartEntry) Sliced() bool {
+	return e.Rows < e.File.Rows
+}
+
+// entryOf returns the public form of a parsed entry.
+func entryOf(p manifest.Part) PartEntry {
+	return PartEntry{File: PartFile(p.File), FirstRow: p.FirstRow, Rows: p.Rows, MinKey: p.MinKey, MaxKey: p.MaxKey, Extensions: p.Extensions}
+}
+
+// files returns each distinct file of entries once, in order of first
+// appearance.
+func files(entries []PartEntry) []PartFile {
+	var out []PartFile
+	seen := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		if !seen[e.File.Path] {
+			seen[e.File.Path] = true
+			out = append(out, e.File)
+		}
+	}
+	return out
+}
+
+// Files returns each distinct file of the manifest once, in order of first
+// appearance: the parts a dataset's size and digests are counted over.
+func (m Metadata) Files() []PartFile {
+	return files(m.Parts)
 }
 
 // Extension returns the value of one extensions namespace exactly as
@@ -167,7 +208,7 @@ func (m Metadata) Extension(namespace string) (json.RawMessage, bool) {
 
 func (m Metadata) clone() Metadata {
 	out := m
-	out.Parts = make([]PartInfo, len(m.Parts))
+	out.Parts = make([]PartEntry, len(m.Parts))
 	for i, p := range m.Parts {
 		p.MinKey, p.MaxKey, p.Extensions = bytes.Clone(p.MinKey), bytes.Clone(p.MaxKey), bytes.Clone(p.Extensions)
 		out.Parts[i] = p
@@ -184,7 +225,7 @@ func (m Metadata) clone() Metadata {
 type Dataset struct {
 	meta Metadata
 	r    *reader
-	// src is the Source the dataset was opened from, which ReplaceRanges
+	// src is the Source the dataset was opened from, which ReplaceSpans
 	// opens its part through. The caller owns it.
 	src Source
 }
@@ -231,11 +272,11 @@ func prepareOpen(opt *OpenOptions) error {
 	if err := opt.Read.check(); err != nil {
 		return err
 	}
-	name, err := manifestPath(opt.Manifest)
+	name, err := manifestPath(opt.ManifestPath)
 	if err != nil {
 		return err
 	}
-	opt.Manifest = name
+	opt.ManifestPath = name
 	opt.Limits, opt.Read = opt.Limits.withDefaults(), opt.Read.withDefaults()
 	return nil
 }
@@ -256,7 +297,7 @@ func manifestPath(name string) (string, error) {
 // openDataset opens the dataset at src with checked options; local reads
 // as OpenDir's zero policy says (reader.local).
 func openDataset(ctx context.Context, src Source, opt OpenOptions, local bool) (*Dataset, error) {
-	raw, identity, err := readManifest(ctx, src, opt.Manifest, opt.Limits.ManifestBytes)
+	raw, identity, err := readManifest(ctx, src, opt.ManifestPath, opt.Limits.ManifestBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -268,12 +309,15 @@ func openDataset(ctx context.Context, src Source, opt OpenOptions, local bool) (
 		Extensions: m.Extensions, Manifest: raw, ManifestIdentity: identity}
 	inputs := make([]partInput, 0, len(m.Parts))
 	if len(m.Parts) > 0 {
-		meta.Parts = make([]PartInfo, 0, len(m.Parts))
+		meta.Parts = make([]PartEntry, 0, len(m.Parts))
 	}
 	for _, entry := range m.Parts {
-		meta.Parts = append(meta.Parts, PartInfo(entry))
-		inputs = append(inputs, partInput{name: entry.Path, minKey: entry.MinKey, maxKey: entry.MaxKey, rows: entry.Rows,
-			firstRow: entry.FirstRow, fileRows: entry.FileRows})
+		meta.Parts = append(meta.Parts, entryOf(entry))
+		in := partInput{name: entry.File.Path, minKey: entry.MinKey, maxKey: entry.MaxKey, rows: entry.Rows}
+		if entry.Ranged {
+			in.firstRow, in.fileRows = entry.FirstRow, entry.File.Rows
+		}
+		inputs = append(inputs, in)
 	}
 	r, err := openParts(ctx, inputs, meta.Key, opt)
 	if err != nil {
@@ -343,17 +387,17 @@ func openPartFile(ctx context.Context, src Source, entry manifest.Part) (SourceF
 	// A part of fewer than 12 bytes is refused before any read could prove
 	// its size: it is opened by Open, which establishes it, so that a
 	// missing or resized object is refused as such.
-	if sized, ok := src.(SizedSource); ok && entry.Bytes >= 12 {
-		f, err = sized.OpenSized(ctx, entry.Path, entry.Bytes)
+	if sized, ok := src.(SizedSource); ok && entry.File.Bytes >= 12 {
+		f, err = sized.OpenSized(ctx, entry.File.Path, entry.File.Bytes)
 	} else {
-		f, err = src.Open(ctx, entry.Path)
+		f, err = src.Open(ctx, entry.File.Path)
 	}
 	if err != nil {
 		var mismatch *SizeMismatchError
 		switch {
 		case errors.Is(err, ErrObjectChanged):
 		case errors.As(err, &mismatch), errors.Is(err, fs.ErrNotExist):
-			return nil, sourceError(entry.Path, err)
+			return nil, sourceError(entry.File.Path, err)
 		}
 		return nil, err
 	}
@@ -373,31 +417,31 @@ func openDatasetPart(ctx context.Context, src Source, m *manifest.Manifest, entr
 		return fetchedInput{}, err
 	}
 	st.PartsOpened++
-	in := fetchedInput{partInput: partInput{name: entry.Path, file: f, size: f.Size(), minKey: entry.MinKey, maxKey: entry.MaxKey, rows: entry.Rows}}
+	in := fetchedInput{partInput: partInput{name: entry.File.Path, file: f, size: f.Size(), minKey: entry.MinKey, maxKey: entry.MaxKey, rows: entry.Rows}}
 	defer func() {
 		if err != nil {
 			if in.tail.headDeferred {
-				err = magicFirst(ctx, entry.Path, f, in.size, in.tail, st, err)
+				err = magicFirst(ctx, entry.File.Path, f, in.size, in.tail, st, err)
 			}
 			_ = f.Close()
 		}
 	}()
-	if in.size != entry.Bytes {
-		return fetchedInput{}, refusePart(CodePartMismatch, entry.Path, -1, "the file is %d bytes, its manifest entry %d", in.size, entry.Bytes)
+	if in.size != entry.File.Bytes {
+		return fetchedInput{}, refusePart(CodePartMismatch, entry.File.Path, -1, "the file is %d bytes, its manifest entry %d", in.size, entry.File.Bytes)
 	}
-	footer, tail, err := readFooter(ctx, entry.Path, f, in.size, &r.limits, st, r.policy.tailWindow(), r.width(), deferHead)
+	footer, tail, err := readFooter(ctx, entry.File.Path, f, in.size, &r.limits, st, r.policy.tailWindow(), r.width(), deferHead)
 	in.tail = tail
 	if err != nil {
 		return fetchedInput{}, err
 	}
-	if err := checkStamps(entry.Path, footer, m); err != nil {
+	if err := checkStamps(entry.File.Path, footer, m); err != nil {
 		return fetchedInput{}, err
 	}
 	switch {
-	case entry.FileRows != 0 && footer.NumRows() != entry.FileRows:
-		return fetchedInput{}, refusePart(CodePartMismatch, entry.Path, -1, "the part holds %d rows, its manifest entries' file_rows %d", footer.NumRows(), entry.FileRows)
-	case entry.FileRows == 0 && footer.NumRows() != entry.Rows:
-		return fetchedInput{}, refusePart(CodePartMismatch, entry.Path, -1, "the part holds %d rows, its manifest entry %d", footer.NumRows(), entry.Rows)
+	case entry.Ranged && footer.NumRows() != entry.File.Rows:
+		return fetchedInput{}, refusePart(CodePartMismatch, entry.File.Path, -1, "the part holds %d rows, its manifest entries' file_rows %d", footer.NumRows(), entry.File.Rows)
+	case !entry.Ranged && footer.NumRows() != entry.Rows:
+		return fetchedInput{}, refusePart(CodePartMismatch, entry.File.Path, -1, "the part holds %d rows, its manifest entry %d", footer.NumRows(), entry.Rows)
 	}
 	in.footer = footer
 	return in, nil

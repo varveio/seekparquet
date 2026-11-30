@@ -82,8 +82,8 @@ func ExampleNewPart() {
 	}
 
 	// 2. Publish it under its final name: sync, rename, sync the directory.
-	part.Path = "data/part-00000.parquet"
-	if err := local.PublishPart(ops, "data/part-00000.parquet.tmp", part.Path); err != nil {
+	part.File.Path = "data/part-00000.parquet"
+	if err := local.PublishPart(ops, "data/part-00000.parquet.tmp", part.File.Path); err != nil {
 		log.Fatal(err)
 	}
 
@@ -92,12 +92,12 @@ func ExampleNewPart() {
 		Key:      key,
 		Version:  seekparquet.Version{FormatVersion: seekparquet.FormatVersion, DraftRevision: seekparquet.DraftRevision},
 		SchemaID: "example/objects/v1",
-		Parts:    []seekparquet.PartInfo{part},
+		Parts:    []seekparquet.PartEntry{part},
 	}
 	if _, err := local.Commit(ops, m); err != nil {
 		log.Fatal(err)
 	}
-	fmt.Printf("%s: %d rows, %s to %s\n", part.Path, part.Rows, part.MinKey, part.MaxKey)
+	fmt.Printf("%s: %d rows, %s to %s\n", part.File.Path, part.Rows, part.MinKey, part.MaxKey)
 	// Output:
 	// data/part-00000.parquet: 3 rows, logs/a.gz to photos/cat.jpg
 }

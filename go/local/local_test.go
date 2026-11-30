@@ -86,13 +86,13 @@ func checkDataset(t *testing.T, dir string, s samples.Sample) seekparquet.Metada
 		}
 	}
 	for i, p := range meta.Parts {
-		if want := local.PartPath(i); p.Path != want {
-			t.Errorf("%s: part %d is %s, want %s", s.Name, i, p.Path, want)
+		if want := local.PartPath(i); p.File.Path != want {
+			t.Errorf("%s: part %d is %s, want %s", s.Name, i, p.File.Path, want)
 		}
-		raw, err := os.ReadFile(filepath.Join(dir, p.Path))
+		raw, err := os.ReadFile(filepath.Join(dir, p.File.Path))
 		must(t, err)
-		if sum := sha256.Sum256(raw); p.SHA256 != hex.EncodeToString(sum[:]) {
-			t.Errorf("%s: part %d digest %s does not match", s.Name, i, p.SHA256)
+		if sum := sha256.Sum256(raw); p.File.SHA256 != hex.EncodeToString(sum[:]) {
+			t.Errorf("%s: part %d digest %s does not match", s.Name, i, p.File.SHA256)
 		}
 	}
 	report, err := seekparquet.ValidateDir(context.Background(), dir, seekparquet.ValidateOptions{Level: seekparquet.LevelFull})
@@ -379,12 +379,12 @@ func TestCommitRefuses(t *testing.T) {
 	root, m := installed(t)
 	bad := m
 	bad.Parts = slices.Clone(m.Parts)
-	bad.Parts[1].Bytes++
+	bad.Parts[1].File.Bytes++
 	if ok, err := local.Commit(local.Ops{Root: root, AllowUnsynced: unsynced}, bad); ok || err == nil {
 		t.Errorf("wrong size: %v, %v", ok, err)
 	}
 	bad.Parts[1] = m.Parts[1]
-	bad.Parts[1].Path = "data/missing.parquet"
+	bad.Parts[1].File.Path = "data/missing.parquet"
 	if ok, err := local.Commit(local.Ops{Root: root, AllowUnsynced: unsynced}, bad); ok || !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("missing part: %v, %v", ok, err)
 	}
@@ -439,7 +439,7 @@ func TestUnsupportedDirSync(t *testing.T) {
 	if ok, err := local.Commit(local.Ops{Root: root}, m); ok || !errors.Is(err, local.ErrDirSyncUnsupported) {
 		t.Errorf("commit: %v, %v", ok, err)
 	}
-	if err := local.PublishPart(local.Ops{Root: root}, m.Parts[0].Path, "data/other.parquet"); !errors.Is(err, local.ErrDirSyncUnsupported) || !exists(root, m.Parts[0].Path) {
+	if err := local.PublishPart(local.Ops{Root: root}, m.Parts[0].File.Path, "data/other.parquet"); !errors.Is(err, local.ErrDirSyncUnsupported) || !exists(root, m.Parts[0].File.Path) {
 		t.Errorf("publish: %v", err)
 	}
 	s := sample("unique")

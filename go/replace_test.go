@@ -21,7 +21,7 @@ import (
 	"github.com/varveio/seekparquet/go/internal/testutil"
 )
 
-// replaceRow is a row of the ReplaceRanges tests: its key and the file and
+// replaceRow is a row of the ReplaceSpans tests: its key and the file and
 // row it was written as, so that a read says where each row came from.
 type replaceRow struct {
 	Key  []byte `parquet:"key"`
@@ -37,7 +37,7 @@ type modelRow struct {
 }
 
 // replaceModel is a dataset as a plain sorted list of rows, the oracle of
-// ReplaceRanges, with the row count of every file written.
+// ReplaceSpans, with the row count of every file written.
 type replaceModel struct {
 	rows     []modelRow
 	fileRows map[string]int64
@@ -189,16 +189,20 @@ func checkManifest(t testing.TB, dir string, before Metadata, got Manifest, want
 	}
 	var entries []modelEntry
 	for _, p := range got.Parts {
-		entries = append(entries, modelEntry{p.Path, p.FirstRow, p.Rows, p.FileRows, string(p.MinKey), string(p.MaxKey)})
+		var fileRows int64 // the model's: 0 for an entry that is not sliced
+		if p.Sliced() {
+			fileRows = p.File.Rows
+		}
+		entries = append(entries, modelEntry{p.File.Path, p.FirstRow, p.Rows, fileRows, string(p.MinKey), string(p.MaxKey)})
 	}
 	if w := want.entries(); !slices.Equal(entries, w) {
 		t.Fatalf("entries:\n got  %v\n want %v", entries, w)
 	}
 	for _, p := range got.Parts {
-		info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(p.Path)))
+		info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(p.File.Path)))
 		must(t, err)
-		if p.Bytes != info.Size() {
-			t.Fatalf("%s: bytes %d, the file %d", p.Path, p.Bytes, info.Size())
+		if p.File.Bytes != info.Size() {
+			t.Fatalf("%s: bytes %d, the file %d", p.File.Path, p.File.Bytes, info.Size())
 		}
 	}
 	wantVersion := before.Version
@@ -299,10 +303,10 @@ func randomReplacement(rng *rand.Rand, limit int, repeated bool) ([]Span, []stri
 	}
 }
 
-// TestReplaceRangesModel checks the manifest of one replacement of an
+// TestReplaceSpansModel checks the manifest of one replacement of an
 // unsliced dataset of three parts against the model, for random spans and
 // parts, unique and repeated keys.
-func TestReplaceRangesModel(t *testing.T) {
+func TestReplaceSpansModel(t *testing.T) {
 	for _, repeated := range []bool{false, true} {
 		t.Run(fmt.Sprintf("repeated=%v", repeated), func(t *testing.T) {
 			rng := rand.New(rand.NewPCG(1, map[bool]uint64{false: 2, true: 3}[repeated]))
@@ -316,7 +320,7 @@ func TestReplaceRangesModel(t *testing.T) {
 					path = fmt.Sprintf("patch/p%03d.parquet", i)
 					writePatch(t, dir, path, repeated, "", keys)
 				}
-				got, err := d.ReplaceRanges(ctx, spans, path, nil)
+				got, err := d.ReplaceSpans(ctx, spans, Replacement{Path: path}, nil)
 				if err != nil {
 					t.Fatalf("replacement %d: %v", i, err)
 				}
@@ -326,9 +330,9 @@ func TestReplaceRangesModel(t *testing.T) {
 	}
 }
 
-// TestReplaceRangesChained applies replacement after replacement, storing
+// TestReplaceSpansChained applies replacement after replacement, storing
 // and reopening each result, and reads every result back.
-func TestReplaceRangesChained(t *testing.T) {
+func TestReplaceSpansChained(t *testing.T) {
 	for _, repeated := range []bool{false, true} {
 		t.Run(fmt.Sprintf("repeated=%v", repeated), func(t *testing.T) {
 			rng := rand.New(rand.NewPCG(4, map[bool]uint64{false: 5, true: 6}[repeated]))
@@ -343,7 +347,7 @@ func TestReplaceRangesChained(t *testing.T) {
 					path = fmt.Sprintf("patch/p%03d.parquet", i)
 					writePatch(t, dir, path, repeated, "", keys)
 				}
-				got, err := d.ReplaceRanges(ctx, spans, path, nil)
+				got, err := d.ReplaceSpans(ctx, spans, Replacement{Path: path}, nil)
 				if err != nil {
 					t.Fatalf("replacement %d: %v", i, err)
 				}
@@ -378,9 +382,9 @@ func keySpan(lo, hi int) Span {
 	return Span{Start: []byte(replaceKey(lo)), End: []byte(replaceKey(hi))}
 }
 
-// TestReplaceRangesEdges checks chosen replacements of a dataset of three
+// TestReplaceSpansEdges checks chosen replacements of a dataset of three
 // parts of 20 rows each, keys 0 to 118 even.
-func TestReplaceRangesEdges(t *testing.T) {
+func TestReplaceSpansEdges(t *testing.T) {
 	dir, model := writeReplaceDataset(t, false, evenKeys(0, 40), evenKeys(40, 80), evenKeys(80, 120))
 	d := open(t, dir, OpenOptions{})
 	cases := []struct {
@@ -458,7 +462,7 @@ func TestReplaceRangesEdges(t *testing.T) {
 				path = "patch/" + strings.ReplaceAll(c.name, " ", "-")
 				writePatch(t, dir, path, false, "", c.keys)
 			}
-			got, err := d.ReplaceRanges(ctx, c.spans, path, nil)
+			got, err := d.ReplaceSpans(ctx, c.spans, Replacement{Path: path}, nil)
 			must(t, err)
 			want := model.replace(t, c.spans, path, c.keys)
 			if e := want.entries(); !slices.Equal(e, c.want) {
@@ -469,9 +473,9 @@ func TestReplaceRangesEdges(t *testing.T) {
 	}
 }
 
-// TestReplaceRangesRepeatedKeys cuts a dataset whose groups of equal keys
+// TestReplaceSpansRepeatedKeys cuts a dataset whose groups of equal keys
 // cross pages and row groups: every cut falls on a group's first row.
-func TestReplaceRangesRepeatedKeys(t *testing.T) {
+func TestReplaceSpansRepeatedKeys(t *testing.T) {
 	var keys []string
 	for n := range 30 {
 		for range 1 + n%7 {
@@ -487,34 +491,34 @@ func TestReplaceRangesRepeatedKeys(t *testing.T) {
 		}
 		path := fmt.Sprintf("patch/r%d", i)
 		writePatch(t, dir, path, true, "", patch)
-		got, err := d.ReplaceRanges(ctx, []Span{sp}, path, nil)
+		got, err := d.ReplaceSpans(ctx, []Span{sp}, Replacement{Path: path}, nil)
 		must(t, err)
 		checkManifest(t, dir, d.Metadata(), got, model.replace(t, []Span{sp}, path, patch))
 	}
 }
 
-// TestReplaceRangesReplacesPatch replaces a range inserted by an earlier
+// TestReplaceSpansReplacesPatch replaces a range inserted by an earlier
 // replacement: the earlier patch file leaves the manifest, and the entries
 // it split join again.
-func TestReplaceRangesReplacesPatch(t *testing.T) {
+func TestReplaceSpansReplacesPatch(t *testing.T) {
 	dir, model := writeReplaceDataset(t, false, evenKeys(0, 40), evenKeys(40, 80))
 	d, err := OpenDir(ctx, dir, OpenOptions{})
 	must(t, err)
 	spans := []Span{keySpan(11, 14)}
 	writePatch(t, dir, "patch/first", false, "", []string{"k00011", "k00013"})
-	got, err := d.ReplaceRanges(ctx, spans, "patch/first", nil)
+	got, err := d.ReplaceSpans(ctx, spans, Replacement{Path: "patch/first"}, nil)
 	must(t, err)
 	model = model.replace(t, spans, "patch/first", []string{"k00011", "k00013"})
 	checkManifest(t, dir, d.Metadata(), got, model)
 	d = reopenReplaced(t, dir, d, got)
 
 	// The same span with no part: the first patch and k00012 go.
-	got, err = d.ReplaceRanges(ctx, spans, "", nil)
+	got, err = d.ReplaceSpans(ctx, spans, Replacement{}, nil)
 	must(t, err)
 	model = model.replace(t, spans, "", nil)
 	checkManifest(t, dir, d.Metadata(), got, model)
 	for _, p := range got.Parts {
-		if p.Path == "patch/first" {
+		if p.File.Path == "patch/first" {
 			t.Fatalf("the replaced patch is still named: %+v", got.Parts)
 		}
 	}
@@ -522,7 +526,7 @@ func TestReplaceRangesReplacesPatch(t *testing.T) {
 	// A span around the patch only, again with no part: part 0 joins.
 	d = reopenReplaced(t, dir, d, got)
 	writePatch(t, dir, "patch/second", false, "", []string{"k00012"})
-	got, err = d.ReplaceRanges(ctx, spans, "patch/second", nil)
+	got, err = d.ReplaceSpans(ctx, spans, Replacement{Path: "patch/second"}, nil)
 	must(t, err)
 	model = model.replace(t, spans, "patch/second", []string{"k00012"})
 	checkManifest(t, dir, d.Metadata(), got, model)
@@ -534,11 +538,11 @@ func TestReplaceRangesReplacesPatch(t *testing.T) {
 	must(t, d.Close())
 }
 
-// TestReplaceRangesSource replaces a range of a dataset opened with
+// TestReplaceSpansSource replaces a range of a dataset opened with
 // OpenDataset over an in-memory Source, at manifest.json and at a manifest
-// named by OpenOptions.Manifest: the part is opened through that Source,
+// named by OpenOptions.ManifestPath: the part is opened through that Source,
 // and the result reads back through it.
-func TestReplaceRangesSource(t *testing.T) {
+func TestReplaceSpansSource(t *testing.T) {
 	dir, model := writeReplaceDataset(t, false, evenKeys(0, 40), evenKeys(40, 80))
 	keys := []string{"k00011", "k00013"}
 	writePatch(t, dir, "patch/p.parquet", false, "", keys)
@@ -552,9 +556,9 @@ func TestReplaceRangesSource(t *testing.T) {
 	for _, name := range []string{"", "manifests/current.json"} {
 		t.Run(cmp.Or(name, ManifestName), func(t *testing.T) {
 			store := loadSliceStore(t, dir, true)
-			d, err := OpenDataset(ctx, store, OpenOptions{Manifest: name})
+			d, err := OpenDataset(ctx, store, OpenOptions{ManifestPath: name})
 			must(t, err)
-			got, err := d.ReplaceRanges(ctx, spans, "patch/p.parquet", nil)
+			got, err := d.ReplaceSpans(ctx, spans, Replacement{Path: "patch/p.parquet"}, nil)
 			must(t, err)
 			checkManifest(t, dir, d.Metadata(), got, want)
 			if n := store.partOpens()["patch/p.parquet"]; n == 0 {
@@ -565,7 +569,7 @@ func TestReplaceRangesSource(t *testing.T) {
 			next, err := MarshalManifest(got)
 			must(t, err)
 			store.objects["manifests/next.json"] = next
-			d, err = OpenDataset(ctx, store, OpenOptions{Manifest: "manifests/next.json"})
+			d, err = OpenDataset(ctx, store, OpenOptions{ManifestPath: "manifests/next.json"})
 			must(t, err)
 			must(t, d.Verify(ctx, nil))
 			scanModel(t, d, want)
@@ -574,8 +578,8 @@ func TestReplaceRangesSource(t *testing.T) {
 	}
 }
 
-// TestReplaceRangesRefused checks the requests ReplaceRanges refuses.
-func TestReplaceRangesRefused(t *testing.T) {
+// TestReplaceSpansRefused checks the requests ReplaceSpans refuses.
+func TestReplaceSpansRefused(t *testing.T) {
 	dir, _ := writeReplaceDataset(t, false, evenKeys(0, 40), evenKeys(40, 80))
 	writePatch(t, dir, "patch/ok", false, "", []string{"k00011", "k00051"})
 	writePatch(t, dir, "patch/other-schema", false, "other/v1", []string{"k00011"})
@@ -613,7 +617,7 @@ func TestReplaceRangesRefused(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := d.ReplaceRanges(ctx, c.spans, c.part, nil)
+			_, err := d.ReplaceSpans(ctx, c.spans, Replacement{Path: c.part}, nil)
 			switch {
 			case c.code != "" && RefusalCodeOf(err) != c.code:
 				t.Fatalf("got %v, want %s", err, c.code)
@@ -624,25 +628,67 @@ func TestReplaceRangesRefused(t *testing.T) {
 	}
 	// A column of another type is accepted when every file holding it is
 	// replaced.
-	got, err := d.ReplaceRanges(ctx, []Span{{}}, "patch/narrow", nil)
+	got, err := d.ReplaceSpans(ctx, []Span{{}}, Replacement{Path: "patch/narrow"}, nil)
 	must(t, err)
-	if len(got.Parts) != 1 || got.Parts[0].Path != "patch/narrow" {
+	if len(got.Parts) != 1 || got.Parts[0].File.Path != "patch/narrow" {
 		t.Fatalf("parts: %+v", got.Parts)
 	}
 	// Adjacent spans are not overlapping.
-	if _, err := d.ReplaceRanges(ctx, []Span{keySpan(10, 12), keySpan(12, 52)}, "patch/ok", nil); err != nil {
+	if _, err := d.ReplaceSpans(ctx, []Span{keySpan(10, 12), keySpan(12, 52)}, Replacement{Path: "patch/ok"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.ReplaceRanges(ctx, []Span{KeySpan([]byte("k00010")), {Start: []byte("k00010"), StartExclusive: true, End: []byte("k00052")}}, "patch/ok", nil); err != nil {
+	if _, err := d.ReplaceSpans(ctx, []Span{KeySpan([]byte("k00010")), {Start: []byte("k00010"), StartExclusive: true, End: []byte("k00052")}}, Replacement{Path: "patch/ok"}, nil); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// TestReplaceRangesReadCost checks that a replacement reads only key
+// TestReplaceSpansDigest: a Replacement's SHA256 is carried onto every
+// entry that names its file, and nothing else; a malformed one, or one
+// without a path, is an invalid request.
+func TestReplaceSpansDigest(t *testing.T) {
+	dir, _ := writeReplaceDataset(t, false, evenKeys(0, 40), evenKeys(40, 80))
+	writePatch(t, dir, "patch/p", false, "", []string{"k00011", "k00051"})
+	d := open(t, dir, OpenOptions{})
+	spans := []Span{keySpan(10, 12), keySpan(50, 52)}
+	sum := strings.Repeat("0123456789abcdef", 4)
+
+	got, err := d.ReplaceSpans(ctx, spans, Replacement{Path: "patch/p", SHA256: sum}, nil)
+	must(t, err)
+	named := 0
+	for _, p := range got.Parts {
+		switch {
+		case p.File.Path == "patch/p" && p.File.SHA256 != sum:
+			t.Errorf("entry of the replacement has sha256 %q, want %q", p.File.SHA256, sum)
+		case p.File.Path != "patch/p" && p.File.SHA256 != "":
+			t.Errorf("entry of %s has sha256 %q", p.File.Path, p.File.SHA256)
+		}
+		if p.File.Path == "patch/p" {
+			named++
+		}
+	}
+	if named != 2 {
+		t.Fatalf("%d entries name the replacement, want 2: %+v", named, got.Parts)
+	}
+	if _, err := MarshalManifest(got); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, rep := range []Replacement{
+		{Path: "patch/p", SHA256: strings.ToUpper(sum)},
+		{Path: "patch/p", SHA256: sum[:63]},
+		{SHA256: sum},
+	} {
+		if _, err := d.ReplaceSpans(ctx, spans, rep, nil); !errors.Is(err, ErrInvalidRequest) {
+			t.Errorf("%+v: got %v, want ErrInvalidRequest", rep, err)
+		}
+	}
+}
+
+// TestReplaceSpansReadCost checks that a replacement reads only key
 // pages, and few of them: per cut, the row-group first keys that route to
 // it (a binary search over each part's 125 row groups) and the key page
 // holding it, and the patch's.
-func TestReplaceRangesReadCost(t *testing.T) {
+func TestReplaceSpansReadCost(t *testing.T) {
 	keys := evenKeys(0, 8000)
 	dir, _ := writeReplaceDataset(t, false, keys[:2000], keys[2000:])
 	writePatch(t, dir, "patch/p", false, "", []string{replaceKey(2001), replaceKey(2003), replaceKey(5555)})
@@ -652,7 +698,7 @@ func TestReplaceRangesReadCost(t *testing.T) {
 
 	var st ReadStats
 	spans := []Span{keySpan(2000, 2010), keySpan(5550, 5560)}
-	_, err := d.ReplaceRanges(ctx, spans, "patch/p", &st)
+	_, err := d.ReplaceSpans(ctx, spans, Replacement{Path: "patch/p"}, &st)
 	must(t, err)
 	if st.ValuePagesDecoded != 0 || st.KeyPagesDecoded == 0 || st.KeyPagesDecoded > 32 || all.KeyPagesDecoded < 400 {
 		t.Fatalf("decoded %d key pages and %d value pages of %d key pages", st.KeyPagesDecoded, st.ValuePagesDecoded, all.KeyPagesDecoded)
@@ -663,38 +709,38 @@ func TestReplaceRangesReadCost(t *testing.T) {
 	t.Logf("decoded %d of %d key pages, %d source bytes", st.KeyPagesDecoded, all.KeyPagesDecoded, st.SourceBytes)
 }
 
-// TestReplaceRangesNamedEmptyPatch replaces spans with a named part file
+// TestReplaceSpansNamedEmptyPatch replaces spans with a named part file
 // of no rows: the spans are emptied and the part is named by no entry.
-func TestReplaceRangesNamedEmptyPatch(t *testing.T) {
+func TestReplaceSpansNamedEmptyPatch(t *testing.T) {
 	dir, model := writeReplaceDataset(t, false, evenKeys(0, 40), evenKeys(40, 80))
 	d := open(t, dir, OpenOptions{})
 	spans := []Span{keySpan(10, 20), keySpan(70, 90)}
 	writePatch(t, dir, "patch/empty", false, "", nil)
-	got, err := d.ReplaceRanges(ctx, spans, "patch/empty", nil)
+	got, err := d.ReplaceSpans(ctx, spans, Replacement{Path: "patch/empty"}, nil)
 	must(t, err)
 	checkManifest(t, dir, d.Metadata(), got, model.replace(t, spans, "patch/empty", nil))
-	if slices.ContainsFunc(got.Parts, func(p PartInfo) bool { return p.Path == "patch/empty" }) {
+	if slices.ContainsFunc(got.Parts, func(p PartEntry) bool { return p.File.Path == "patch/empty" }) {
 		t.Fatalf("the empty part is named: %+v", got.Parts)
 	}
 }
 
-// TestReplaceRangesKeepsExtensions keeps two adjacent entries of one file
+// TestReplaceSpansKeepsExtensions keeps two adjacent entries of one file
 // apart when their extensions differ, and carries each entry's extensions.
-func TestReplaceRangesKeepsExtensions(t *testing.T) {
+func TestReplaceSpansKeepsExtensions(t *testing.T) {
 	dir, _ := writeReplaceDataset(t, false, evenKeys(0, 40), evenKeys(40, 80))
 	d := open(t, dir, OpenOptions{})
 	m := Manifest{Key: d.Metadata().Key, Version: Version{0, 2}, SchemaID: d.Metadata().SchemaID}
 	whole := d.Metadata().Parts
 	first, second := whole[0], whole[0]
-	first.Rows, first.FileRows, first.MaxKey = 10, 20, []byte("k00018")
+	first.Rows, first.MaxKey = 10, []byte("k00018")
 	first.Extensions = json.RawMessage(`{"test":{"half":1}}`)
-	second.FirstRow, second.Rows, second.FileRows, second.MinKey = 10, 10, 20, []byte("k00020")
+	second.FirstRow, second.Rows, second.MinKey = 10, 10, []byte("k00020")
 	second.Extensions = json.RawMessage(`{"test":{"half":2}}`)
-	m.Parts = []PartInfo{first, second, whole[1]}
+	m.Parts = []PartEntry{first, second, whole[1]}
 	d = reopenReplaced(t, dir, d, m)
 	defer d.Close()
 
-	got, err := d.ReplaceRanges(ctx, []Span{keySpan(60, 70)}, "", nil)
+	got, err := d.ReplaceSpans(ctx, []Span{keySpan(60, 70)}, Replacement{}, nil)
 	must(t, err)
 	if len(got.Parts) != 4 {
 		t.Fatalf("parts: %+v", got.Parts)
@@ -727,10 +773,10 @@ func (s *blockingSource) Open(ctx context.Context, path string) (SourceFile, err
 	return nil, ctx.Err()
 }
 
-// TestReplaceRangesClose closes a dataset while ReplaceRanges opens the
+// TestReplaceSpansClose closes a dataset while ReplaceSpans opens the
 // part: Close ends the open and returns after it, and the replacement
 // fails with ErrClosed.
-func TestReplaceRangesClose(t *testing.T) {
+func TestReplaceSpansClose(t *testing.T) {
 	dir, _ := writeReplaceDataset(t, false, evenKeys(0, 40))
 	src := &blockingSource{Source: dirOf(t, dir), path: "patch/p", entered: make(chan struct{})}
 	d, err := OpenDataset(ctx, src, OpenOptions{})
@@ -739,7 +785,7 @@ func TestReplaceRangesClose(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		_, err := d.ReplaceRanges(caller, []Span{keySpan(10, 12)}, "patch/p", nil)
+		_, err := d.ReplaceSpans(caller, []Span{keySpan(10, 12)}, Replacement{Path: "patch/p"}, nil)
 		done <- err
 	}()
 

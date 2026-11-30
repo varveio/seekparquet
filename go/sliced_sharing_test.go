@@ -35,7 +35,7 @@ func TestSlicedEntriesShareFile(t *testing.T) {
 	for _, ranged := range []bool{false, true} {
 		t.Run(fmt.Sprintf("ranged=%v", ranged), func(t *testing.T) {
 			store := loadSliceStore(t, ds.dir, ranged)
-			d, err := OpenDataset(ctx, store, OpenOptions{Manifest: ds.manifest})
+			d, err := OpenDataset(ctx, store, OpenOptions{ManifestPath: ds.manifest})
 			must(t, err)
 			if len(store.partOpens()) != 0 {
 				t.Fatalf("opening read part files: %v", store.partOpens())
@@ -80,8 +80,8 @@ func TestSlicedEntriesShareFile(t *testing.T) {
 			file := d.r.files[0]
 			groups := 0
 			for i, info := range d.Metadata().Parts {
-				if p := d.r.parts[i]; p.dataFile != owner[info.Path] {
-					t.Fatalf("entry %d of %s does not hold its path's file state", i, info.Path)
+				if p := d.r.parts[i]; p.dataFile != owner[info.File.Path] {
+					t.Fatalf("entry %d of %s does not hold its path's file state", i, info.File.Path)
 				}
 				groups += len(d.r.parts[i].groups)
 			}
@@ -201,7 +201,7 @@ func TestSlicedReadBudget(t *testing.T) {
 	for name, op := range ops {
 		for _, ranged := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/ranged=%v", name, ranged), func(t *testing.T) {
-				sliced, err := OpenDataset(ctx, loadSliceStore(t, ds.dir, ranged), OpenOptions{Manifest: ds.manifest})
+				sliced, err := OpenDataset(ctx, loadSliceStore(t, ds.dir, ranged), OpenOptions{ManifestPath: ds.manifest})
 				must(t, err)
 				defer sliced.Close()
 				whole, err := OpenDataset(ctx, loadSliceStore(t, plainDir, ranged), OpenOptions{})
@@ -252,7 +252,7 @@ func TestUnslicedFileKeepsNoCutData(t *testing.T) {
 // that each span two key pages keeps at most two records a page.
 func TestSlicedPageLogBounded(t *testing.T) {
 	scanLog := func(ds *slicedDataset) (rows, records int) {
-		d := open(t, ds.dir, OpenOptions{Manifest: ds.manifest})
+		d := open(t, ds.dir, OpenOptions{ManifestPath: ds.manifest})
 		s := d.r.newScan(ctx, nil, new(ReadStats))
 		must(t, s.start(nil, false, nil))
 		for s.key != nil {
@@ -283,7 +283,7 @@ func TestSlicedPageLogBounded(t *testing.T) {
 		segments = append(segments, slicedSegment{groups: g[lo : lo+3], file: 0, selected: true})
 	}
 	ds := buildSlicedWith(t, true, segments, func(int) testutil.Part { return testutil.Part{PageBytes: 256} })
-	d := open(t, ds.dir, OpenOptions{Manifest: ds.manifest})
+	d := open(t, ds.dir, OpenOptions{ManifestPath: ds.manifest})
 	must(t, d.Verify(ctx, nil))
 	pages := 0
 	for i := range d.r.files[0].index {

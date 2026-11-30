@@ -42,7 +42,7 @@ type bbGeometry struct {
 
 // bbWritePart writes rows, already in key order, to root/path and returns
 // its manifest entry, whole and unsliced.
-func bbWritePart(t testing.TB, root, path string, rows []bbRow, unique bool, g bbGeometry) seekparquet.PartInfo {
+func bbWritePart(t testing.TB, root, path string, rows []bbRow, unique bool, g bbGeometry) seekparquet.PartEntry {
 	t.Helper()
 	full := filepath.Join(root, filepath.FromSlash(path))
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
@@ -74,7 +74,7 @@ func bbWritePart(t testing.TB, root, path string, rows []bbRow, unique bool, g b
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Path = path
+	p.File.Path = path
 	return p
 }
 
@@ -101,7 +101,7 @@ func bbWriteFile(t testing.TB, root, name string, raw []byte) {
 
 func bbOpen(t testing.TB, root, name string) *seekparquet.Dataset {
 	t.Helper()
-	d, err := seekparquet.OpenDir(context.Background(), root, seekparquet.OpenOptions{Manifest: name})
+	d, err := seekparquet.OpenDir(context.Background(), root, seekparquet.OpenOptions{ManifestPath: name})
 	if err != nil {
 		t.Fatalf("open %s: %v", name, err)
 	}

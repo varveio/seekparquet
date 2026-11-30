@@ -71,11 +71,11 @@ func TestColumnsAnnotated(t *testing.T) {
 	if got, err = d.Columns(ctx, 0, nil); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("after Verify: %v\n got %+v\nwant %+v", err, got, want)
 	}
-	part := filepath.Join(dir, filepath.FromSlash(d.Metadata().Parts[0].Path))
+	part := filepath.Join(dir, filepath.FromSlash(d.Metadata().Parts[0].File.Path))
 	f, err := os.Open(part)
 	must(t, err)
 	defer f.Close()
-	ft, err := InspectFooter(f, d.Metadata().Parts[0].Bytes)
+	ft, err := InspectFooter(f, d.Metadata().Parts[0].File.Bytes)
 	must(t, err)
 	if !reflect.DeepEqual(ft.Schema, want) {
 		t.Fatalf("InspectFooter:\n got %+v\nwant %+v", ft.Schema, want)
@@ -133,7 +133,7 @@ func TestColumnsGroupAnnotations(t *testing.T) {
 	f, err := os.Open(partFile(dir, 0))
 	must(t, err)
 	defer f.Close()
-	ft, err := InspectFooter(f, d.Metadata().Parts[0].Bytes)
+	ft, err := InspectFooter(f, d.Metadata().Parts[0].File.Bytes)
 	must(t, err)
 	if !reflect.DeepEqual(ft.Schema, want) {
 		t.Fatalf("InspectFooter:\n got %+v\nwant %+v", ft.Schema, want)

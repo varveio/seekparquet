@@ -23,7 +23,7 @@ type Manifest struct {
 	SchemaID string
 	// Parts are the parts in ascending key order (PART-4). Nil and empty
 	// both mean an empty dataset.
-	Parts []PartInfo
+	Parts []PartEntry
 	// Extensions is the extensions object (§3.4), nil when there is none.
 	// ParseManifest keeps it exactly as written (EXT-2).
 	Extensions json.RawMessage
@@ -33,6 +33,12 @@ type Manifest struct {
 // written, and whether the manifest has it.
 func (m Manifest) Extension(namespace string) (json.RawMessage, bool) {
 	return extension(m.Extensions, namespace)
+}
+
+// Files returns each distinct file of the manifest once, in order of first
+// appearance: the parts a dataset's size and digests are counted over.
+func (m Manifest) Files() []PartFile {
+	return files(m.Parts)
 }
 
 func extension(raw json.RawMessage, namespace string) (json.RawMessage, bool) {
@@ -97,9 +103,9 @@ func parseManifest(raw []byte, lim *Limits) (*manifest.Manifest, error) {
 
 func manifestOf(m *manifest.Manifest) Manifest {
 	out := Manifest{Key: Key{Column: m.KeyColumn, Unique: m.KeyUnique}, Version: Version(m.Version), SchemaID: m.SchemaID,
-		Parts: make([]PartInfo, len(m.Parts)), Extensions: m.Extensions}
+		Parts: make([]PartEntry, len(m.Parts)), Extensions: m.Extensions}
 	for i, p := range m.Parts {
-		out.Parts[i] = PartInfo(p)
+		out.Parts[i] = entryOf(p)
 	}
 	return out
 }
@@ -125,9 +131,8 @@ func compactExtensions(raw json.RawMessage, where string) (json.RawMessage, erro
 // specification's examples (format, format_version, draft_revision,
 // schema_id, parts, extensions, key), draft_revision only on format
 // version 0, keys in canonical standard base64 (PART-3), a part's
-// first_row and file_rows (after bytes) only when the part is sliced
-// (FileRows not 0), its sha256 only when it is set, and extensions, the
-// top-level object and each
+// first_row and file_rows (after bytes) only when the part is Sliced, its
+// sha256 only when it is set, and extensions, the top-level object and each
 // part's (after sha256), only when they are non-empty objects. Extensions
 // keep their members, their order and the spelling of every string and
 // number; only the whitespace between them is re-indented.
@@ -135,8 +140,10 @@ func compactExtensions(raw json.RawMessage, where string) (json.RawMessage, erro
 // The result is checked as ParseManifest checks a manifest, with no limit
 // on its size or its parts: m must be a manifest this package reads, or
 // MarshalManifest fails with the *RefusalError ParseManifest would give.
-// A part with FirstRow but no FileRows is refused rather than written
-// without its first row. Agreement with the part files is not checked.
+// A part whose rows FirstRow to FirstRow+Rows do not fit in File.Rows is
+// refused (PART-6): File.Rows is the file's row count on every entry,
+// including one of the whole file. Agreement with the part files is not
+// checked.
 func MarshalManifest(m Manifest) ([]byte, error) {
 	type key struct {
 		Column string `json:"column"`
@@ -165,7 +172,7 @@ func MarshalManifest(m Manifest) ([]byte, error) {
 	// encoding/json would replace invalid UTF-8 rather than refuse it.
 	text := []string{m.SchemaID, m.Key.Column}
 	for _, p := range m.Parts {
-		text = append(text, p.Path)
+		text = append(text, p.File.Path)
 	}
 	for _, s := range text {
 		if !utf8.ValidString(s) {
@@ -178,17 +185,18 @@ func MarshalManifest(m Manifest) ([]byte, error) {
 		doc.DraftRevision = &m.Version.DraftRevision
 	}
 	for i, p := range m.Parts {
-		if p.FileRows == 0 && p.FirstRow != 0 {
-			return nil, refuse(CodeInvalidManifest, "%s: part %d: first_row without file_rows (PART-6)", ManifestName, i)
+		if p.FirstRow < 0 || p.Rows > p.File.Rows-p.FirstRow {
+			return nil, refuse(CodeInvalidManifest, "%s: part %d: first_row %d + rows %d is above the file's %d rows (PART-6)",
+				ManifestName, i, p.FirstRow, p.Rows, p.File.Rows)
 		}
 		ext, err := compactExtensions(p.Extensions, fmt.Sprintf("part %d: ", i))
 		if err != nil {
 			return nil, err
 		}
-		doc.Parts[i] = part{Path: p.Path, Rows: p.Rows, Bytes: p.Bytes, SHA256: p.SHA256, Extensions: ext,
+		doc.Parts[i] = part{Path: p.File.Path, Rows: p.Rows, Bytes: p.File.Bytes, SHA256: p.File.SHA256, Extensions: ext,
 			MinKey: base64.StdEncoding.EncodeToString(p.MinKey), MaxKey: base64.StdEncoding.EncodeToString(p.MaxKey)}
-		if p.FileRows != 0 {
-			doc.Parts[i].FirstRow, doc.Parts[i].FileRows = &p.FirstRow, &p.FileRows
+		if p.Sliced() {
+			doc.Parts[i].FirstRow, doc.Parts[i].FileRows = &p.FirstRow, &p.File.Rows
 		}
 	}
 	ext, err := compactExtensions(m.Extensions, "")

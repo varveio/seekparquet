@@ -182,7 +182,7 @@ func TestMetadata(t *testing.T) {
 	d := open(t, write(t, ds), OpenOptions{})
 	m := d.Metadata()
 	if m.Version != (Version{FormatVersion: 0, DraftRevision: 1}) || m.SchemaID != "test/v2" || len(m.Parts) != 2 ||
-		string(m.Parts[0].MinKey) != "a" || string(m.Parts[1].MaxKey) != "c" || m.Parts[0].Rows != 2 || m.Parts[0].Path != testutil.PartPath(0) {
+		string(m.Parts[0].MinKey) != "a" || string(m.Parts[1].MaxKey) != "c" || m.Parts[0].Rows != 2 || m.Parts[0].File.Path != testutil.PartPath(0) {
 		t.Fatalf("%+v", m)
 	}
 	raw, ok := m.Extension("producer")

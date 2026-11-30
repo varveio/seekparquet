@@ -13,7 +13,7 @@
         {"concept": "Check every part now", "go": "Dataset.Verify", "java": "Dataset.verify", "note": "Go: Verify(ctx, stats), with a *ReadStats or nil. Java: verify(ReadOptions)."},
         {"concept": "Manifest metadata", "go": "Dataset.Metadata", "java": "Dataset.manifest"},
         {"concept": "Parse a manifest", "go": "ParseManifest", "java": "Manifest.parse"},
-        {"concept": "Dataset row total", "go": null, "java": "Dataset.rowCount", "note": "In Go, sum PartInfo.Rows over Metadata().Parts."},
+        {"concept": "Dataset row total", "go": null, "java": "Dataset.rowCount", "note": "In Go, sum PartEntry.Rows over Metadata().Parts."},
         {"concept": "A part's columns", "go": "Dataset.Columns", "java": "Dataset.columns"},
         {"concept": "Close", "go": "Dataset.Close", "java": "Dataset.close"},
         {"concept": "Supported version pairs", "go": "SupportedVersions", "java": "FormatVersion"}

@@ -26,7 +26,7 @@ import (
 type bbFixture struct {
 	root  string
 	files map[string][]bbRow
-	info  map[string]seekparquet.PartInfo
+	info  map[string]seekparquet.PartEntry
 }
 
 // bbNewFixture writes:
@@ -37,7 +37,7 @@ type bbFixture struct {
 //     4-row row groups (written for a non-unique key declaration).
 func bbNewFixture(t *testing.T) *bbFixture {
 	t.Helper()
-	f := &bbFixture{root: t.TempDir(), files: map[string][]bbRow{}, info: map[string]seekparquet.PartInfo{}}
+	f := &bbFixture{root: t.TempDir(), files: map[string][]bbRow{}, info: map[string]seekparquet.PartEntry{}}
 	var u []bbRow
 	for i := range 20 {
 		u = append(u, bbRow{Key: fmt.Sprintf("k%02d", i), N: int64(100 + i)})
@@ -77,7 +77,7 @@ func (f *bbFixture) slice(path string, first, rows int) bbEntry {
 	return bbEntry{
 		"path":           path,
 		"rows":           rows,
-		"bytes":          f.info[path].Bytes,
+		"bytes":          f.info[path].File.Bytes,
 		"first_row":      first,
 		"file_rows":      len(src),
 		"min_key_base64": base64.StdEncoding.EncodeToString([]byte(src[first].Key)),
@@ -154,7 +154,7 @@ func (f *bbFixture) rowsOf(sel ...any) []bbRow {
 func bbCheckDataset(t *testing.T, root, name string, rows []bbRow, desc string) {
 	t.Helper()
 	ctx := context.Background()
-	d, err := seekparquet.OpenDir(ctx, root, seekparquet.OpenOptions{Manifest: name})
+	d, err := seekparquet.OpenDir(ctx, root, seekparquet.OpenOptions{ManifestPath: name})
 	if err != nil {
 		t.Fatalf("%s: open: %v", desc, err)
 	}
@@ -163,7 +163,7 @@ func bbCheckDataset(t *testing.T, root, name string, rows []bbRow, desc string) 
 	if err := d.Verify(ctx, nil); err != nil {
 		t.Errorf("%s: Verify: %v", desc, err)
 	}
-	rep, err := seekparquet.ValidateDir(ctx, root, seekparquet.ValidateOptions{Manifest: name})
+	rep, err := seekparquet.ValidateDir(ctx, root, seekparquet.ValidateOptions{ManifestPath: name})
 	if err != nil {
 		t.Fatalf("%s: validate: %v", desc, err)
 	}
@@ -297,7 +297,7 @@ func TestBlackboxHandWrittenRefusedOnOpen(t *testing.T) {
 		{"negative first_row", 2, true, []bbEntry{f.slice(u, 0, 3).with("first_row", -1)}},
 		{"a range past file_rows", 2, true, []bbEntry{f.slice(u, 15, 5).with("rows", 6)}},
 		{"first_row plus rows overflows", 2, true, []bbEntry{f.slice(u, 0, 1).with("first_row", int64(1<<63-1))}},
-		{"entries of one path disagree on bytes", 2, true, []bbEntry{f.slice(u, 0, 2), f.slice(u, 5, 2).with("bytes", f.info[u].Bytes+1)}},
+		{"entries of one path disagree on bytes", 2, true, []bbEntry{f.slice(u, 0, 2), f.slice(u, 5, 2).with("bytes", f.info[u].File.Bytes+1)}},
 		{"entries of one path disagree on file_rows", 2, true, []bbEntry{f.slice(u, 0, 2), f.slice(u, 5, 2).with("file_rows", 21)}},
 		{"entries of one path disagree on sha256", 2, true, []bbEntry{f.slice(u, 0, 2).with("sha256", f.sha(u)), f.slice(u, 5, 2).with("sha256", f.sha(v))}},
 		{"sha256 present in one entry of a path only", 2, true, []bbEntry{f.slice(u, 0, 2).with("sha256", f.sha(u)), f.slice(u, 5, 2)}},
@@ -317,7 +317,7 @@ func TestBlackboxHandWrittenRefusedOnOpen(t *testing.T) {
 	} {
 		t.Run(tc.desc, func(t *testing.T) {
 			name := f.manifest(t, "m/refused.json", tc.revision, tc.unique, tc.entries...)
-			_, err := seekparquet.OpenDir(ctx, f.root, seekparquet.OpenOptions{Manifest: name})
+			_, err := seekparquet.OpenDir(ctx, f.root, seekparquet.OpenOptions{ManifestPath: name})
 			if code := seekparquet.RefusalCodeOf(err); code != seekparquet.CodeInvalidManifest {
 				t.Errorf("open: code %q (%v), want invalid_manifest", code, err)
 			}
@@ -326,7 +326,7 @@ func TestBlackboxHandWrittenRefusedOnOpen(t *testing.T) {
 			if code := seekparquet.RefusalCodeOf(err); code != seekparquet.CodeInvalidManifest {
 				t.Errorf("ParseManifest: code %q (%v), want invalid_manifest", code, err)
 			}
-			rep, err := seekparquet.ValidateDir(ctx, f.root, seekparquet.ValidateOptions{Level: seekparquet.LevelStructural, Manifest: name})
+			rep, err := seekparquet.ValidateDir(ctx, f.root, seekparquet.ValidateOptions{Level: seekparquet.LevelStructural, ManifestPath: name})
 			if err != nil {
 				t.Fatalf("validate: %v", err)
 			}
@@ -365,7 +365,7 @@ func TestBlackboxHandWrittenRefusedOnRead(t *testing.T) {
 	} {
 		t.Run(tc.desc, func(t *testing.T) {
 			name := f.manifest(t, "m/read.json", 2, tc.unique, tc.entries...)
-			d, err := seekparquet.OpenDir(ctx, f.root, seekparquet.OpenOptions{Manifest: name})
+			d, err := seekparquet.OpenDir(ctx, f.root, seekparquet.OpenOptions{ManifestPath: name})
 			if err != nil {
 				t.Fatalf("open: %v (the fault is in the part, opening reads no part)", err)
 			}
@@ -376,7 +376,7 @@ func TestBlackboxHandWrittenRefusedOnRead(t *testing.T) {
 			} else if err == nil {
 				t.Logf("full scan returned the entry's rows without checking the key after its end (CHECK-2 permits this)")
 			}
-			d2, err := seekparquet.OpenDir(ctx, f.root, seekparquet.OpenOptions{Manifest: name})
+			d2, err := seekparquet.OpenDir(ctx, f.root, seekparquet.OpenOptions{ManifestPath: name})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -384,7 +384,7 @@ func TestBlackboxHandWrittenRefusedOnRead(t *testing.T) {
 			if code := seekparquet.RefusalCodeOf(d2.Verify(ctx, nil)); code != tc.code {
 				t.Errorf("Verify: code %q, want %s", code, tc.code)
 			}
-			rep, err := seekparquet.ValidateDir(ctx, f.root, seekparquet.ValidateOptions{Level: seekparquet.LevelProfile, Manifest: name})
+			rep, err := seekparquet.ValidateDir(ctx, f.root, seekparquet.ValidateOptions{Level: seekparquet.LevelProfile, ManifestPath: name})
 			if err != nil {
 				t.Fatalf("validate: %v", err)
 			}
@@ -400,10 +400,10 @@ func TestBlackboxHandWrittenRefusedOnRead(t *testing.T) {
 	}
 }
 
-// TestBlackboxReplaceRangesRequests checks the requests ReplaceRanges must
+// TestBlackboxReplaceSpansRequests checks the requests ReplaceSpans must
 // refuse as invalid (its documentation), and that a refused request leaves
 // the dataset readable.
-func TestBlackboxReplaceRangesRequests(t *testing.T) {
+func TestBlackboxReplaceSpansRequests(t *testing.T) {
 	f := bbNewFixture(t)
 	ctx := context.Background()
 	name := f.manifest(t, "m/base.json", 1, true, f.whole("data/u.parquet"))
@@ -424,7 +424,7 @@ func TestBlackboxReplaceRangesRequests(t *testing.T) {
 		{"an invalid part path", []seekparquet.Span{{}}, "../v.parquet"},
 	} {
 		t.Run(tc.desc, func(t *testing.T) {
-			_, err := d.ReplaceRanges(ctx, tc.spans, tc.part, nil)
+			_, err := d.ReplaceSpans(ctx, tc.spans, seekparquet.Replacement{Path: tc.part}, nil)
 			if !errors.Is(err, seekparquet.ErrInvalidRequest) {
 				t.Errorf("err %v, want ErrInvalidRequest", err)
 			}
@@ -432,7 +432,7 @@ func TestBlackboxReplaceRangesRequests(t *testing.T) {
 	}
 	// A valid request after the refusals: two spans, rows inserted where
 	// there were none and where there were.
-	m, err := d.ReplaceRanges(ctx, []seekparquet.Span{seekparquet.PrefixSpan([]byte("k05")), {Start: []byte("k12"), End: []byte("k13")}}, part, nil)
+	m, err := d.ReplaceSpans(ctx, []seekparquet.Span{seekparquet.PrefixSpan([]byte("k05")), {Start: []byte("k12"), End: []byte("k13")}}, seekparquet.Replacement{Path: part}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

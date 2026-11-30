@@ -21,17 +21,17 @@ import (
 // for none: a scan of every row, Verify, and validation.
 func slicedOutcomes(t *testing.T, ds *slicedDataset, name string) (scan, verify, validate RefusalCode) {
 	t.Helper()
-	d := open(t, ds.dir, OpenOptions{Manifest: name})
+	d := open(t, ds.dir, OpenOptions{ManifestPath: name})
 	err := d.Scan(ctx, Query{}, nil, func(*Batch) error { return nil })
 	if scan = RefusalCodeOf(err); err != nil && scan == "" {
 		t.Fatalf("scan: %v", err)
 	}
-	d = open(t, ds.dir, OpenOptions{Manifest: name})
+	d = open(t, ds.dir, OpenOptions{ManifestPath: name})
 	err = d.Verify(ctx, nil)
 	if verify = RefusalCodeOf(err); err != nil && verify == "" {
 		t.Fatalf("verify: %v", err)
 	}
-	report, err := ValidateDir(ctx, ds.dir, ValidateOptions{Manifest: name})
+	report, err := ValidateDir(ctx, ds.dir, ValidateOptions{ManifestPath: name})
 	must(t, err)
 	for _, lr := range report.Levels {
 		if lr.Result == ResultIncomplete && lr.Err != nil {
@@ -94,7 +94,7 @@ func TestSlicedGroupCutRefused(t *testing.T) {
 	n := int64(len(rows))
 
 	// The key pages of the file, to place cuts inside one and between two.
-	d := open(t, ds.dir, OpenOptions{Manifest: ds.manifest})
+	d := open(t, ds.dir, OpenOptions{ManifestPath: ds.manifest})
 	must(t, d.Verify(ctx, nil))
 	pageStart := map[int64]bool{}
 	file := d.r.files[0]
@@ -154,7 +154,7 @@ func TestSlicedFileRowsRefused(t *testing.T) {
 			part["file_rows"] = len(ds.files[0]) + 1
 		}
 	})
-	d := open(t, ds.dir, OpenOptions{Manifest: name})
+	d := open(t, ds.dir, OpenOptions{ManifestPath: name})
 	if _, err := d.Get(ctx, g[70][0].Key, nil); RefusalCodeOf(err) != CodePartMismatch {
 		t.Fatalf("a read of a file with another row count: %v, want part_mismatch", err)
 	}
@@ -166,19 +166,19 @@ func TestSlicedFileRowsRefused(t *testing.T) {
 	}
 }
 
-// TestSlicedManifestOption opens the manifest OpenOptions.Manifest names,
+// TestSlicedManifestOption opens the manifest OpenOptions.ManifestPath names,
 // and refuses a path that a part path could not be.
 func TestSlicedManifestOption(t *testing.T) {
 	dir := write(t, testutil.Dataset{Parts: []testutil.Part{{Rows: testutil.Rows("a", "b", "c")}}})
 	for _, name := range []string{"/manifest.json", "../manifest.json", "a//b.json", "a/./b.json", `a\b.json`} {
-		if _, err := OpenDir(ctx, dir, OpenOptions{Manifest: name}); !errors.Is(err, ErrInvalidRequest) {
+		if _, err := OpenDir(ctx, dir, OpenOptions{ManifestPath: name}); !errors.Is(err, ErrInvalidRequest) {
 			t.Fatalf("Manifest %q: %v, want an invalid request", name, err)
 		}
 	}
-	if _, err := OpenDir(ctx, dir, OpenOptions{Manifest: "other/manifest.json"}); RefusalCodeOf(err) != CodeNoManifest {
+	if _, err := OpenDir(ctx, dir, OpenOptions{ManifestPath: "other/manifest.json"}); RefusalCodeOf(err) != CodeNoManifest {
 		t.Fatalf("a manifest that does not exist: %v, want no_manifest", err)
 	}
-	d := open(t, dir, OpenOptions{Manifest: ManifestName})
+	d := open(t, dir, OpenOptions{ManifestPath: ManifestName})
 	rows, err := d.Rows(ctx, Query{Limit: 10}, nil)
 	must(t, err)
 	if len(rows) != 3 {
@@ -269,7 +269,7 @@ func TestSlicedFoldChecksProjectedKeyPage(t *testing.T) {
 		Merge: func(into, from *[]string) { *into = append(*into, *from...) },
 	}
 	fold := func(t *testing.T, name string) ([]FoldResult[[]string], error) {
-		d := open(t, ds.dir, OpenOptions{Manifest: name})
+		d := open(t, ds.dir, OpenOptions{ManifestPath: name})
 		// Planning counts the rows from the footer, without a key page.
 		var st ReadStats
 		plan, err := d.Plan(ctx, []Selection{{}}, nil, &st)
@@ -315,7 +315,7 @@ func TestSlicedPageChecksEveryEntryOnIt(t *testing.T) {
 	ds := slicedFile(t, true, 1<<20, "a", "b", "c", "d")
 	entries := []slicedEntry{{first: 0, rows: 1}, {first: 3, rows: 1, start: 1}}
 	first := func(t *testing.T, name string) ([]Row, error) {
-		return open(t, ds.dir, OpenOptions{Manifest: name}).Rows(ctx, Query{Limit: 1}, nil)
+		return open(t, ds.dir, OpenOptions{ManifestPath: name}).Rows(ctx, Query{Limit: 1}, nil)
 	}
 
 	ds.writeManifest(t, "manifests/valid.json", entries)
@@ -346,7 +346,7 @@ func TestSlicedVerifyChecksNeighbourPage(t *testing.T) {
 	ds := slicedFile(t, true, 1, "a", "c")
 	name := "manifests/first.json"
 	ds.writeManifest(t, name, []slicedEntry{{first: 0, rows: 1}})
-	d := open(t, ds.dir, OpenOptions{Manifest: name})
+	d := open(t, ds.dir, OpenOptions{ManifestPath: name})
 	must(t, d.Verify(ctx, nil))
 	if pages := len(d.r.files[0].index[0].Load().pages); pages != 2 {
 		t.Fatalf("the fixture has %d key pages, want one for each key", pages)
@@ -358,7 +358,7 @@ func TestSlicedVerifyChecksNeighbourPage(t *testing.T) {
 		ci.MinValues[1], ci.MaxValues[1] = []byte("a"), []byte("b")
 	})
 	ds.writeManifest(t, name, []slicedEntry{{first: 0, rows: 1}})
-	if err := open(t, ds.dir, OpenOptions{Manifest: name}).Verify(ctx, nil); RefusalCodeOf(err) != CodeInvalidPageIndex {
+	if err := open(t, ds.dir, OpenOptions{ManifestPath: name}).Verify(ctx, nil); RefusalCodeOf(err) != CodeInvalidPageIndex {
 		t.Fatalf("Verify: %v, want invalid_page_index from the page after the entry", err)
 	}
 }
