@@ -259,18 +259,19 @@ fewer or smaller reads, and that a reader may ignore.
   read.
 - <a id="commit-3"></a>[COMMIT-3] A snapshot (§2.1) describes one immutable dataset. A dataset changes only by publishing a new
   snapshot (SNAPSHOT-5); no published manifest or part is rewritten (COMMIT-2).
-- <a id="snapshot-5"></a>[SNAPSHOT-5] A writer publishes a later snapshot in this order. First, every part it names is durable,
-  complete and immutable (COMMIT-1). Second, the manifest is installed at `manifests/<digest>.json` atomically
-  and complete, never replacing a file already there: on a file system, a complete temporary file made
-  durable, installed under the final name by an operation that fails when the name exists, and the directory
-  entry made durable; on an object store, a write of the whole object that is conditional on its absence. A
-  reader that opens a snapshot by digest therefore never observes a partial manifest. A file already at that
-  name is reused only when the SHA-256 of its bytes is the name. Third, `CURRENT` is replaced atomically, so
-  that a reader observes the old `CURRENT` or the new one and never a partial one: on a file system, a
-  complete temporary file made durable, renamed over `CURRENT`, and the directory made durable; on an object
-  store, a replacement of the whole object, which the store MUST make atomic. The storage MUST also make the
-  writes of the first two steps visible to every reader that can observe the new `CURRENT`: wherever a reader
-  can read `CURRENT` naming `B`, it can read `B` and every part `B` names.
+- <a id="snapshot-5"></a>[SNAPSHOT-5] A writer publishes a later snapshot in this order. First, every part it
+  names is durable, complete and immutable (COMMIT-1). Second, the manifest is installed at
+  `manifests/<digest>.json` atomically and complete, never replacing a file already there: on a file system, a
+  complete temporary file made durable, installed under the final name by an operation that fails when the name
+  exists, and the directory entry made durable; on an object store, a write of the whole object that is
+  conditional on its absence. A reader that opens a snapshot by digest therefore never observes a partial
+  manifest. A file already at that name is reused only when the SHA-256 of its bytes is the name. Third,
+  `CURRENT` is replaced atomically, so that a reader observes the old `CURRENT` or the new one and never a
+  partial one: on a file system, a complete temporary file made durable, renamed over `CURRENT`, and the
+  directory made durable; on an object store, a replacement of the whole object, which the store MUST make
+  atomic. The storage MUST also make these writes visible in this order: wherever a reader can read
+  `manifests/<digest>.json`, through `CURRENT` or by digest, it can read every part that manifest names, and
+  wherever it can read `CURRENT` naming `B`, it can read `B`.
 - <a id="snapshot-6"></a>[SNAPSHOT-6] Each publication states what it expects `CURRENT` to be: absent, or naming one digest.
   These are different expectations: after a return to the first snapshot, `CURRENT` names a copy of
   `manifest.json`, and a writer that expected no `CURRENT` loses its comparison. A writer MUST NOT replace
@@ -284,12 +285,12 @@ fewer or smaller reads, and that a reader may ignore.
   behind the catalog, after a crash between the two, but never naming a snapshot that is not durable.
 - <a id="snapshot-7"></a>[SNAPSHOT-7] `manifest.json` and every part it names are kept for the lifetime of the dataset root.
   Readers MAY rely on this.
-- <a id="snapshot-8"></a>[SNAPSHOT-8] Keeping every snapshot conforms, and is the simple policy when readers are not tracked.
-  A writer that removes snapshots MUST keep the snapshot `CURRENT` names, every snapshot a reader may still be
-  reading (a reader that has read `CURRENT` included; how it knows which those are is its own business, as for
-  COMMIT-2), and every part a remaining manifest names; it MUST coordinate removal with publication
-  (SNAPSHOT-5, SNAPSHOT-6) and with opens by digest; and it MUST make a manifest's removal durable before it
-  removes a part that only that manifest named. A replacement of `CURRENT` whose directory was not made
+- <a id="snapshot-8"></a>[SNAPSHOT-8] Keeping every snapshot conforms, and is the simple policy when readers are
+  not tracked. A writer that removes snapshots MUST keep the snapshot `CURRENT` names, every snapshot a reader
+  may still be reading (a reader that has read `CURRENT` included; how it knows which those are is its own
+  business, as for COMMIT-2), and every part a remaining manifest names; it MUST coordinate removal with
+  publication (SNAPSHOT-5, SNAPSHOT-6) and with opens by digest; and it MUST remove a part only after the
+  removal of every manifest that names it is durable. A replacement of `CURRENT` whose directory was not made
   durable does not yet allow the previous snapshot to be removed.
 
 A dataset is an immutable snapshot of live records: every row is a live record. When `key.unique` is

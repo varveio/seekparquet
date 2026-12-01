@@ -417,9 +417,9 @@ No case. writer's choice: not a reader obligation.
 
 ## LIST-8
 
-- Evidence: 50 positive, 0 negative.
+- Evidence: 51 positive, 0 negative.
 - Core: `list/delimiter/root`, `list/delimiter/a-slash`, `list/delimiter/a-slash-slash`, `list/delimiter/slash`, `list/delimiter/ff-delim-xff` and 7 more
-- Generated: `list/bounds-and-after` (5), `list/delimiter-semantics` (8), `list/other-datasets` (6), `list/part-extensions` (1), `list/sliced` (3), `pagination/list-scenario` (9), `pagination/sliced` (1), `projection/lz4-raw` (1), `repeated/pagination` (4)
+- Generated: `list/bounds-and-after` (5), `list/delimiter-semantics` (8), `list/other-datasets` (6), `list/part-extensions` (1), `list/sliced` (3), `pagination/list-scenario` (9), `pagination/sliced` (1), `projection/lz4-raw` (1), `repeated/pagination` (4), `snapshots/current` (1)
 
 ## LIST-7
 

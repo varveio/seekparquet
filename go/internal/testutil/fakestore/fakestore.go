@@ -333,6 +333,9 @@ var ErrObjectChanged = errors.New("fakestore: object changed")
 // ErrTooLarge reports a whole-object read of an object beyond its limit.
 var ErrTooLarge = errors.New("fakestore: object too large")
 
+// errNotRegular reports a CURRENT on disk that is not a regular file.
+var errNotRegular = errors.New("fakestore: not a regular file")
+
 // SizeMismatchError reports a sized open whose object, found by its first
 // read, has another size.
 type SizeMismatchError struct {
@@ -367,7 +370,9 @@ type File struct {
 
 // Open opens the object at name. With Options.MetadataOnOpen it makes one
 // Metadata request, which can fail (or hang) as injected; a missing
-// object's error wraps fs.ErrNotExist.
+// object's error wraps fs.ErrNotExist. On disk, a path that is not a
+// regular file is reported as missing, except CURRENT, whose error then
+// does not wrap fs.ErrNotExist.
 func (s *Source) Open(ctx context.Context, name string) (*File, error) {
 	if !fs.ValidPath(name) {
 		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
@@ -390,7 +395,13 @@ func (s *Source) Open(ctx context.Context, name string) (*File, error) {
 			return nil, errors.Join(err, f.Close())
 		}
 		if !info.Mode().IsRegular() {
-			return nil, errors.Join(&fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}, f.Close())
+			err := fs.ErrNotExist
+			if name == "CURRENT" {
+				// Something exists there: a reader must not take it for a
+				// root without CURRENT (SNAPSHOT-3).
+				err = errNotRegular
+			}
+			return nil, errors.Join(&fs.PathError{Op: "open", Path: name, Err: err}, f.Close())
 		}
 		file.f, file.size = f, info.Size()
 	} else {

@@ -431,8 +431,9 @@ What the reader does:
   again to read a newer one.
 - A malformed `CURRENT` is refused with `invalid_current`, a snapshot that does not exist with
   `missing_manifest`, and one whose bytes do not match its name with `manifest_mismatch`. None of them falls
-  back to `manifest.json`, which may be an old snapshot. An error reading `CURRENT` from storage is returned as
-  it is; a custom `Source` must report a file that does not exist with an error that wraps `fs.ErrNotExist`.
+  back to `manifest.json`, which may be an old snapshot; nor does a directory named `CURRENT`. An error reading
+  `CURRENT` from storage is returned as it is; a custom `Source` must report a file that does not exist with an
+  error that wraps `fs.ErrNotExist`, and only then.
 - `OpenOptions.SnapshotDigest` opens one snapshot by its digest, without reading `CURRENT`.
   `Metadata.ManifestSHA256` is the digest of whatever manifest was opened. The first snapshot has a digest
   but no file under `manifests/`: open it with `ManifestPath: seekparquet.ManifestName`.
@@ -444,8 +445,9 @@ What the writer must do, beyond the example:
   digest, and compares and replaces it in one step: a conditional create, then conditional replacements on an
   object store, or a lock around both ([SNAPSHOT-6](../../spec/format-1.md#snapshot-6)). Reading `CURRENT`
   and then writing it unconditionally can lose a snapshot.
-- On an object store, the store must replace `CURRENT` atomically, and a reader that sees the new `CURRENT`
-  must be able to read the snapshot and its parts.
+- On an object store, the store must replace `CURRENT` atomically. A reader that can read a snapshot, through
+  `CURRENT` or by its digest, must be able to read every part it names, and one that sees the new `CURRENT`
+  must be able to read the snapshot.
 - Keep `manifest.json` and its parts. Keeping every snapshot is the simple policy; to remove one, follow
   [SNAPSHOT-8](../../spec/format-1.md#snapshot-8).
 

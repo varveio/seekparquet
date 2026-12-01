@@ -160,7 +160,9 @@ def groups(Group, oracle, run, rq_range, rq_list):
                                      "readers without it.")
     req = ["snapshots"]
     g.fam("current", "a root read at its current snapshot: the one CURRENT names, or manifest.json without CURRENT")
-    for cid, request in (("range", rq_range()), ("list", rq_list())):
+    # The listing is under logs/, whose rows differ between the first snapshot and B: at the root both list
+    # only logs/ and zz/, which would not tell them apart.
+    for cid, request in (("range", rq_range()), ("list", rq_list(prefix=b"logs/"))):
         g.add(f"current/{cid}", ["SNAPSHOT-1", "SNAPSHOT-2", "SNAPSHOT-3", "LAYOUT-1", "LAYOUT-2"],
               "datasets/snapshots", run(later, request), request=request, requires=req,
               desc="CURRENT names B (data/b.parquet and data/c.parquet). Part paths are relative to the root: "
@@ -170,8 +172,10 @@ def groups(Group, oracle, run, rq_range, rq_list):
           run(first, rq_range()), request=rq_range(), requires=req,
           desc="Without CURRENT the current snapshot is manifest.json, though manifests/ holds later snapshots.")
     g.fam("by-digest", "a snapshot named by digest (SNAPSHOT-4), whatever CURRENT names")
-    g.add("by-digest/current", ["SNAPSHOT-4"], "datasets/snapshots", run(later, rq_range()), request=rq_range(),
-          requires=req, snapshot=digests["later"], desc="B by its digest, the snapshot CURRENT also names.")
+    g.add("by-digest/no-current", ["SNAPSHOT-4"], "datasets/snapshots-no-current", run(later, rq_range()),
+          request=rq_range(), requires=req, snapshot=digests["later"],
+          desc="B by its digest, in the root without CURRENT, whose current snapshot is manifest.json: a reader "
+               "that ignores the snapshot member returns the first snapshot's rows.")
     g.add("by-digest/sliced", ["SNAPSHOT-4", "SNAPSHOT-1", "PART-6"], "datasets/snapshots",
           run(sliced, rq_range()), request=rq_range(), requires=req, snapshot=digests["sliced"],
           desc="C by its digest: sliced entries of data/a.parquet, a part of the first snapshot, around "

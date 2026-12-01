@@ -88,7 +88,8 @@
         "SNAPSHOT-2",
         "SNAPSHOT-3",
         "LAYOUT-1",
-        "LAYOUT-2"
+        "LAYOUT-2",
+        "LIST-8"
       ],
       "requires": [
         "snapshots"
@@ -96,6 +97,7 @@
       "dataset": "datasets/snapshots",
       "request": {
         "op": "list",
+        "prefix_base64": "bG9ncy8=",
         "delimiter_base64": "Lw==",
         "limit": 100000
       },
@@ -104,11 +106,15 @@
         "entries": [
           {
             "kind": "prefix",
-            "key_base64": "bG9ncy8="
+            "key_base64": "bG9ncy8wMy8="
           },
           {
             "kind": "prefix",
-            "key_base64": "enov"
+            "key_base64": "bG9ncy8wNy8=",
+            "exact": {
+              "offset": 0,
+              "values": []
+            }
           }
         ]
       }
@@ -335,8 +341,8 @@
       }
     },
     {
-      "id": "snapshots/by-digest/current",
-      "description": "B by its digest, the snapshot CURRENT also names.",
+      "id": "snapshots/by-digest/no-current",
+      "description": "B by its digest, in the root without CURRENT, whose current snapshot is manifest.json: a reader that ignores the snapshot member returns the first snapshot's rows.",
       "family": "snapshots/by-digest",
       "requirements": [
         "SNAPSHOT-4"
@@ -344,7 +350,7 @@
       "requires": [
         "snapshots"
       ],
-      "dataset": "datasets/snapshots",
+      "dataset": "datasets/snapshots-no-current",
       "snapshot": "a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3",
       "request": {
         "op": "range",

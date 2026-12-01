@@ -84,8 +84,10 @@ type SourceFile interface {
 //
 // Open returns an error that wraps fs.ErrNotExist when the file does not
 // exist, and should honour ctx. Only such an error tells OpenDataset that
-// the root has no CURRENT, so that it opens manifest.json (SNAPSHOT-3): any
-// other error opening CURRENT fails the open. The returned file must be
+// the root has no CURRENT, so that it opens manifest.json (SNAPSHOT-3): a
+// Source must report something at CURRENT that is not a file, such as a
+// directory, as another error, which fails the open, and any error from
+// reading CURRENT's bytes fails it too. The returned file must be
 // safe for concurrent ReadAt calls and must read the same bytes until it is
 // closed: a remote source binds it to one stored object (one version or
 // generation) across all its range requests and retries. It may implement

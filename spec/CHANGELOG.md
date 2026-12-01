@@ -49,7 +49,8 @@ Draft revision 2 is [proposal 0002](proposals/0002-row-range-entries.md), row-ra
 - §4: COMMIT-1 speaks of `manifest.json`, and COMMIT-3 no longer leaves several versions outside the draft.
   SNAPSHOT-5 (install a snapshot atomically without replacing a file, then replace `CURRENT` atomically, with
   ordered visibility), SNAPSHOT-6 (a publication expects no `CURRENT` or one digest, compared and replaced in
-  one step), SNAPSHOT-7 and SNAPSHOT-8 (removal is optional, coordinated, and durable before parts go) are new.
+  one step), SNAPSHOT-7 and SNAPSHOT-8 (removal is optional and coordinated, and a part goes only after every
+  manifest that names it is durably removed) are new.
 - Three refusal codes, all detected on open: `invalid_current`, `missing_manifest` and `manifest_mismatch`. A
   reader that does not implement snapshots never reports them.
 - The conformance suite moves to revision `0.1.0-draft.7` (`conformance/suite.json`, pinned in

@@ -14,7 +14,7 @@ Reads snapshots of a dataset ([proposal 0003](../spec/proposals/0003-snapshots.m
 root's `CURRENT` to its current snapshot.
 
 Supports format_version 0, draft revisions 1 and 2; passed conformance 0.1.0-draft.7 (`content_sha256`
-`95008a31df5a3532c6c1fd445668d9803a878208734b578447b1c518f23cbcd6`); qualified reader, validator-structural,
+`e11da814336a82d9c0ddd380c52b98e6ab1204bbafdeed6f8d9969619298ddc1`); qualified reader, validator-structural,
 validator-profile, validator-full, validator-digest: 2120 cases passed, 0 failed, 1 skipped (the case for
 adapters without snapshots), with the optional `verify`, `planning` and `snapshots` capabilities.
 
@@ -43,7 +43,9 @@ adapters without snapshots), with the optional `verify`, `planning` and `snapsho
   snapshot by digest; a malformed digest, or a digest with `ManifestPath`, is `ErrInvalidRequest` before any
   I/O. `Metadata.ManifestSHA256` is the SHA-256 of the manifest opened, `manifest.json` included.
   `CurrentName` and `SnapshotPath` name the files. New refusal codes `CodeInvalidCurrent`,
-  `CodeMissingManifest` and `CodeManifestMismatch`; none falls back to `manifest.json`.
+  `CodeMissingManifest` and `CodeManifestMismatch`; none falls back to `manifest.json`. In a local directory,
+  a `CURRENT` that is not a regular file is `invalid_current`; an error reading `CURRENT`'s bytes is the
+  storage's, never a refusal.
 
 ### Changed
 

@@ -94,7 +94,10 @@ func resolve(ctx context.Context, src Source, sel selection) (selection, error) 
 func readCurrent(ctx context.Context, src Source) (string, bool, error) {
 	f, err := src.Open(ctx, CurrentName)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) && !errors.Is(err, ErrObjectChanged) {
+		switch {
+		case errors.Is(err, errCurrentNotFile):
+			return "", false, refuse(CodeInvalidCurrent, "%s is not a regular file", CurrentName)
+		case errors.Is(err, fs.ErrNotExist) && !errors.Is(err, ErrObjectChanged):
 			return "", false, nil
 		}
 		return "", false, err
@@ -105,7 +108,9 @@ func readCurrent(ctx context.Context, src Source) (string, bool, error) {
 		return "", false, refuse(CodeInvalidCurrent, "%s is %d bytes, not %d", CurrentName, size, currentSize)
 	}
 	raw := make([]byte, currentSize)
-	at := storageReader{r: bind(ctx, f), op: operationOf(ctx), name: CurrentName}
+	// A failure to read the bytes is the storage's, never a refusal of a
+	// part, whatever it wraps.
+	at := storageReader{r: bind(ctx, f), op: operationOf(ctx), name: CurrentName, unclassified: true}
 	if err := at.readFull(raw, 0); err != nil {
 		return "", false, fmt.Errorf("read %s: %w", CurrentName, err)
 	}

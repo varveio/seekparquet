@@ -8,6 +8,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -371,4 +373,65 @@ func TestReplaceSpansOnCurrentSnapshot(t *testing.T) {
 	next := open(t, r.dir, OpenOptions{})
 	must(t, next.Verify(ctx, nil))
 	scanModel(t, next, want)
+}
+
+// TestSnapshotCurrentNotAFile checks that a directory at CURRENT is
+// refused as invalid_current by an open and by validation, never taken for
+// a root without CURRENT, though a valid manifest.json is beside it.
+func TestSnapshotCurrentNotAFile(t *testing.T) {
+	r := newSnapshotRoot(t)
+	must(t, os.Mkdir(filepath.Join(r.dir, CurrentName), 0o755))
+
+	if _, err := OpenDir(ctx, r.dir, OpenOptions{}); RefusalCodeOf(err) != CodeInvalidCurrent {
+		t.Fatalf("open: got %v, want invalid_current", err)
+	}
+	for _, level := range []ValidationLevel{LevelStructural, LevelDigest} {
+		report, err := ValidateDir(ctx, r.dir, ValidateOptions{Level: level})
+		must(t, err)
+		if lr, _ := report.Level(level); lr.Result != ResultFailed || lr.Failure.Code != CodeInvalidCurrent {
+			t.Fatalf("%s validation: got %s %+v, want failed invalid_current", level, lr.Result, lr.Failure)
+		}
+	}
+}
+
+// brokenCurrent is a Source whose CURRENT opens, 65 bytes long, and fails
+// every read with err.
+type brokenCurrent struct {
+	Source
+	err error
+}
+
+func (s brokenCurrent) Open(ctx context.Context, path string) (SourceFile, error) {
+	if path == CurrentName {
+		return brokenFile{s.err}, nil
+	}
+	return s.Source.Open(ctx, path)
+}
+
+type brokenFile struct{ err error }
+
+func (f brokenFile) ReadAt([]byte, int64) (int, error) { return 0, f.err }
+func (f brokenFile) Size() int64                       { return currentSize }
+func (f brokenFile) Close() error                      { return nil }
+
+// TestSnapshotCurrentReadError checks that a failure reading CURRENT's
+// bytes, once it opened, is the storage's error, returned as it is and
+// leaving validation incomplete, though it wraps fs.ErrNotExist: never a
+// refusal of a part, nor the absence of CURRENT.
+func TestSnapshotCurrentReadError(t *testing.T) {
+	r := newSnapshotRoot(t)
+	backend := errors.New("backend unavailable")
+	src := brokenCurrent{Source: dirOf(t, r.dir), err: fmt.Errorf("read: %w", errors.Join(backend, fs.ErrNotExist))}
+
+	_, err := OpenDataset(ctx, src, OpenOptions{})
+	if !errors.Is(err, backend) || RefusalCodeOf(err) != "" {
+		t.Fatalf("open: got %v (code %q), want the storage error", err, RefusalCodeOf(err))
+	}
+	for _, level := range []ValidationLevel{LevelStructural, LevelDigest} {
+		report, err := Validate(ctx, src, ValidateOptions{Level: level})
+		must(t, err)
+		if lr, _ := report.Level(level); lr.Result != ResultIncomplete || !errors.Is(lr.Err, backend) {
+			t.Fatalf("%s validation: got %s %+v, want incomplete with the storage error", level, lr.Result, lr.Failure)
+		}
+	}
 }
