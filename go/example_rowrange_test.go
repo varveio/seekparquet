@@ -167,7 +167,7 @@ func ExampleDataset_ReplaceSpans() {
 	var st seekparquet.ReadStats
 	m, err := d.ReplaceSpans(ctx,
 		[]seekparquet.Span{seekparquet.PrefixSpan([]byte("logs/2026/03/"))},
-		seekparquet.Replacement{Path: part.File.Path, SHA256: part.File.SHA256},
+		[]seekparquet.Replacement{{Path: part.File.Path, SHA256: part.File.SHA256}},
 		&st)
 	if err != nil {
 		log.Fatal(err)
@@ -201,7 +201,7 @@ func ExampleOpenOptions_manifestPath() {
 	}
 	defer d.Close()
 	m, err := d.ReplaceSpans(ctx, []seekparquet.Span{seekparquet.PrefixSpan([]byte("logs/2026/03/"))},
-		seekparquet.Replacement{Path: part.File.Path, SHA256: part.File.SHA256}, nil)
+		[]seekparquet.Replacement{{Path: part.File.Path, SHA256: part.File.SHA256}}, nil)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -263,8 +263,8 @@ func ExampleOpenOptions_manifestPath() {
 	//   logs/2026/04/a.gz size=1
 }
 
-// Replace a single key, several spans at once, and delete a span with the
-// zero Replacement.
+// Replace a single key, several spans with one file, one span with several
+// files, and delete a span with no files.
 func ExampleDataset_ReplaceSpans_spans() {
 	ctx := context.Background()
 	dir, root, remove := newLogs()
@@ -286,7 +286,7 @@ func ExampleDataset_ReplaceSpans_spans() {
 		log.Fatal(err)
 	}
 	m, err := d.ReplaceSpans(ctx, []seekparquet.Span{seekparquet.KeySpan([]byte("logs/2026/03/b.gz"))},
-		seekparquet.Replacement{Path: one.File.Path}, nil)
+		[]seekparquet.Replacement{{Path: one.File.Path}}, nil)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -302,16 +302,34 @@ func ExampleDataset_ReplaceSpans_spans() {
 	m, err = d.ReplaceSpans(ctx, []seekparquet.Span{
 		seekparquet.PrefixSpan([]byte("logs/2026/02/")),
 		seekparquet.PrefixSpan([]byte("logs/2026/04/")),
-	}, seekparquet.Replacement{Path: two.File.Path}, nil)
+	}, []seekparquet.Replacement{{Path: two.File.Path}}, nil)
 	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println("two spans:")
 	show(m)
 
-	// The zero Replacement deletes the rows of the spans.
+	// Several files, in ascending key order and not overlapping, as a
+	// writer that cuts its output into parts of a bounded size writes them:
+	// the files hold the new rows of one span in turn.
+	first, err := writeLogPart(root, "data/replace-00003.parquet", 2, "logs/2026/03/a.gz", "logs/2026/03/b.gz")
+	if err != nil {
+		log.Fatal(err)
+	}
+	second, err := writeLogPart(root, "data/replace-00004.parquet", 2, "logs/2026/03/c.gz", "logs/2026/03/d.gz")
+	if err != nil {
+		log.Fatal(err)
+	}
 	m, err = d.ReplaceSpans(ctx, []seekparquet.Span{seekparquet.PrefixSpan([]byte("logs/2026/03/"))},
-		seekparquet.Replacement{}, nil)
+		[]seekparquet.Replacement{{Path: first.File.Path}, {Path: second.File.Path}}, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("two files:")
+	show(m)
+
+	// No files: the rows of the spans are deleted.
+	m, err = d.ReplaceSpans(ctx, []seekparquet.Span{seekparquet.PrefixSpan([]byte("logs/2026/03/"))}, nil, nil)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -326,6 +344,11 @@ func ExampleDataset_ReplaceSpans_spans() {
 	//   data/replace-00002.parquet rows 0 to 1: logs/2026/02/a.gz to logs/2026/02/a.gz
 	//   data/part-00000.parquet rows 1 to 3: logs/2026/03/a.gz to logs/2026/03/b.gz
 	//   data/replace-00002.parquet rows 1 to 2: logs/2026/04/b.gz to logs/2026/04/b.gz
+	// two files:
+	//   data/part-00000.parquet rows 0 to 1: logs/2026/02/a.gz to logs/2026/02/a.gz
+	//   data/replace-00003.parquet rows 0 to 2: logs/2026/03/a.gz to logs/2026/03/b.gz
+	//   data/replace-00004.parquet rows 0 to 2: logs/2026/03/c.gz to logs/2026/03/d.gz
+	//   data/part-00000.parquet rows 3 to 4: logs/2026/04/a.gz to logs/2026/04/a.gz
 	// deleted:
 	//   data/part-00000.parquet rows 0 to 1: logs/2026/02/a.gz to logs/2026/02/a.gz
 	//   data/part-00000.parquet rows 3 to 4: logs/2026/04/a.gz to logs/2026/04/a.gz
@@ -347,7 +370,7 @@ func ExampleManifest_Files() {
 	}
 	defer d.Close()
 	m, err := d.ReplaceSpans(ctx, []seekparquet.Span{seekparquet.PrefixSpan([]byte("logs/2026/03/"))},
-		seekparquet.Replacement{Path: part.File.Path}, nil)
+		[]seekparquet.Replacement{{Path: part.File.Path}}, nil)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -384,11 +407,11 @@ func ExampleDataset_ReplaceSpans_refused() {
 	march := []seekparquet.Span{seekparquet.PrefixSpan([]byte("logs/2026/03/"))}
 
 	// A row of the file, logs/2026/05/a.gz, lies outside every span.
-	_, err = d.ReplaceSpans(ctx, march, seekparquet.Replacement{Path: part.File.Path}, nil)
+	_, err = d.ReplaceSpans(ctx, march, []seekparquet.Replacement{{Path: part.File.Path}}, nil)
 	fmt.Println("row outside the spans:", errors.Is(err, seekparquet.ErrInvalidRequest))
 
 	// The manifest names the file in an entry outside the spans.
-	_, err = d.ReplaceSpans(ctx, march, seekparquet.Replacement{Path: "data/part-00000.parquet"}, nil)
+	_, err = d.ReplaceSpans(ctx, march, []seekparquet.Replacement{{Path: "data/part-00000.parquet"}}, nil)
 	fmt.Println("file named outside the spans:", errors.Is(err, seekparquet.ErrInvalidRequest))
 
 	// The file stores size as INT32; the part the result keeps, as INT64.
@@ -402,7 +425,7 @@ func ExampleDataset_ReplaceSpans_refused() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	_, err = d.ReplaceSpans(ctx, march, seekparquet.Replacement{Path: narrow.File.Path}, nil)
+	_, err = d.ReplaceSpans(ctx, march, []seekparquet.Replacement{{Path: narrow.File.Path}}, nil)
 	fmt.Println("another column type:", seekparquet.RefusalCodeOf(err))
 	// Output:
 	// row outside the spans: true

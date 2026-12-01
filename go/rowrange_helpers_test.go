@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -548,26 +549,34 @@ func inSpan(sp Span, key string) bool {
 }
 
 // replace returns the model with the rows of each span replaced by the
-// rows of the part at path, keys sorted; every key must lie in a span.
+// rows of the part at path, keys sorted, or by none when path is empty;
+// every key must lie in a span.
 func (m *replaceModel) replace(t testing.TB, spans []Span, path string, keys []string) *replaceModel {
 	t.Helper()
-	out := &replaceModel{fileRows: map[string]int64{}}
-	for f, n := range m.fileRows {
-		out.fileRows[f] = n
+	if path == "" {
+		return m.replaceFiles(t, spans, nil)
 	}
+	return m.replaceFiles(t, spans, []patchFile{{path, keys}})
+}
+
+// replaceFiles returns the model with the rows of each span replaced by
+// the rows of files, in key order; every key must lie in a span.
+func (m *replaceModel) replaceFiles(t testing.TB, spans []Span, files []patchFile) *replaceModel {
+	t.Helper()
+	out := &replaceModel{fileRows: maps.Clone(m.fileRows)}
 	for _, r := range m.rows {
 		if !slices.ContainsFunc(spans, func(sp Span) bool { return inSpan(sp, r.key) }) {
 			out.rows = append(out.rows, r)
 		}
 	}
-	for i, k := range keys {
-		if !slices.ContainsFunc(spans, func(sp Span) bool { return inSpan(sp, k) }) {
-			t.Fatalf("model: patch key %q lies in no span", k)
+	for _, f := range files {
+		for i, k := range f.keys {
+			if !slices.ContainsFunc(spans, func(sp Span) bool { return inSpan(sp, k) }) {
+				t.Fatalf("model: patch key %q lies in no span", k)
+			}
+			out.rows = append(out.rows, modelRow{k, f.path, int64(i)})
 		}
-		out.rows = append(out.rows, modelRow{k, path, int64(i)})
-	}
-	if path != "" {
-		out.fileRows[path] = int64(len(keys))
+		out.fileRows[f.path] = int64(len(f.keys))
 	}
 	slices.SortStableFunc(out.rows, func(a, b modelRow) int { return strings.Compare(a.key, b.key) })
 	return out

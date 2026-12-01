@@ -136,7 +136,7 @@ A dash means the language has no counterpart. Names are checked against the code
 | Publish a part durably | `local.PublishPart` | — |  |
 | Commit a manifest | `local.Commit` | — |  |
 | Encode a manifest | `MarshalManifest` | — |  |
-| Replace key spans with the rows of a part file | `Dataset.ReplaceSpans` | — | Returns a draft revision 2 manifest when an entry is sliced; Java reads draft revision 1 only. |
+| Replace key spans with the rows of part files | `Dataset.ReplaceSpans` | — | Returns a draft revision 2 manifest when an entry is sliced; Java reads draft revision 1 only. |
 | The part file that replaces the spans | `Replacement` | — |  |
 | Validate a manifest at another path | `ValidateOptions.ManifestPath` | — |  |
 | Validate a local directory | `ValidateDir` | — |  |

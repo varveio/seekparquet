@@ -226,7 +226,7 @@ type Dataset struct {
 	meta Metadata
 	r    *reader
 	// src is the Source the dataset was opened from, which ReplaceSpans
-	// opens its part through. The caller owns it.
+	// opens its replacement files through. The caller owns it.
 	src Source
 }
 

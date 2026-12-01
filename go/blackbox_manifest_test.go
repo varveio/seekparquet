@@ -410,12 +410,12 @@ func TestBlackboxReplaceSpansRequests(t *testing.T) {
 	// A part of keys k05a, k05b, k12a: k12a lies outside the span.
 	part := "data/v.parquet"
 	outside := []seekparquet.Span{seekparquet.PrefixSpan([]byte("k05"))}
-	if _, err := d.ReplaceSpans(ctx, outside, seekparquet.Replacement{Path: part}, nil); !errors.Is(err, seekparquet.ErrInvalidRequest) {
+	if _, err := d.ReplaceSpans(ctx, outside, []seekparquet.Replacement{{Path: part}}, nil); !errors.Is(err, seekparquet.ErrInvalidRequest) {
 		t.Fatalf("a part row outside every span: %v, want ErrInvalidRequest", err)
 	}
 	// A part the manifest names may replace the rows of all its entries,
 	// itself among them: the entry comes back as it was.
-	same, err := d.ReplaceSpans(ctx, []seekparquet.Span{{}}, seekparquet.Replacement{Path: "data/u.parquet"}, nil)
+	same, err := d.ReplaceSpans(ctx, []seekparquet.Span{{}}, []seekparquet.Replacement{{Path: "data/u.parquet"}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -424,7 +424,7 @@ func TestBlackboxReplaceSpansRequests(t *testing.T) {
 	}
 	// A valid request after the refusals: two spans, rows inserted where
 	// there were none and where there were.
-	m, err := d.ReplaceSpans(ctx, []seekparquet.Span{seekparquet.PrefixSpan([]byte("k05")), {Start: []byte("k12"), End: []byte("k13")}}, seekparquet.Replacement{Path: part}, nil)
+	m, err := d.ReplaceSpans(ctx, []seekparquet.Span{seekparquet.PrefixSpan([]byte("k05")), {Start: []byte("k12"), End: []byte("k13")}}, []seekparquet.Replacement{{Path: part}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

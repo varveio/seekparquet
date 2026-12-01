@@ -27,9 +27,11 @@ validator-profile, validator-full, validator-digest: 2083 cases passed, 0 failed
 - `OpenOptions.ManifestPath` and `ValidateOptions.ManifestPath` open or validate the manifest at another path
   under the root; empty means `manifest.json`. A `ManifestReader` reads `manifest.json` only.
 - `Dataset.ReplaceSpans` returns the dataset's manifest with the rows of each key span replaced by the rows of
-  one part file in that span, named by a `Replacement` with an optional digest it carries onto the file's
-  entries. It reads the part's footer and key pages, no value page, and writes nothing: store the result with
-  `MarshalManifest`.
+  part files in that span, each named by a `Replacement` with an optional digest it carries onto the file's
+  entries. The files are in ascending key order and do not overlap: one file may hold rows of several spans,
+  and the rows of one span may lie in several files, as a writer that cuts its output into several part
+  files writes them. No files empties the spans. It reads the files' footers and key pages, one file open at a
+  time, no value page, and writes nothing: store the result with `MarshalManifest`.
 
 ### Fixed
 
