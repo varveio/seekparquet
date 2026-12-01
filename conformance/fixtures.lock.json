@@ -7,7 +7,7 @@
     "requirements": "generators/requirements.txt"
   },
   "reproducibility": "Byte-reproducible with the pinned pyarrow on Python 3.13: generators/check_reproducible.py regenerates everything in a temporary directory and compares it with the checked-in files (pyarrow 26.0.1 footers carry no timestamps). If a future writer is not byte-reproducible, the checked-in bytes stay authoritative and STRUCTURE.txt must remain identical.",
-  "total_bytes": 1054448,
+  "total_bytes": 1170595,
   "largest_file_bytes": 9285,
   "datasets": [
     {
@@ -7436,6 +7436,908 @@
           "sha256": "666bff1d75756aeb5cb30d079867cd5a6f691fa367e8d80782ae4d27fb91ff01",
           "producer": "generators/mutate_metadata.py",
           "provenance": "mutated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "snapshots",
+      "dir": "datasets/snapshots",
+      "valid": true,
+      "description": "A first snapshot (manifest.json: data/a.parquet and data/c.parquet, draft revision 1), later snapshots B (data/b.parquet and data/c.parquet, draft revision 1) and C (sliced entries of data/a.parquet around data/b.parquet, draft revision 2), and CURRENT naming B. Decoys at manifests/data/b.parquet and manifests/data/c.parquet are copies of data/a.parquet. manifests/7def2e70c17cb3808e9a055726f5674cc06d0ef330f170c16ab18e32a9c238ef.json holds B's bytes, which do not hash to its name; CURRENT does not name it.",
+      "provenance": "generated",
+      "producer": "generators/snapshots.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "CURRENT: written by generators/snapshots.py",
+        "manifest.json: written by generators/snapshots.py",
+        "manifests/7def2e70c17cb3808e9a055726f5674cc06d0ef330f170c16ab18e32a9c238ef.json: written by generators/snapshots.py",
+        "manifests/a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3.json: written by generators/snapshots.py",
+        "manifests/b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca.json: written by generators/snapshots.py"
+      ],
+      "files": [
+        {
+          "path": "datasets/snapshots/CURRENT",
+          "bytes": 65,
+          "sha256": "ad15aa98d785d963255864277d18231149b4158254fb783afe36bf79fd2ab4d1",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/snapshots/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/a.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/snapshots/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/b.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/snapshots/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/c.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/snapshots/manifest.json",
+          "bytes": 514,
+          "sha256": "fd786bbf51103ef8474a77784d9f3d55b48141be29d4e2b41b21b2c318d66a7d",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/snapshots/manifests/7def2e70c17cb3808e9a055726f5674cc06d0ef330f170c16ab18e32a9c238ef.json",
+          "bytes": 509,
+          "sha256": "a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/snapshots/manifests/a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3.json",
+          "bytes": 509,
+          "sha256": "a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/snapshots/manifests/b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca.json",
+          "bytes": 1450,
+          "sha256": "b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/snapshots/manifests/data/b.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/a.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/snapshots/manifests/data/c.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/a.parquet)",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "snapshots-no-current",
+      "dir": "datasets/snapshots-no-current",
+      "valid": true,
+      "description": "The first snapshot and the later snapshots B and C of datasets/snapshots, without CURRENT: the current snapshot is manifest.json.",
+      "provenance": "generated",
+      "producer": "generators/snapshots.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "manifest.json: written by generators/snapshots.py",
+        "manifests/a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3.json: written by generators/snapshots.py",
+        "manifests/b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca.json: written by generators/snapshots.py"
+      ],
+      "files": [
+        {
+          "path": "datasets/snapshots-no-current/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/a.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/snapshots-no-current/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/b.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/snapshots-no-current/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/c.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/snapshots-no-current/manifest.json",
+          "bytes": 514,
+          "sha256": "fd786bbf51103ef8474a77784d9f3d55b48141be29d4e2b41b21b2c318d66a7d",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/snapshots-no-current/manifests/a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3.json",
+          "bytes": 509,
+          "sha256": "a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/snapshots-no-current/manifests/b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca.json",
+          "bytes": 1450,
+          "sha256": "b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "snapshot-current-uppercase",
+      "dir": "datasets/invalid/snapshot-current-uppercase",
+      "valid": false,
+      "description": "CURRENT names B in uppercase hexadecimal digits. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "provenance": "generated",
+      "producer": "generators/snapshots.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "CURRENT: written by generators/snapshots.py",
+        "manifest.json: written by generators/snapshots.py",
+        "manifests/a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3.json: written by generators/snapshots.py",
+        "manifests/b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca.json: written by generators/snapshots.py"
+      ],
+      "snapshot_fault": "invalid_current",
+      "files": [
+        {
+          "path": "datasets/invalid/snapshot-current-uppercase/CURRENT",
+          "bytes": 65,
+          "sha256": "9e5fae7201af2dd49f63984fb0fa73b6674bfa5a663d3643f542355c1c57cd48",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-uppercase/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/a.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-uppercase/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/b.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-uppercase/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/c.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-uppercase/manifest.json",
+          "bytes": 514,
+          "sha256": "fd786bbf51103ef8474a77784d9f3d55b48141be29d4e2b41b21b2c318d66a7d",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-uppercase/manifests/a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3.json",
+          "bytes": 509,
+          "sha256": "a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-uppercase/manifests/b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca.json",
+          "bytes": 1450,
+          "sha256": "b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "snapshot-current-no-line-feed",
+      "dir": "datasets/invalid/snapshot-current-no-line-feed",
+      "valid": false,
+      "description": "CURRENT is B's 64 digits without the line feed. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "provenance": "generated",
+      "producer": "generators/snapshots.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "CURRENT: written by generators/snapshots.py",
+        "manifest.json: written by generators/snapshots.py",
+        "manifests/a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3.json: written by generators/snapshots.py",
+        "manifests/b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca.json: written by generators/snapshots.py"
+      ],
+      "snapshot_fault": "invalid_current",
+      "files": [
+        {
+          "path": "datasets/invalid/snapshot-current-no-line-feed/CURRENT",
+          "bytes": 64,
+          "sha256": "088d463d10720c906149999f64bc39878fac0a9c7aedf05fa19629d827ca322b",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-no-line-feed/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/a.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-no-line-feed/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/b.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-no-line-feed/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/c.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-no-line-feed/manifest.json",
+          "bytes": 514,
+          "sha256": "fd786bbf51103ef8474a77784d9f3d55b48141be29d4e2b41b21b2c318d66a7d",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-no-line-feed/manifests/a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3.json",
+          "bytes": 509,
+          "sha256": "a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-no-line-feed/manifests/b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca.json",
+          "bytes": 1450,
+          "sha256": "b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "snapshot-current-carriage-return",
+      "dir": "datasets/invalid/snapshot-current-carriage-return",
+      "valid": false,
+      "description": "CURRENT is B's digits, a carriage return and a line feed. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "provenance": "generated",
+      "producer": "generators/snapshots.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "CURRENT: written by generators/snapshots.py",
+        "manifest.json: written by generators/snapshots.py",
+        "manifests/a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3.json: written by generators/snapshots.py",
+        "manifests/b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca.json: written by generators/snapshots.py"
+      ],
+      "snapshot_fault": "invalid_current",
+      "files": [
+        {
+          "path": "datasets/invalid/snapshot-current-carriage-return/CURRENT",
+          "bytes": 66,
+          "sha256": "8ff8e78be00dbbcbe3dd4aca2badd0985981f600bb03f4a4d3accd4a96ef177f",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-carriage-return/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/a.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-carriage-return/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/b.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-carriage-return/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/c.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-carriage-return/manifest.json",
+          "bytes": 514,
+          "sha256": "fd786bbf51103ef8474a77784d9f3d55b48141be29d4e2b41b21b2c318d66a7d",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-carriage-return/manifests/a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3.json",
+          "bytes": 509,
+          "sha256": "a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-carriage-return/manifests/b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca.json",
+          "bytes": 1450,
+          "sha256": "b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "snapshot-current-63-digits",
+      "dir": "datasets/invalid/snapshot-current-63-digits",
+      "valid": false,
+      "description": "CURRENT holds 63 digits and a line feed. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "provenance": "generated",
+      "producer": "generators/snapshots.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "CURRENT: written by generators/snapshots.py",
+        "manifest.json: written by generators/snapshots.py",
+        "manifests/a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3.json: written by generators/snapshots.py",
+        "manifests/b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca.json: written by generators/snapshots.py"
+      ],
+      "snapshot_fault": "invalid_current",
+      "files": [
+        {
+          "path": "datasets/invalid/snapshot-current-63-digits/CURRENT",
+          "bytes": 64,
+          "sha256": "f41ea6e4466d3e92bfe82158f3ae57f900883555e6bb436cf17cd70fa016dc44",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-63-digits/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/a.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-63-digits/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/b.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-63-digits/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/c.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-63-digits/manifest.json",
+          "bytes": 514,
+          "sha256": "fd786bbf51103ef8474a77784d9f3d55b48141be29d4e2b41b21b2c318d66a7d",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-63-digits/manifests/a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3.json",
+          "bytes": 509,
+          "sha256": "a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-63-digits/manifests/b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca.json",
+          "bytes": 1450,
+          "sha256": "b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "snapshot-current-65-digits",
+      "dir": "datasets/invalid/snapshot-current-65-digits",
+      "valid": false,
+      "description": "CURRENT holds 65 digits and a line feed. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "provenance": "generated",
+      "producer": "generators/snapshots.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "CURRENT: written by generators/snapshots.py",
+        "manifest.json: written by generators/snapshots.py",
+        "manifests/a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3.json: written by generators/snapshots.py",
+        "manifests/b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca.json: written by generators/snapshots.py"
+      ],
+      "snapshot_fault": "invalid_current",
+      "files": [
+        {
+          "path": "datasets/invalid/snapshot-current-65-digits/CURRENT",
+          "bytes": 66,
+          "sha256": "6d2706881133d3ddfd7826711dc2730e1f6b5f47e45389a61dba2895cec3d695",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-65-digits/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/a.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-65-digits/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/b.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-65-digits/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/c.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-65-digits/manifest.json",
+          "bytes": 514,
+          "sha256": "fd786bbf51103ef8474a77784d9f3d55b48141be29d4e2b41b21b2c318d66a7d",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-65-digits/manifests/a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3.json",
+          "bytes": 509,
+          "sha256": "a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-65-digits/manifests/b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca.json",
+          "bytes": 1450,
+          "sha256": "b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "snapshot-current-empty",
+      "dir": "datasets/invalid/snapshot-current-empty",
+      "valid": false,
+      "description": "CURRENT is empty. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "provenance": "generated",
+      "producer": "generators/snapshots.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "CURRENT: written by generators/snapshots.py",
+        "manifest.json: written by generators/snapshots.py",
+        "manifests/a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3.json: written by generators/snapshots.py",
+        "manifests/b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca.json: written by generators/snapshots.py"
+      ],
+      "snapshot_fault": "invalid_current",
+      "files": [
+        {
+          "path": "datasets/invalid/snapshot-current-empty/CURRENT",
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-empty/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/a.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-empty/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/b.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-empty/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/c.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-empty/manifest.json",
+          "bytes": 514,
+          "sha256": "fd786bbf51103ef8474a77784d9f3d55b48141be29d4e2b41b21b2c318d66a7d",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-empty/manifests/a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3.json",
+          "bytes": 509,
+          "sha256": "a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-empty/manifests/b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca.json",
+          "bytes": 1450,
+          "sha256": "b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "snapshot-current-trailing-byte",
+      "dir": "datasets/invalid/snapshot-current-trailing-byte",
+      "valid": false,
+      "description": "CURRENT is B's digits and a line feed, then a second line feed. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "provenance": "generated",
+      "producer": "generators/snapshots.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "CURRENT: written by generators/snapshots.py",
+        "manifest.json: written by generators/snapshots.py",
+        "manifests/a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3.json: written by generators/snapshots.py",
+        "manifests/b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca.json: written by generators/snapshots.py"
+      ],
+      "snapshot_fault": "invalid_current",
+      "files": [
+        {
+          "path": "datasets/invalid/snapshot-current-trailing-byte/CURRENT",
+          "bytes": 66,
+          "sha256": "cf3976dc2502a6913ddfe260b5507833eb4ff3814f7aa88650e3c9279e87a2bc",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-trailing-byte/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/a.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-trailing-byte/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/b.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-trailing-byte/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/c.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-trailing-byte/manifest.json",
+          "bytes": 514,
+          "sha256": "fd786bbf51103ef8474a77784d9f3d55b48141be29d4e2b41b21b2c318d66a7d",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-trailing-byte/manifests/a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3.json",
+          "bytes": 509,
+          "sha256": "a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-trailing-byte/manifests/b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca.json",
+          "bytes": 1450,
+          "sha256": "b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "snapshot-current-missing",
+      "dir": "datasets/invalid/snapshot-current-missing",
+      "valid": false,
+      "description": "CURRENT names 7def2e70c17cb3808e9a055726f5674cc06d0ef330f170c16ab18e32a9c238ef, which no file under manifests/ has. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "provenance": "generated",
+      "producer": "generators/snapshots.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "CURRENT: written by generators/snapshots.py",
+        "manifest.json: written by generators/snapshots.py",
+        "manifests/a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3.json: written by generators/snapshots.py",
+        "manifests/b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca.json: written by generators/snapshots.py"
+      ],
+      "snapshot_fault": "missing_manifest",
+      "files": [
+        {
+          "path": "datasets/invalid/snapshot-current-missing/CURRENT",
+          "bytes": 65,
+          "sha256": "5516fc25537e7479849c64efc3b35f0d562c627e8a0a4f098da11dd683e699be",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-missing/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/a.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-missing/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/b.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-missing/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/c.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-missing/manifest.json",
+          "bytes": 514,
+          "sha256": "fd786bbf51103ef8474a77784d9f3d55b48141be29d4e2b41b21b2c318d66a7d",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-missing/manifests/a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3.json",
+          "bytes": 509,
+          "sha256": "a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-current-missing/manifests/b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca.json",
+          "bytes": 1450,
+          "sha256": "b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "snapshot-digest-byte-changed",
+      "dir": "datasets/invalid/snapshot-digest-byte-changed",
+      "valid": false,
+      "description": "CURRENT names B, whose file has one byte changed ('seekparquet' becomes 'Seekparquet'), so its bytes do not hash to its name. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "provenance": "generated",
+      "producer": "generators/snapshots.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "CURRENT: written by generators/snapshots.py",
+        "manifest.json: written by generators/snapshots.py",
+        "manifests/a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3.json: written by generators/snapshots.py",
+        "manifests/b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca.json: written by generators/snapshots.py"
+      ],
+      "snapshot_fault": "manifest_mismatch",
+      "files": [
+        {
+          "path": "datasets/invalid/snapshot-digest-byte-changed/CURRENT",
+          "bytes": 65,
+          "sha256": "ad15aa98d785d963255864277d18231149b4158254fb783afe36bf79fd2ab4d1",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-digest-byte-changed/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/a.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-digest-byte-changed/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/b.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-digest-byte-changed/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/c.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-digest-byte-changed/manifest.json",
+          "bytes": 514,
+          "sha256": "fd786bbf51103ef8474a77784d9f3d55b48141be29d4e2b41b21b2c318d66a7d",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-digest-byte-changed/manifests/a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3.json",
+          "bytes": 509,
+          "sha256": "a217d6cfa719e9f72973a5c82e394f76137da5dcd7a77e5c88d20d49d1ef0f76",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-digest-byte-changed/manifests/b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca.json",
+          "bytes": 1450,
+          "sha256": "b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        }
+      ]
+    },
+    {
+      "name": "snapshot-digest-line-feed-added",
+      "dir": "datasets/invalid/snapshot-digest-line-feed-added",
+      "valid": false,
+      "description": "CURRENT names B, whose file has a line feed added at its end. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "provenance": "generated",
+      "producer": "generators/snapshots.py",
+      "derived_from": "datasets/sliced-entries",
+      "changes": [
+        "CURRENT: written by generators/snapshots.py",
+        "manifest.json: written by generators/snapshots.py",
+        "manifests/a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3.json: written by generators/snapshots.py",
+        "manifests/b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca.json: written by generators/snapshots.py"
+      ],
+      "snapshot_fault": "manifest_mismatch",
+      "files": [
+        {
+          "path": "datasets/invalid/snapshot-digest-line-feed-added/CURRENT",
+          "bytes": 65,
+          "sha256": "ad15aa98d785d963255864277d18231149b4158254fb783afe36bf79fd2ab4d1",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-digest-line-feed-added/data/a.parquet",
+          "bytes": 3685,
+          "sha256": "b20f2a2e360ced4ae718e2e46b1e21d835a71aab24e72a5d00603b3193b6ab8b",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/a.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-digest-line-feed-added/data/b.parquet",
+          "bytes": 1443,
+          "sha256": "7d097c17b56c375baeca6046ec80c90378108ef68bce7ff17afc7816561ce0ea",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/b.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-digest-line-feed-added/data/c.parquet",
+          "bytes": 1367,
+          "sha256": "969b4f3c4c14a7a4b5097bebf9d319276a7b3efa963a5d8281c8aa3960fe1fb6",
+          "producer": "pyarrow 26.0.1",
+          "provenance": "native (copied unchanged from datasets/sliced-entries/data/c.parquet)",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-digest-line-feed-added/manifest.json",
+          "bytes": 514,
+          "sha256": "fd786bbf51103ef8474a77784d9f3d55b48141be29d4e2b41b21b2c318d66a7d",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-digest-line-feed-added/manifests/a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3.json",
+          "bytes": 510,
+          "sha256": "15606a5cb0e06671d44e33de46271dc003dd50b705f55b5f56751a4c5a17d173",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
+          "command": "python generators/regenerate.py"
+        },
+        {
+          "path": "datasets/invalid/snapshot-digest-line-feed-added/manifests/b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca.json",
+          "bytes": 1450,
+          "sha256": "b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca",
+          "producer": "generators/snapshots.py",
+          "provenance": "generated",
           "command": "python generators/regenerate.py"
         }
       ]

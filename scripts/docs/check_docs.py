@@ -29,7 +29,7 @@ REF_LINK = re.compile(r'^\s*\[[^\]]+\]:\s*(\S+)', re.M)
 ANCHOR = re.compile(r'<a\s+(?:id|name)="([^"]+)"', re.I)
 HEADING = re.compile(r'^(#{1,6})\s+(.*?)\s*#*\s*$')
 REQ_DEF = re.compile(r'^- (?:<a id="([^"]+)"></a>)?\[([A-Z]+-[0-9]+)\]', re.M)
-REQ_ID = re.compile(r'\b([A-Z]{2,7})-([0-9]+)\b')
+REQ_ID = re.compile(r'\b([A-Z]{2,8})-([0-9]+)\b')
 
 
 def markdown_files(root=ROOT):

@@ -14,7 +14,8 @@ tag has been cut.
 
 ## Draft revision 2 (unreleased)
 
-Draft revision 2 is [proposal 0002](proposals/0002-row-range-entries.md), row-range entries. Files carry
+Draft revision 2 is [proposal 0002](proposals/0002-row-range-entries.md), row-range entries, and
+[proposal 0003](proposals/0003-snapshots.md), snapshots of a dataset. Files with sliced entries carry
 `format_version` 0, `draft_revision` 2. It is a superset of draft revision 1 (VER-3).
 
 - §3.3: a part entry may carry `first_row` and `file_rows` and so select a contiguous range of its file's
@@ -33,16 +34,30 @@ Draft revision 2 is [proposal 0002](proposals/0002-row-range-entries.md), row-ra
   bounds and PART-8.
 - VER-3: draft revision 2 is draft revision 1 plus sliced entries; a writer SHOULD write draft revision 1
   when no entry is sliced. No draft revision 1 file becomes invalid and no query result changes for a
-  manifest without sliced entries. No new refusal code.
+  manifest without sliced entries. Sliced entries add no refusal code.
 - VAL-2 and the §8 `digest` row: the digest level compares each part file's `sha256` once, however many
   entries name the file, and counts files (the protocol's `checked`). PART-8: profile validation must refuse a
   cut inside a group of equal keys; an explicit verification (CHECK-3) may. Editorial: no valid file, query
   result or refusal changes.
-- The conformance suite moves to revision `0.1.0-draft.6` (`conformance/suite.json`, pinned in
-  `spec/status.json`), to be tagged `conformance/v0.1.0-draft.6` through the release process (RELEASING.md).
+- §2.1, new: a dataset root may hold later snapshots, each an immutable manifest at
+  `manifests/<sha256>.json` named by the SHA-256 of its bytes, and a file `CURRENT` that holds the current
+  snapshot's digest and a line feed (SNAPSHOT-1, SNAPSHOT-2). `manifest.json` is the first snapshot and is kept,
+  with its parts, for the root's lifetime (SNAPSHOT-7). A reader that implements snapshots reads `CURRENT` once
+  per open, checks the digest, and never falls back to `manifest.json` (SNAPSHOT-3); it may open a snapshot by
+  digest (SNAPSHOT-4). A reader that does not reads `manifest.json`. LAYOUT-1 says which snapshot a reader
+  reads. Snapshots add no manifest member and no stamp: snapshot discovery is a reader capability.
+- §4: COMMIT-1 speaks of `manifest.json`, and COMMIT-3 no longer leaves several versions outside the draft.
+  SNAPSHOT-5 (install a snapshot atomically without replacing a file, then replace `CURRENT` atomically, with
+  ordered visibility), SNAPSHOT-6 (a publication expects no `CURRENT` or one digest, compared and replaced in
+  one step), SNAPSHOT-7 and SNAPSHOT-8 (removal is optional, coordinated, and durable before parts go) are new.
+- Three refusal codes, all detected on open: `invalid_current`, `missing_manifest` and `manifest_mismatch`. A
+  reader that does not implement snapshots never reports them.
+- The conformance suite moves to revision `0.1.0-draft.7` (`conformance/suite.json`, pinned in
+  `spec/status.json`), to be tagged `conformance/v0.1.0-draft.7` through the release process (RELEASING.md).
   It covers draft revision 2 with sliced-entry datasets and faults; draft revision 2 is optional for an
-  implementation, which otherwise must refuse those datasets with `unsupported_version`. `spec/status.json`
-  records draft revision 2.
+  implementation, which otherwise must refuse those datasets with `unsupported_version`. It covers snapshots
+  with roots whose cases require the optional reader capability `snapshots`, and one case, for adapters
+  without it, that reads the first snapshot. `spec/status.json` records draft revision 2.
 
 ## Draft revision 1 (released 2026-11-15)
 

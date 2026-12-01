@@ -28,7 +28,8 @@ sys.path.insert(0, str(HERE))
 import oracle  # noqa: E402
 from common import b64d, b64e, dumps, load_rows, write_text  # noqa: E402
 
-SUITE_REVISION = "0.1.0-draft.6"
+SUITE_REVISION = "0.1.0-draft.7"
+import snapshots  # noqa: E402
 from rulings import NAMES as RULING_DATASETS
 
 GENERATOR = "generators/make_cases.py"
@@ -38,7 +39,7 @@ RENAMED = {"truncated-bounds": "binary-bounds-truncated-16-byte",
 # Valid datasets with nested or repeated columns (projection fixtures): a validator that does not support
 # such columns reports the full level incomplete (VAL-1), so full validation accepts complete or incomplete.
 NESTED_COLUMNS = {"projection": "meta (struct) and tags (list)", "key-legacy-utf8": "meta (struct) and tags (list)"}
-GROUP_ORDER = ["rulings", "open", "range", "prefix", "list", "pagination", "projection", "planning", "requests", "refusals-open",
+GROUP_ORDER = ["rulings", "open", "snapshots", "snapshots-validate", "range", "prefix", "list", "pagination", "projection", "planning", "requests", "refusals-open",
                "refusals-read", "validate-structural", "validate-profile", "validate-full", "validate-digest"]
 # Datasets that use optional features (outside ENC-1): a reader may support them or answer unsupported, but only
 # for a request that needs them.
@@ -68,9 +69,9 @@ REMOVED = {
 }
 
 
-def optional_version(dataset_dir):
+def optional_version(dataset_dir, manifest_name="manifest.json"):
     """The optional version pair (versions.optional in capabilities.json) that a dataset's manifest declares, or
-    None. A case on such a dataset carries it as its version: an adapter that does not declare the pair in hello
+    None. manifest_name is the manifest a case opens, under the root (case_version). A case on such a dataset carries it as its version: an adapter that does not declare the pair in hello
     is checked to refuse the dataset with unsupported_version instead (VER-1). A manifest that is not a JSON
     object with unique members, or that declares another pair, gives None: every adapter runs its cases."""
     caps = json.loads((CONF / "capabilities.json").read_text(encoding="utf-8"))
@@ -81,13 +82,27 @@ def optional_version(dataset_dir):
             raise ValueError("duplicate member")
         return dict(pairs)
     try:
-        m = json.loads((Path(dataset_dir) / "manifest.json").read_bytes().decode("utf-8"), object_pairs_hook=unique)
+        m = json.loads((Path(dataset_dir) / manifest_name).read_bytes().decode("utf-8"), object_pairs_hook=unique)
     except (OSError, ValueError):
         return None
     if not isinstance(m, dict):
         return None
     pair = {"format_version": m.get("format_version"), "draft_revision": m.get("draft_revision")}
     return pair if pair in optional else None
+
+
+def case_version(c):
+    """The optional version pair of the manifest a case opens: the snapshot it names by digest; for a case that
+    requires snapshots, the snapshot that a well-formed CURRENT names; otherwise manifest.json."""
+    d = CONF / c["dataset"]
+    name = "manifest.json"
+    if c.get("snapshot"):
+        name = f"manifests/{c['snapshot']}.json"
+    elif "snapshots" in c.get("requires", []) and (d / "CURRENT").is_file():
+        cur = (d / "CURRENT").read_bytes()
+        if len(cur) == 65 and cur.endswith(b"\n") and set(cur[:64]) <= set(b"0123456789abcdef"):
+            name = f"manifests/{cur[:64].decode()}.json"
+    return optional_version(d, name)
 
 
 class Group:
@@ -104,7 +119,7 @@ class Group:
         self.families[self.family] = description
 
     def add(self, cid, reqs, dataset, expect, request=None, raw_request=None, desc=None, requires=None, detect=None,
-            meta=None):
+            meta=None, snapshot=None, unless=None):
         cid = f"{self.name}/{cid}"
         assert cid not in self.ids, cid
         assert self.family, f"{cid}: no family"
@@ -120,10 +135,14 @@ class Group:
         c["requirements"] = sorted(set(reqs), key=reqs.index)
         if requires:
             c["requires"] = requires
+        if unless:
+            c["unless"] = unless
         if not dataset.startswith("datasets/"):
             dataset = f"datasets/{RENAMED.get(dataset, dataset)}"
         c["dataset"] = dataset
-        version = optional_version(CONF / dataset)
+        if snapshot:
+            c["snapshot"] = snapshot
+        version = case_version(c)
         if version:
             c["version"] = version
         if detect:
@@ -1124,8 +1143,8 @@ def repeated_group():
 
 def behaviour(c):
     """What a case asserts, independent of its id and documentation."""
-    return json.dumps([c["dataset"], c.get("request"), c.get("raw_request"), c["expect"], c.get("detect")],
-                      sort_keys=True)
+    return json.dumps([c["dataset"], c.get("request"), c.get("raw_request"), c["expect"], c.get("detect"),
+                       c.get("snapshot"), c.get("unless")], sort_keys=True)
 
 
 def load_core():
@@ -1322,6 +1341,7 @@ def build_all(lock):
               sliced_list(list_group()), sliced_pagination(pagination_group()),
               projection_group(), planning_group(), requests_group()] + refusal_groups(lock)
     groups.append(rulings_group(lock, groups))
+    groups += snapshots.groups(Group, oracle, run, rq_range, rq_list)
     core, core_files = load_core()
     cand = {c["id"]: c for g in groups for c in g.cases}
     for cid, (_doc, c) in core.items():
@@ -1407,7 +1427,15 @@ def suite_digest(files):
 UNTESTABLE = {
     "COMMIT-1": "publication property (atomic, durable publication): not testable from stored bytes",
     "COMMIT-2": "publication property (parts immutable while referenced): not testable from stored bytes",
-    "COMMIT-3": "scope statement (one snapshot per manifest): not testable",
+    "COMMIT-3": "publication rule (a dataset changes only by a new snapshot): not testable from stored bytes",
+    "SNAPSHOT-5": "publication property (atomic, no-clobber installation and ordered visibility): not testable from "
+                  "stored bytes",
+    "SNAPSHOT-6": "publication property (writers compare and replace CURRENT in one step): not testable from stored "
+                  "bytes",
+    "SNAPSHOT-7": "writer obligation (manifest.json and its parts kept for the root's lifetime): not testable from "
+                  "stored bytes",
+    "SNAPSHOT-8": "writer obligation (removal coordinated and durable before parts go): not testable from stored "
+                  "bytes",
     "VER-2": "process rule for the specification itself: not testable",
     "VAL-3": "statement of what validation cannot show: not testable",
     "EXT-2": "API recommendation (expose extensions unchanged): outside the runner protocol",

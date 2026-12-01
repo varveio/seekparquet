@@ -20,7 +20,7 @@ import (
 
 func run(t *testing.T, lines ...string) []map[string]any {
 	t.Helper()
-	a := &adapter{open: map[string]*seekparquet.Dataset{}}
+	a := &adapter{open: map[datasetRef]*seekparquet.Dataset{}}
 	defer a.closeAll()
 	var out bytes.Buffer
 	if err := a.serve(context.Background(), strings.NewReader(strings.Join(lines, "\n")+"\n"), &out); err != nil {
@@ -75,7 +75,7 @@ func TestAdapter(t *testing.T) {
 	hello := resps[0]
 	if hello["id"] != "1" || hello["status"] != "ok" || hello["implementation"] != "seekparquet-go" ||
 		jsonString(hello["targets"]) != `["reader","validator-structural","validator-profile","validator-full","validator-digest"]` ||
-		jsonString(hello["capabilities"]) != `["open","range","list","projection","verify","planning","validate:structural","validate:profile","validate:full","validate:digest"]` ||
+		jsonString(hello["capabilities"]) != `["open","range","list","projection","verify","planning","snapshots","validate:structural","validate:profile","validate:full","validate:digest"]` ||
 		jsonString(hello["supports"]) != `[{"draft_revision":1,"format_version":0},{"draft_revision":2,"format_version":0}]` {
 		t.Fatalf("hello %v", hello)
 	}

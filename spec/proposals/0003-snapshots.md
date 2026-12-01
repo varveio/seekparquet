@@ -1,6 +1,6 @@
 # 0003: Snapshots of a dataset
 
-- **Status:** draft
+- **Status:** accepted
 - **Author(s):** SeekParquet maintainers
 - **Affects:** valid files / query results / refusal codes
 

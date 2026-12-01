@@ -1,0 +1,26 @@
+{
+  "format": "seekparquet",
+  "format_version": 0,
+  "draft_revision": 1,
+  "schema_id": "conformance/sliced/v1",
+  "key": {
+    "column": "key",
+    "unique": true
+  },
+  "parts": [
+    {
+      "path": "data/a.parquet",
+      "rows": 30,
+      "bytes": 3685,
+      "min_key_base64": "bG9ncy8wMC9mMA==",
+      "max_key_base64": "bG9ncy8wOS9mMg=="
+    },
+    {
+      "path": "data/c.parquet",
+      "rows": 3,
+      "bytes": 1367,
+      "min_key_base64": "enovMA==",
+      "max_key_base64": "enovMg=="
+    }
+  ]
+}

@@ -4,9 +4,37 @@
   "codes": [
     {
       "code": "no_manifest",
-      "meaning": "The dataset root has no manifest.json.",
+      "meaning": "The dataset root has no manifest.json (for a reader that implements snapshots, and no CURRENT).",
       "requirements": [
         "LAYOUT-1"
+      ],
+      "detect": "open"
+    },
+    {
+      "code": "invalid_current",
+      "meaning": "The dataset root's CURRENT is not exactly 64 lowercase hexadecimal digits and a line feed. Only a reader that implements snapshots reads CURRENT.",
+      "requirements": [
+        "SNAPSHOT-2",
+        "SNAPSHOT-3"
+      ],
+      "detect": "open"
+    },
+    {
+      "code": "missing_manifest",
+      "meaning": "The snapshot manifests/<digest>.json that CURRENT names, or that the reader was asked to open by digest, does not exist.",
+      "requirements": [
+        "SNAPSHOT-3",
+        "SNAPSHOT-4"
+      ],
+      "detect": "open"
+    },
+    {
+      "code": "manifest_mismatch",
+      "meaning": "The SHA-256 of a snapshot's bytes differs from the digest in its name, manifests/<digest>.json.",
+      "requirements": [
+        "SNAPSHOT-1",
+        "SNAPSHOT-3",
+        "SNAPSHOT-4"
       ],
       "detect": "open"
     },

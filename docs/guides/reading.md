@@ -42,7 +42,9 @@ Open checks the manifest; part checks happen on first touch
 ([CHECK-1](../../spec/format-1.md#check-1)).
 `Metadata().Parts` lists the manifest's entries, and `Metadata().Files()` each part file once; they differ when
 [sliced entries](../concepts.md#row-range-entries) name one file several times.
-To open a manifest other than `manifest.json`, set `OpenOptions.ManifestPath`.
+Open reads the dataset's current snapshot: the one its `CURRENT` file names, or `manifest.json`
+([snapshots](replacing.md#publish-a-snapshot)). To open another manifest, set `OpenOptions.ManifestPath`, or
+`OpenOptions.SnapshotDigest` for a snapshot by its digest.
 Use [validation](validating.md) to check the dataset beyond the read path.
 
 ## Read a key range

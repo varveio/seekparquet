@@ -4,13 +4,28 @@
 package io.varve.seekparquet;
 
 /**
- * The stable refusal codes of SeekParquet format 1, draft revision 1 ({@code
+ * The stable refusal codes of SeekParquet format 1, draft revisions 1 and 2 ({@code
  * spec/refusal-codes.json}). A refusal says that the data breaks the specification. Codes are
  * stable; diagnostic messages are not.
  */
 public enum RefusalCode {
     /** The dataset root has no {@code manifest.json}. */
     NO_MANIFEST("no_manifest"),
+    /**
+     * The root's {@code CURRENT} is not 64 lowercase hexadecimal digits and a line feed (SNAPSHOT-2). This
+     * reader does not read snapshots yet and never reports it.
+     */
+    INVALID_CURRENT("invalid_current"),
+    /**
+     * The snapshot that {@code CURRENT} names, or that was asked for by digest, does not exist (SNAPSHOT-3).
+     * This reader does not read snapshots yet and never reports it.
+     */
+    MISSING_MANIFEST("missing_manifest"),
+    /**
+     * A snapshot's bytes do not have the SHA-256 in its name (SNAPSHOT-3). This reader does not read
+     * snapshots yet and never reports it.
+     */
+    MANIFEST_MISMATCH("manifest_mismatch"),
     /** The manifest breaks §3: syntax, members, types, base64, paths, or part bounds. */
     INVALID_MANIFEST("invalid_manifest"),
     /** The manifest names a (format_version, draft_revision) pair this reader does not support. */

@@ -411,6 +411,25 @@ class HarnessSelfTest(unittest.TestCase):
         self.assertEqual(refused, {r["id"] for r in rep["results"] if r["result"] != "skip"} - {
             "refusals-open/sliced-entries-revision-1", "validate-structural/sliced-entries-revision-1"})
 
+    @unittest.skipIf(ra is None, "the reference adapter needs generators/requirements.txt")
+    def test_snapshot_cases_follow_the_capability(self):
+        # With snapshots, every case runs but the one for readers without them; without, only that one runs,
+        # and a reader that follows CURRENT while not claiming it fails it.
+        def run(*flags):
+            cmd = [sys.executable, str(RUN), "--adapter", f"{sys.executable} {HERE / 'reference_adapter.py'} "
+                   + " ".join(flags), "--json", "--filter", "^snapshots(-validate)?/"]
+            p = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+            return json.loads(p.stdout)
+        aware = run()
+        self.assertEqual(aware["counts"]["fail"], 0, aware["results"])
+        self.assertEqual([r["id"] for r in aware["results"] if r["result"] == "skip"],
+                         ["snapshots/without-snapshots/range"])
+        unaware = run("--no-snapshots")
+        self.assertEqual(unaware["counts"]["fail"], 0, unaware["results"])
+        self.assertEqual([r["id"] for r in unaware["results"] if r["result"] == "pass"],
+                         ["snapshots/without-snapshots/range"])
+        self.assertTrue(all(r.get("optional") for r in unaware["results"] if r["result"] == "skip"))
+
     def test_full_run_of_incomplete_reader_fails_and_does_not_qualify(self):
         rc, rep, _ = self.run_harness("good")
         self.assertEqual(rc, 1)

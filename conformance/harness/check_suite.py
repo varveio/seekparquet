@@ -123,6 +123,11 @@ def main(argv=None):
             for r in c.get("requirements", []):
                 if r not in spec_ids:
                     bad(f"{where}: requirement {r} is not defined in spec/format-1.md")
+            for cap in c.get("unless", []):
+                if cap not in caps.get("optional_capabilities", {}).get("capabilities", []):
+                    bad(f"{where}: unless names {cap!r}, which is not an optional capability")
+                if cap in c.get("requires", []):
+                    bad(f"{where}: {cap!r} is both required and in unless")
             for cap in c.get("requires", []):
                 if cap not in caps["capabilities"]:
                     bad(f"{where}: unknown capability {cap!r}")
@@ -131,9 +136,9 @@ def main(argv=None):
                     bad(f"{where}: requires {cap!r}, which target {target!r} does not include")
             if not (conf / c.get("dataset", "")).is_dir():
                 bad(f"{where}: dataset {c.get('dataset')} does not exist")
-            elif make_cases and c.get("version") != make_cases.optional_version(conf / c["dataset"]):
-                bad(f"{where}: version {c.get('version')} differs from the optional version pair of its dataset's "
-                    f"manifest ({make_cases.optional_version(conf / c['dataset'])})")
+            elif make_cases and c.get("version") != make_cases.case_version(c):
+                bad(f"{where}: version {c.get('version')} differs from the optional version pair of the manifest "
+                    f"it opens ({make_cases.case_version(c)})")
             exp = c.get("expect", {})
             codes = exp.get("codes") or ([exp["code"]] if "code" in exp else [])
             allowed = unsupported_codes if exp.get("status") == "unsupported" else refusal_codes
@@ -174,7 +179,7 @@ def main(argv=None):
     for f in suite["case_files"]:
         for c in json.loads((conf / f).read_text(encoding="utf-8")).get("cases", []):
             key = json.dumps([c.get("dataset"), c.get("request"), c.get("raw_request"), c.get("expect"),
-                              c.get("detect")], sort_keys=True)
+                              c.get("detect"), c.get("snapshot"), c.get("unless")], sort_keys=True)
             if key in seen:
                 bad(f"{c['id']}: exact duplicate of {seen[key]}")
             seen.setdefault(key, c["id"])
@@ -195,7 +200,7 @@ def main(argv=None):
                     bad(f"{d['dir']}/manifest.json: {e.message[:200]}")
             except (OSError, ValueError) as e:
                 bad(f"{d['dir']}/manifest.json: {e}")
-        if not d["valid"]:
+        if not d["valid"] and not d.get("snapshot_fault"):  # snapshot faults: generators/snapshots.py
             fid = d.get("fault_id")
             if fid not in faults:
                 bad(f"fixtures.lock.json: invalid dataset {d['name']} has no fault in generators/faults.json")

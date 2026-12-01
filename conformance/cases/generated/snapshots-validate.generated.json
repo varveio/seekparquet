@@ -1,0 +1,292 @@
+{
+  "group": "snapshots-validate",
+  "target": "validator-structural",
+  "generated": true,
+  "generator": "generators/make_cases.py",
+  "description": "Structural validation of a snapshot root: a fault of CURRENT or of a snapshot fails the structural level with its refusal code, as opening does (section 2.1). The cases require the optional capability snapshots.",
+  "families": {
+    "snapshots-validate/refused": "each snapshot fault, at the structural level"
+  },
+  "cases": [
+    {
+      "id": "snapshots-validate/snapshot-current-uppercase",
+      "description": "CURRENT names B in uppercase hexadecimal digits. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "family": "snapshots-validate/refused",
+      "requirements": [
+        "VAL-1",
+        "SNAPSHOT-3",
+        "SNAPSHOT-2"
+      ],
+      "requires": [
+        "validate:structural",
+        "snapshots"
+      ],
+      "dataset": "datasets/invalid/snapshot-current-uppercase",
+      "request": {
+        "op": "validate",
+        "level": "structural"
+      },
+      "expect": {
+        "status": "ok",
+        "levels": {
+          "structural": {
+            "result": "failed",
+            "code": "invalid_current"
+          }
+        }
+      }
+    },
+    {
+      "id": "snapshots-validate/snapshot-current-no-line-feed",
+      "description": "CURRENT is B's 64 digits without the line feed. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "family": "snapshots-validate/refused",
+      "requirements": [
+        "VAL-1",
+        "SNAPSHOT-3",
+        "SNAPSHOT-2"
+      ],
+      "requires": [
+        "validate:structural",
+        "snapshots"
+      ],
+      "dataset": "datasets/invalid/snapshot-current-no-line-feed",
+      "request": {
+        "op": "validate",
+        "level": "structural"
+      },
+      "expect": {
+        "status": "ok",
+        "levels": {
+          "structural": {
+            "result": "failed",
+            "code": "invalid_current"
+          }
+        }
+      }
+    },
+    {
+      "id": "snapshots-validate/snapshot-current-carriage-return",
+      "description": "CURRENT is B's digits, a carriage return and a line feed. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "family": "snapshots-validate/refused",
+      "requirements": [
+        "VAL-1",
+        "SNAPSHOT-3",
+        "SNAPSHOT-2"
+      ],
+      "requires": [
+        "validate:structural",
+        "snapshots"
+      ],
+      "dataset": "datasets/invalid/snapshot-current-carriage-return",
+      "request": {
+        "op": "validate",
+        "level": "structural"
+      },
+      "expect": {
+        "status": "ok",
+        "levels": {
+          "structural": {
+            "result": "failed",
+            "code": "invalid_current"
+          }
+        }
+      }
+    },
+    {
+      "id": "snapshots-validate/snapshot-current-63-digits",
+      "description": "CURRENT holds 63 digits and a line feed. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "family": "snapshots-validate/refused",
+      "requirements": [
+        "VAL-1",
+        "SNAPSHOT-3",
+        "SNAPSHOT-2"
+      ],
+      "requires": [
+        "validate:structural",
+        "snapshots"
+      ],
+      "dataset": "datasets/invalid/snapshot-current-63-digits",
+      "request": {
+        "op": "validate",
+        "level": "structural"
+      },
+      "expect": {
+        "status": "ok",
+        "levels": {
+          "structural": {
+            "result": "failed",
+            "code": "invalid_current"
+          }
+        }
+      }
+    },
+    {
+      "id": "snapshots-validate/snapshot-current-65-digits",
+      "description": "CURRENT holds 65 digits and a line feed. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "family": "snapshots-validate/refused",
+      "requirements": [
+        "VAL-1",
+        "SNAPSHOT-3",
+        "SNAPSHOT-2"
+      ],
+      "requires": [
+        "validate:structural",
+        "snapshots"
+      ],
+      "dataset": "datasets/invalid/snapshot-current-65-digits",
+      "request": {
+        "op": "validate",
+        "level": "structural"
+      },
+      "expect": {
+        "status": "ok",
+        "levels": {
+          "structural": {
+            "result": "failed",
+            "code": "invalid_current"
+          }
+        }
+      }
+    },
+    {
+      "id": "snapshots-validate/snapshot-current-empty",
+      "description": "CURRENT is empty. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "family": "snapshots-validate/refused",
+      "requirements": [
+        "VAL-1",
+        "SNAPSHOT-3",
+        "SNAPSHOT-2"
+      ],
+      "requires": [
+        "validate:structural",
+        "snapshots"
+      ],
+      "dataset": "datasets/invalid/snapshot-current-empty",
+      "request": {
+        "op": "validate",
+        "level": "structural"
+      },
+      "expect": {
+        "status": "ok",
+        "levels": {
+          "structural": {
+            "result": "failed",
+            "code": "invalid_current"
+          }
+        }
+      }
+    },
+    {
+      "id": "snapshots-validate/snapshot-current-trailing-byte",
+      "description": "CURRENT is B's digits and a line feed, then a second line feed. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "family": "snapshots-validate/refused",
+      "requirements": [
+        "VAL-1",
+        "SNAPSHOT-3",
+        "SNAPSHOT-2"
+      ],
+      "requires": [
+        "validate:structural",
+        "snapshots"
+      ],
+      "dataset": "datasets/invalid/snapshot-current-trailing-byte",
+      "request": {
+        "op": "validate",
+        "level": "structural"
+      },
+      "expect": {
+        "status": "ok",
+        "levels": {
+          "structural": {
+            "result": "failed",
+            "code": "invalid_current"
+          }
+        }
+      }
+    },
+    {
+      "id": "snapshots-validate/snapshot-current-missing",
+      "description": "CURRENT names 7def2e70c17cb3808e9a055726f5674cc06d0ef330f170c16ab18e32a9c238ef, which no file under manifests/ has. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "family": "snapshots-validate/refused",
+      "requirements": [
+        "VAL-1",
+        "SNAPSHOT-3",
+        "SNAPSHOT-1"
+      ],
+      "requires": [
+        "validate:structural",
+        "snapshots"
+      ],
+      "dataset": "datasets/invalid/snapshot-current-missing",
+      "request": {
+        "op": "validate",
+        "level": "structural"
+      },
+      "expect": {
+        "status": "ok",
+        "levels": {
+          "structural": {
+            "result": "failed",
+            "code": "missing_manifest"
+          }
+        }
+      }
+    },
+    {
+      "id": "snapshots-validate/snapshot-digest-byte-changed",
+      "description": "CURRENT names B, whose file has one byte changed ('seekparquet' becomes 'Seekparquet'), so its bytes do not hash to its name. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "family": "snapshots-validate/refused",
+      "requirements": [
+        "VAL-1",
+        "SNAPSHOT-3",
+        "SNAPSHOT-1"
+      ],
+      "requires": [
+        "validate:structural",
+        "snapshots"
+      ],
+      "dataset": "datasets/invalid/snapshot-digest-byte-changed",
+      "request": {
+        "op": "validate",
+        "level": "structural"
+      },
+      "expect": {
+        "status": "ok",
+        "levels": {
+          "structural": {
+            "result": "failed",
+            "code": "manifest_mismatch"
+          }
+        }
+      }
+    },
+    {
+      "id": "snapshots-validate/snapshot-digest-line-feed-added",
+      "description": "CURRENT names B, whose file has a line feed added at its end. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "family": "snapshots-validate/refused",
+      "requirements": [
+        "VAL-1",
+        "SNAPSHOT-3",
+        "SNAPSHOT-1"
+      ],
+      "requires": [
+        "validate:structural",
+        "snapshots"
+      ],
+      "dataset": "datasets/invalid/snapshot-digest-line-feed-added",
+      "request": {
+        "op": "validate",
+        "level": "structural"
+      },
+      "expect": {
+        "status": "ok",
+        "levels": {
+          "structural": {
+            "result": "failed",
+            "code": "manifest_mismatch"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -150,7 +150,9 @@ and `Err` (the cause of an incomplete level).
 the reader; it does not impose an overall memory budget. A limit exceeded leaves the level incomplete; it is not a fault of the data.
 Validation keeps no page index, so `IndexMemory` does not apply.
 `ValidateOptions.ManifestPath` validates a manifest at another path under the root, such as one stored by
-[replacing a key range](replacing.md); the `seekparquet` command validates `manifest.json` only.
+[replacing a key range](replacing.md), and `ValidateOptions.SnapshotDigest` a snapshot by its digest. With
+neither, validation reads the current snapshot, the one `CURRENT` names, or `manifest.json`
+([snapshots](replacing.md#publish-a-snapshot)); so does the `seekparquet` command.
 
 ## What the Go validator checks at each level
 

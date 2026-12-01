@@ -169,7 +169,11 @@ func checkInstalled(root *os.Root, entries []seekparquet.PartEntry) error {
 // to manifest.json, which commits the dataset atomically (COMMIT-1), and
 // syncs the root. The rename replaces a manifest already there: keeping a
 // dataset immutable (COMMIT-3) is the caller's, who owns the root, as
-// WriteDir owns the directory it creates.
+// WriteDir owns the directory it creates. Commit publishes a root's first
+// snapshot only: replacing the manifest.json of a root that has CURRENT, or
+// later snapshots, breaks SNAPSHOT-7, which keeps the first snapshot and
+// its parts for the root's lifetime; publish a later snapshot under
+// manifests/ instead (§2.1).
 //
 // installed reports whether the manifest is in place, complete: readers
 // see the dataset. With an error, installed is true only when the root's

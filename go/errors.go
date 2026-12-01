@@ -14,10 +14,15 @@ import (
 // refusal-codes.json. Codes are stable; the text of an error is not.
 type RefusalCode string
 
-// The refusal codes of format 1, draft revision 1. digest_mismatch is
-// reported only by validation at the digest level (Validate).
+// The refusal codes of format 1, draft revisions 1 and 2. digest_mismatch
+// is reported only by validation at the digest level (Validate).
+// invalid_current, missing_manifest and manifest_mismatch are reported on
+// open, by a reader of snapshots (§2.1).
 const (
 	CodeNoManifest            RefusalCode = "no_manifest"
+	CodeInvalidCurrent        RefusalCode = "invalid_current"
+	CodeMissingManifest       RefusalCode = "missing_manifest"
+	CodeManifestMismatch      RefusalCode = "manifest_mismatch"
 	CodeInvalidManifest       RefusalCode = "invalid_manifest"
 	CodeUnsupportedVersion    RefusalCode = "unsupported_version"
 	CodeMissingPart           RefusalCode = "missing_part"

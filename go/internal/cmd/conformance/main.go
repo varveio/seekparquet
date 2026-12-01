@@ -27,7 +27,7 @@ import (
 const version = "v0.0.0-dev"
 
 func main() {
-	a := &adapter{open: map[string]*seekparquet.Dataset{}}
+	a := &adapter{open: map[datasetRef]*seekparquet.Dataset{}}
 	defer a.closeAll()
 	if err := a.serve(context.Background(), os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "conformance:", err)
@@ -36,13 +36,20 @@ func main() {
 }
 
 type adapter struct {
-	open map[string]*seekparquet.Dataset
+	open map[datasetRef]*seekparquet.Dataset
+}
+
+// datasetRef names an open dataset: its root, and the digest of the
+// snapshot a request selects, "" for the current snapshot.
+type datasetRef struct {
+	path     string
+	snapshot string
 }
 
 func (a *adapter) closeAll() {
-	for path, d := range a.open {
+	for ref, d := range a.open {
 		_ = d.Close()
-		delete(a.open, path)
+		delete(a.open, ref)
 	}
 }
 
@@ -101,28 +108,28 @@ func (a *adapter) dispatch(ctx context.Context, req map[string]json.RawMessage) 
 			"version":        version,
 			"supports":       supports(),
 			"targets":        []string{"reader", "validator-structural", "validator-profile", "validator-full", "validator-digest"},
-			"capabilities": []string{"open", "range", "list", "projection", "verify", "planning",
+			"capabilities": []string{"open", "range", "list", "projection", "verify", "planning", "snapshots",
 				"validate:structural", "validate:profile", "validate:full", "validate:digest"},
 		}
 	case "open":
-		path, err := datasetPath(req)
+		ref, err := datasetPath(req)
 		if err != nil {
 			return invalid(err)
 		}
-		if d := a.open[path]; d != nil {
+		if d := a.open[ref]; d != nil {
 			_ = d.Close()
-			delete(a.open, path)
+			delete(a.open, ref)
 		}
-		if _, err := a.dataset(ctx, path); err != nil {
+		if _, err := a.dataset(ctx, ref); err != nil {
 			return failure(err)
 		}
 		return response{"status": "ok"}
 	case "verify":
-		path, err := datasetPath(req)
+		ref, err := datasetPath(req)
 		if err != nil {
 			return invalid(err)
 		}
-		d, err := a.dataset(ctx, path)
+		d, err := a.dataset(ctx, ref)
 		if err == nil {
 			err = d.Verify(ctx, nil)
 		}
@@ -146,7 +153,7 @@ func (a *adapter) dispatch(ctx context.Context, req map[string]json.RawMessage) 
 // validateOp validates a dataset at the requested level and reports each
 // level attempted (protocol.md, validate).
 func validateOp(ctx context.Context, req map[string]json.RawMessage) response {
-	path, err := datasetPath(req)
+	ref, err := datasetPath(req)
 	if err != nil {
 		return invalid(err)
 	}
@@ -159,7 +166,7 @@ func validateOp(ctx context.Context, req map[string]json.RawMessage) response {
 	default:
 		return invalid(fmt.Errorf("unknown level %q", level))
 	}
-	report, err := seekparquet.ValidateDir(ctx, path, seekparquet.ValidateOptions{Level: seekparquet.ValidationLevel(level)})
+	report, err := seekparquet.ValidateDir(ctx, ref.path, seekparquet.ValidateOptions{Level: seekparquet.ValidationLevel(level), SnapshotDigest: ref.snapshot})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "conformance:", err)
 		return response{"status": "error", "message": err.Error()}
@@ -194,21 +201,22 @@ func supports() []map[string]int64 {
 	return out
 }
 
-// dataset returns the open dataset at path, opening it on first use.
-func (a *adapter) dataset(ctx context.Context, path string) (*seekparquet.Dataset, error) {
-	if d := a.open[path]; d != nil {
+// dataset returns the open dataset ref names, opening it on first use: at
+// the snapshot the request names, or at the current snapshot.
+func (a *adapter) dataset(ctx context.Context, ref datasetRef) (*seekparquet.Dataset, error) {
+	if d := a.open[ref]; d != nil {
 		return d, nil
 	}
-	d, err := seekparquet.OpenDir(ctx, path, seekparquet.OpenOptions{})
+	d, err := seekparquet.OpenDir(ctx, ref.path, seekparquet.OpenOptions{SnapshotDigest: ref.snapshot})
 	if err != nil {
 		return nil, err
 	}
-	a.open[path] = d
+	a.open[ref] = d
 	return d, nil
 }
 
 func (a *adapter) rangeOp(ctx context.Context, req map[string]json.RawMessage) response {
-	path, err := datasetPath(req)
+	ref, err := datasetPath(req)
 	if err != nil {
 		return invalid(err)
 	}
@@ -234,7 +242,7 @@ func (a *adapter) rangeOp(ctx context.Context, req map[string]json.RawMessage) r
 	if err := optionalField(req, "columns", &rng.Columns); err != nil {
 		return invalid(err)
 	}
-	d, err := a.dataset(ctx, path)
+	d, err := a.dataset(ctx, ref)
 	if err != nil {
 		return failure(err)
 	}
@@ -256,7 +264,7 @@ func (a *adapter) rangeOp(ctx context.Context, req map[string]json.RawMessage) r
 // planOp plans the request's ranges, scans the plan and reports its rows,
 // count and projected bytes (protocol.md, plan).
 func (a *adapter) planOp(ctx context.Context, req map[string]json.RawMessage) response {
-	path, err := datasetPath(req)
+	ref, err := datasetPath(req)
 	if err != nil {
 		return invalid(err)
 	}
@@ -297,7 +305,7 @@ func (a *adapter) planOp(ctx context.Context, req map[string]json.RawMessage) re
 	if err := optionalField(req, "columns", &columns); err != nil {
 		return invalid(err)
 	}
-	d, err := a.dataset(ctx, path)
+	d, err := a.dataset(ctx, ref)
 	if err != nil {
 		return failure(err)
 	}
@@ -327,7 +335,7 @@ func (a *adapter) planOp(ctx context.Context, req map[string]json.RawMessage) re
 }
 
 func (a *adapter) listOp(ctx context.Context, req map[string]json.RawMessage) response {
-	path, err := datasetPath(req)
+	ref, err := datasetPath(req)
 	if err != nil {
 		return invalid(err)
 	}
@@ -357,7 +365,7 @@ func (a *adapter) listOp(ctx context.Context, req map[string]json.RawMessage) re
 	if err := optionalField(req, "columns", &list.Columns); err != nil {
 		return invalid(err)
 	}
-	d, err := a.dataset(ctx, path)
+	d, err := a.dataset(ctx, ref)
 	if err != nil {
 		return failure(err)
 	}
@@ -513,10 +521,15 @@ func optionalField(req map[string]json.RawMessage, name string, into any) error 
 	return nil
 }
 
-func datasetPath(req map[string]json.RawMessage) (string, error) {
-	var path string
-	err := field(req, "dataset", &path)
-	return path, err
+// datasetPath decodes the request's dataset and its optional snapshot,
+// the digest of the snapshot to open (protocol.md, snapshots).
+func datasetPath(req map[string]json.RawMessage) (datasetRef, error) {
+	var ref datasetRef
+	if err := field(req, "dataset", &ref.path); err != nil {
+		return datasetRef{}, err
+	}
+	err := optionalField(req, "snapshot", &ref.snapshot)
+	return ref, err
 }
 
 // bytesField decodes an optional base64 member: nil when absent or null,

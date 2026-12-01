@@ -5,6 +5,18 @@
       "cause": "The path is not a dataset root, or the producer has not committed the dataset yet: the manifest is the last file written (COMMIT-1).",
       "action": "Check the path points at the directory or prefix that holds manifest.json. If a producer is still writing, wait for its commit."
     },
+    "invalid_current": {
+      "cause": "The dataset root's CURRENT, which names its current snapshot, is not 64 lowercase hexadecimal digits and a line feed: a writer broke SNAPSHOT-2, or something else wrote a file of that name.",
+      "action": "Do not fall back to manifest.json, which may be an old snapshot. Restore CURRENT from the writer that publishes the dataset, or open a snapshot by its digest."
+    },
+    "missing_manifest": {
+      "cause": "The snapshot that CURRENT names, or that you asked for by digest, is not under manifests/: a writer published CURRENT before the snapshot (SNAPSHOT-5), or removed a snapshot still in use (SNAPSHOT-8), or the digest names no snapshot. The first snapshot, manifest.json, has no file under manifests/.",
+      "action": "Open the dataset again, or ask its writer which snapshot is current. To read the first snapshot, open manifest.json by path."
+    },
+    "manifest_mismatch": {
+      "cause": "A snapshot's bytes do not have the SHA-256 in its name: it was changed, truncated or partly written after publication (SNAPSHOT-5).",
+      "action": "Treat the snapshot as corrupt. Republish it from its writer; never edit a file under manifests/."
+    },
     "invalid_manifest": {
       "cause": "A hand-written or hand-edited manifest: a missing or misspelled member, unpadded or URL-safe base64 in a key bound, a part path outside the root, part bounds out of order or overlapping. In draft revision 2: first_row without file_rows, a range past file_rows, a path named by both a sliced and an unsliced entry, or entries of one file that disagree on bytes, file_rows or sha256, or whose ranges overlap or descend (PART-1, PART-6, PART-7).",
       "action": "Check the manifest against spec/manifest.schema.json, then the rules of §3. The error detail may identify a member or describe a manifest-wide parsing problem."

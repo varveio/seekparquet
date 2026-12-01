@@ -1,6 +1,6 @@
 {
   "suite": "seekparquet-conformance-semantic",
-  "revision": "0.1.0-draft.6",
+  "revision": "0.1.0-draft.7",
   "status": "draft",
   "specification": "spec/format-1.md",
   "format_version": 0,
@@ -44,7 +44,9 @@
     "cases/generated/validate-profile.generated.json",
     "cases/generated/validate-full.generated.json",
     "cases/generated/validate-digest.generated.json",
-    "cases/generated/rulings.generated.json"
+    "cases/generated/rulings.generated.json",
+    "cases/generated/snapshots.generated.json",
+    "cases/generated/snapshots-validate.generated.json"
   ],
   "subsets": [
     "subsets/smoke.json"
@@ -65,7 +67,7 @@
     "cases/core/validate-profile.json": 4,
     "cases/core/validate-structural.json": 10,
     "cases/generated/repeated.generated.json": 451,
-    "cases/generated/open.generated.json": 31,
+    "cases/generated/open.generated.json": 33,
     "cases/generated/range.generated.json": 704,
     "cases/generated/prefix.generated.json": 43,
     "cases/generated/list.generated.json": 52,
@@ -75,15 +77,17 @@
     "cases/generated/requests.generated.json": 8,
     "cases/generated/refusals-open.generated.json": 79,
     "cases/generated/refusals-read.generated.json": 25,
-    "cases/generated/validate-structural.generated.json": 171,
-    "cases/generated/validate-profile.generated.json": 62,
-    "cases/generated/validate-full.generated.json": 50,
+    "cases/generated/validate-structural.generated.json": 173,
+    "cases/generated/validate-profile.generated.json": 64,
+    "cases/generated/validate-full.generated.json": 52,
     "cases/generated/validate-digest.generated.json": 4,
-    "cases/generated/rulings.generated.json": 16
+    "cases/generated/rulings.generated.json": 16,
+    "cases/generated/snapshots.generated.json": 20,
+    "cases/generated/snapshots-validate.generated.json": 10
   },
   "totals": {
     "core": 185,
-    "generated": 1898
+    "generated": 1936
   },
   "renamed_datasets": {
     "datasets/truncated-bounds": "datasets/binary-bounds-truncated-16-byte",
@@ -203,5 +207,5 @@
       "reason": "draft revision 2 is defined (proposal 0002); renamed to validate-structural/unsupported-version-draft-3"
     }
   ],
-  "content_sha256": "b0eb83b88063394cd0d5eba5c81aa6051f2696b3a92f1618fc28cefc1a8b3110"
+  "content_sha256": "95008a31df5a3532c6c1fd445668d9803a878208734b578447b1c518f23cbcd6"
 }
