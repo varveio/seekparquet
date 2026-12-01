@@ -71,6 +71,15 @@ passes if the adapter answers `refused` with `unsupported_version`, which a read
 owes every draft revision 2 manifest (VER-3). So such a reader is not failed by revision 2 cases, and it is
 still checked on each of them. The report counts these cases (`version_refusals`).
 
+**Snapshots.** A dataset root may hold several snapshots and a `CURRENT` file that names the current one (spec
+§2.1). An adapter that claims the optional capability `snapshots` opens a dataset at its current snapshot, and
+accepts an optional `snapshot` member on every request that names a dataset (`open`, `verify`, `range`, `list`,
+`plan`, `validate`): the digest of the snapshot to open, 64 lowercase hexadecimal digits (SNAPSHOT-4). The adapter
+keeps a dataset open per path and snapshot. Any other `snapshot` value is `invalid_request`. A case with a
+`snapshot` member has the harness add it to every request it sends for the case. Cases that need the capability
+require it; a case for adapters without it names it in `unless`, and runs only when the adapter does not claim
+it: such an adapter reads `manifest.json` and ignores `CURRENT` (LAYOUT-1).
+
 **Case files.** Cases live in `cases/core/` (about 150 hand-reviewed examples, `generated: false`, each with
 a description of what distinguishes a correct answer) and `cases/generated/` (generated families,
 `generated: true`, with `family`, and where relevant `fault_id`, `scenario_id` and `step`). Both are mandatory
@@ -252,9 +261,10 @@ are tested directly against the harness's and the reference adapter's parsers (`
 
 ## Optional features
 
-A capability that no target requires (`optional_capabilities` in capabilities.json: `verify`, `planning`)
-is claimed or not at an adapter's choice. A case that requires one runs only when the adapter claims it, and
-is otherwise skipped without counting against its target's qualification.
+A capability that no target requires (`optional_capabilities` in capabilities.json: `verify`, `planning`,
+`snapshots`) is claimed or not at an adapter's choice. A case that requires one runs only when the adapter claims
+it, and is otherwise skipped without counting against its target's qualification. A case that names one in
+`unless` runs only when the adapter does not claim it, and is otherwise skipped the same way.
 
 A case on a dataset that uses a feature outside the mandatory baseline (for example the BROTLI codec, ENC-1)
 may list `accept_unsupported` codes in its expectation: the expected `ok` result passes, and so

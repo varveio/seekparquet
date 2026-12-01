@@ -1,8 +1,8 @@
 # SeekParquet format 1
 
 **Status: draft 2.** This document defines draft revisions 1 and 2. Manifests written to draft revision 2
-carry `format_version` 0 and `draft_revision` 2; draft revision 2 adds sliced entries (§3.3) and is otherwise
-draft revision 1 (VER-3). The
+carry `format_version` 0 and `draft_revision` 2; draft revision 2 adds sliced entries (§3.3) and snapshots of a
+dataset (§2.1), and is otherwise draft revision 1 (VER-3). The
 number 1 is reserved for the frozen format; nothing may be stamped `format_version` 1 until this document is
 final (see [README](README.md)).
 
@@ -45,12 +45,61 @@ A dataset is a **dataset root** (a directory, or an object-store prefix that beh
 named `manifest.json` and the Parquet files the manifest lists, which are its **parts**.
 
 - <a id="layout-1"></a>[LAYOUT-1] The manifest is the commit. A dataset root without `manifest.json` holds no dataset. A dataset
-  consists of exactly the rows its manifest's part entries select, in the manifest's order (§3.3); other files
-  under the root are not part of it and readers MUST ignore them.
+  consists of exactly the rows its current snapshot's part entries select, in that manifest's order (§3.3). A
+  reader that implements snapshots reads the current snapshot (SNAPSHOT-3); a reader that does not reads
+  `manifest.json`, the first snapshot (§2.1). Other files under the root are not part of the dataset and
+  readers MUST ignore them.
 - <a id="layout-2"></a>[LAYOUT-2] Part paths in the manifest are relative to the dataset root (§3.3).
 - <a id="layout-3"></a>[LAYOUT-3] A writer MAY place parts anywhere under the root. The convention `data/part-NNNNN.parquet`
   (zero-padded, in manifest order) is RECOMMENDED but not required, and readers MUST NOT infer order from
   file names.
+
+### 2.1 Snapshots of a dataset
+
+A dataset root may hold several manifests, each immutable and named by the SHA-256 of its bytes, and one small
+file, `CURRENT`, that names the current one. `manifest.json` stays the first snapshot and is never rewritten;
+replacing `CURRENT` is the only mutation (§4). This section is part of draft revision 2
+([proposal 0003](proposals/0003-snapshots.md)).
+
+- <a id="snapshot-1"></a>[SNAPSHOT-1] A **snapshot** of a dataset is a manifest kept under its root. `manifest.json` is the first
+  snapshot. A later snapshot is the file `manifests/<digest>.json`, where `<digest>` is the lowercase
+  hexadecimal SHA-256 of the file's exact bytes. Every snapshot is a complete manifest under §3. Part paths in
+  every snapshot are relative to the dataset root (LAYOUT-2), never to `manifests/`, and PART-1 confines them
+  to the root as it does for `manifest.json`. A writer MUST NOT name `manifest.json`, `CURRENT` or a path under
+  `manifests/` as a part.
+- <a id="snapshot-2"></a>[SNAPSHOT-2] The file `CURRENT` in the dataset root names the current snapshot. It holds exactly 65
+  bytes: the 64 lowercase hexadecimal digits of a later snapshot's digest and a line feed (U+000A), nothing
+  else. It names the snapshot `manifests/<digest>.json`. Without `CURRENT`, the current snapshot is
+  `manifest.json`. A writer MUST NOT remove `CURRENT` once it has written it; to make the first snapshot
+  current again it stores a copy of `manifest.json` under its digest and names that.
+
+Snapshot discovery is a capability of a reader, not of a manifest: a reader MAY implement it, and the version
+pair of a manifest (VER-1) cannot announce it, since the pointer is read before any manifest.
+
+- <a id="snapshot-3"></a>[SNAPSHOT-3] A reader that implements snapshots opens a dataset at its current snapshot. It reads
+  `CURRENT` once. When `CURRENT` does not exist, it opens `manifest.json`. Otherwise it opens the snapshot that
+  `CURRENT` names and checks that the SHA-256 of the bytes it read is the digest in the name. A `CURRENT` that
+  is not exactly as SNAPSHOT-2 says is refused (`invalid_current`); so is a snapshot that does not exist
+  (`missing_manifest`), and one whose bytes do not hash to its name (`manifest_mismatch`). A reader MUST NOT
+  fall back to `manifest.json` after any of these, nor after a failure to read `CURRENT` from storage, which
+  is an error of the environment (§10): only a definite absence of `CURRENT` selects `manifest.json`. The
+  reader then uses that manifest, as read and checked, for as long as the dataset stays open: it MUST NOT read
+  `CURRENT` again to serve a request. To see a newer snapshot, a caller opens the dataset again. A reader MAY
+  rely on SNAPSHOT-7 and need not check that `manifest.json` exists when `CURRENT` does.
+- <a id="snapshot-4"></a>[SNAPSHOT-4] A reader that implements snapshots MAY also open one snapshot named by its digest. It
+  opens `manifests/<digest>.json` without reading `CURRENT`, checks it as SNAPSHOT-3 does, with the same
+  refusals, and keeps it as SNAPSHOT-3 keeps the current one. A digest that is not 64 lowercase hexadecimal
+  digits is an invalid request, not a refusal. The first snapshot's digest ordinarily names no file: unless a
+  writer stored a copy under it (SNAPSHOT-2), opening it by digest is `missing_manifest`, and the first
+  snapshot is opened as `manifest.json`.
+
+A reader that does not implement snapshots reads `manifest.json` and ignores `CURRENT` and `manifests/`
+(LAYOUT-1). It returns the first snapshot, a complete and valid snapshot that may be old, when it supports that
+manifest's version pair.
+
+A root that already holds a file named `CURRENT`, or whose manifest names `CURRENT` or a path under
+`manifests/` as a part, cannot adopt snapshots in place: a reader that implements snapshots refuses the first,
+and SNAPSHOT-1 forbids the second.
 
 ## 3. The manifest
 
@@ -203,12 +252,46 @@ fewer or smaller reads, and that a reader may ignore.
 ## 4. Commit and immutability
 
 - <a id="commit-1"></a>[COMMIT-1] A writer MUST make every part durable, complete and immutable before it publishes the manifest
-  that lists it, and MUST publish the manifest atomically (for example by an atomic rename, or a conditional
-  write of the whole object), so that a reader observes either no manifest or a complete one.
+  that lists it, and MUST publish `manifest.json` atomically (for example by an atomic rename, or a conditional
+  write of the whole object), so that a reader observes either no manifest or a complete one. A later snapshot
+  is published by SNAPSHOT-5.
 - <a id="commit-2"></a>[COMMIT-2] A part listed by a published manifest MUST NOT be modified while that manifest may still be
   read.
-- <a id="commit-3"></a>[COMMIT-3] A manifest describes one immutable snapshot. Replacing a dataset, keeping several versions,
-  and deleting parts are outside this draft.
+- <a id="commit-3"></a>[COMMIT-3] A snapshot (§2.1) describes one immutable dataset. A dataset changes only by publishing a new
+  snapshot (SNAPSHOT-5); no published manifest or part is rewritten (COMMIT-2).
+- <a id="snapshot-5"></a>[SNAPSHOT-5] A writer publishes a later snapshot in this order. First, every part it
+  names is durable, complete and immutable (COMMIT-1). Second, the manifest is installed at
+  `manifests/<digest>.json` atomically and complete, never replacing a file already there: on a file system, a
+  complete temporary file made durable, installed under the final name by an operation that fails when the name
+  exists, and the directory entry made durable; on an object store, a write of the whole object that is
+  conditional on its absence. A reader that opens a snapshot by digest therefore never observes a partial
+  manifest. A file already at that name is reused only when the SHA-256 of its bytes is the name. Third,
+  `CURRENT` is replaced atomically, so that a reader observes the old `CURRENT` or the new one and never a
+  partial one: on a file system, a complete temporary file made durable, renamed over `CURRENT`, and the
+  directory made durable; on an object store, a replacement of the whole object, which the store MUST make
+  atomic. The storage MUST also make these writes visible in this order: wherever a reader can read
+  `manifests/<digest>.json`, through `CURRENT` or by digest, it can read every part that manifest names, and
+  wherever it can read `CURRENT` naming `B`, it can read `B`.
+- <a id="snapshot-6"></a>[SNAPSHOT-6] Each publication states what it expects `CURRENT` to be: absent, or naming one digest.
+  These are different expectations: after a return to the first snapshot, `CURRENT` names a copy of
+  `manifest.json`, and a writer that expected no `CURRENT` loses its comparison. A writer MUST NOT replace
+  `CURRENT` unless it is as the writer expects, and the comparison and the replacement MUST be one step with
+  respect to every other writer: a conditional creation for the first `CURRENT` and a conditional replacement
+  after it, or an exclusion between writers that covers both the comparison and the replacement. Reading
+  `CURRENT` and then writing it unconditionally does not meet this rule. A host program that keeps a catalog
+  as the authority, and `CURRENT` as its published copy, replaces `CURRENT` only after the catalog commits a
+  snapshot and gives its writes of `CURRENT` the order of its commits, during publication and recovery alike;
+  serializing commits alone does not order those writes. A reader may then observe `CURRENT` one snapshot
+  behind the catalog, after a crash between the two, but never naming a snapshot that is not durable.
+- <a id="snapshot-7"></a>[SNAPSHOT-7] `manifest.json` and every part it names are kept for the lifetime of the dataset root.
+  Readers MAY rely on this.
+- <a id="snapshot-8"></a>[SNAPSHOT-8] Keeping every snapshot conforms, and is the simple policy when readers are
+  not tracked. A writer that removes snapshots MUST keep the snapshot `CURRENT` names, every snapshot a reader
+  may still be reading (a reader that has read `CURRENT` included; how it knows which those are is its own
+  business, as for COMMIT-2), and every part a remaining manifest names; it MUST coordinate removal with
+  publication (SNAPSHOT-5, SNAPSHOT-6) and with opens by digest; and it MUST remove a part only after the
+  removal of every manifest that names it is durable. A replacement of `CURRENT` whose directory was not made
+  durable does not yet allow the previous snapshot to be removed.
 
 A dataset is an immutable snapshot of live records: every row is a live record. When `key.unique` is
 false, a dataset may hold several rows per key. When no entry is sliced, an ordinary Parquet reader that
@@ -584,9 +667,12 @@ Several version identities move independently:
   format version (after format 1 is final). Adding an accelerator inside `extensions` that obeys EXT-1 and
   EXT-3 alters none of these, and needs no new revision; a change that does alter them cannot be made through
   extensions (EXT-5).
-- <a id="ver-3"></a>[VER-3] Draft revision 2 ([proposal 0002](proposals/0002-row-range-entries.md)) adds sliced entries
-  (§3.3, PART-6 to PART-8) and the stamps they accept (STAMP-2), and is otherwise draft revision 1: every valid
-  draft revision 1 manifest is valid as draft revision 2, with the same rows. A reader that supports only
+- <a id="ver-3"></a>[VER-3] Draft revision 2 adds sliced entries (§3.3, PART-6 to PART-8,
+  [proposal 0002](proposals/0002-row-range-entries.md)), the stamps they accept (STAMP-2), and snapshots of a
+  dataset (§2.1, SNAPSHOT-1 to SNAPSHOT-8, [proposal 0003](proposals/0003-snapshots.md)), and is otherwise draft
+  revision 1: every valid draft revision 1 manifest is valid as draft revision 2, with the same rows. Snapshots
+  add nothing to a manifest or a part file: a manifest of any supported pair may be a snapshot, and snapshot
+  discovery is a reader capability, not a version pair. A reader that supports only
   draft revision 1 refuses every draft revision 2 manifest (VER-1), including one with no sliced entry, so a
   writer SHOULD write draft revision 1 when no entry is sliced.
 

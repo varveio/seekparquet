@@ -9,7 +9,9 @@ before you start, so we can agree on layout and conformance.
 
 1. [§1 Conventions](format-1.md#1-conventions): unsigned byte order and the successor of a prefix. Every
    comparison in the specification uses them.
-2. [§2 Dataset layout](format-1.md#2-dataset-layout) and [§3 The manifest](format-1.md#3-the-manifest).
+2. [§2 Dataset layout](format-1.md#2-dataset-layout), with [§2.1 Snapshots of a
+   dataset](format-1.md#21-snapshots-of-a-dataset) if your reader follows `CURRENT`, and
+   [§3 The manifest](format-1.md#3-the-manifest).
 3. [§5 Part files](format-1.md#5-part-files): the key column, row groups and the page index, other columns,
    footer stamps.
 4. [§6 Queries](format-1.md#6-queries): what each query returns, and pagination. This is what the
@@ -28,6 +30,7 @@ Each check may happen earlier than listed; none may happen later than its stage 
 
 | Stage | Check | Requirements |
 |---|---|---|
+| Open, with snapshots | `CURRENT`, read once: absent (then `manifest.json`), or 64 lowercase hex digits and a line feed naming a snapshot that exists and hashes to its name; never a fallback to `manifest.json` | [SNAPSHOT-2](format-1.md#snapshot-2) to [SNAPSHOT-4](format-1.md#snapshot-4) |
 | Open | the manifest: JSON, members, types, base64, part paths, bounds ascending and disjoint, supported version pair | [CHECK-1](format-1.md#check-1), §3, [VER-1](format-1.md#ver-1) |
 | First touch of a part | exists; exact size; length and magic; readable, self-contained footer; row-group row counts sum to the footer's, which equals the manifest's | [CHECK-1](format-1.md#check-1), [FILE-1](format-1.md#file-1), [FILE-2](format-1.md#file-2) |
 | | stamps agree with the manifest | [STAMP-1](format-1.md#stamp-1), [STAMP-2](format-1.md#stamp-2) |

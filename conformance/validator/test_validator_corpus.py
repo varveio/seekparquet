@@ -35,8 +35,12 @@ class CorpusTest(unittest.TestCase):
         # Unsupported features make their declared detecting level incomplete; lower levels still complete.
         faults = json.loads((CONF / 'generators' / 'faults.json').read_text(encoding='utf-8'))['faults']
         unsupported = {f['id']: f for f in faults if f.get('outcome') == 'unsupported'}
+        # Snapshot faults are in CURRENT or under manifests/, which this validator does not read (it does not
+        # implement snapshots, section 2.1): it validates manifest.json, which is valid there.
+        lock = json.loads((CONF / 'fixtures.lock.json').read_text(encoding='utf-8'))
+        snapshot_faults = {d['name'] for d in lock['datasets'] if d.get('snapshot_fault')}
         for path in sorted((CONF / 'datasets' / 'invalid').iterdir()):
-            if not path.is_dir():
+            if not path.is_dir() or path.name in snapshot_faults:
                 continue
             with self.subTest(dataset=path.name):
                 report = validate_dataset(path)

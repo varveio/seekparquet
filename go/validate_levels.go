@@ -35,9 +35,11 @@ type validator struct {
 	ctx    context.Context
 	src    Source
 	limits Limits
-	// manifest is the path of the manifest to validate.
-	manifest string
-	d        *Dataset
+	// sel selects the manifest to validate. The structural level opens it,
+	// reading CURRENT once, and the profile and full levels read the
+	// dataset it opened; the digest level runs alone and reads CURRENT once.
+	sel selection
+	d   *Dataset
 	// st and pages take the reader's read and decoding counters, which
 	// validation does not report.
 	st    ReadStats
@@ -57,7 +59,7 @@ func (v *validator) close() {
 // page header at every OffsetIndex entry, which must begin one data page
 // of exactly the entry's size and rows (RG-3). Page data is not read.
 func (v *validator) structural(lr *LevelReport) error {
-	d, err := OpenDataset(v.ctx, v.src, OpenOptions{Limits: v.limits, ManifestPath: v.manifest})
+	d, err := OpenDataset(v.ctx, v.src, OpenOptions{Limits: v.limits, ManifestPath: v.sel.path, SnapshotDigest: v.sel.digest})
 	if err != nil {
 		return err
 	}
@@ -762,7 +764,11 @@ func valueIndexError(ctx context.Context, p *dataFile, physical, column int, whi
 // the parts as Parquet. A manifest that cannot be read or parsed fails the
 // level with its refusal, as opening would.
 func (v *validator) digest(lr *LevelReport) error {
-	raw, _, err := readManifest(v.ctx, v.src, v.manifest, v.limits.ManifestBytes)
+	sel, err := resolve(v.ctx, v.src, v.sel)
+	if err != nil {
+		return err
+	}
+	raw, _, err := loadManifest(v.ctx, v.src, sel, v.limits.ManifestBytes)
 	if err != nil {
 		return err
 	}

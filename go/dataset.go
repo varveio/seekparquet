@@ -74,17 +74,22 @@ type SourceFile interface {
 }
 
 // Source is a dataset root: it opens files by their slash-separated paths
-// relative to the root. OpenDataset opens the root's manifest.json; the
-// Dataset opens each part path the manifest lists the first time a read,
-// or Verify, touches the part, after checking every path against PART-1
-// on open, so a Source is never asked for an absolute path or one with a
-// "." or ".." segment; it must still confine reads to the root. The Source
-// must stay usable until the Dataset is closed.
+// relative to the root. OpenDataset opens the root's CURRENT, then the
+// manifest of the snapshot it selects (manifest.json, or a file under
+// manifests/); the Dataset opens each part path the manifest lists the
+// first time a read, or Verify, touches the part, after checking every path
+// against PART-1 on open, so a Source is never asked for an absolute path
+// or one with a "." or ".." segment; it must still confine reads to the
+// root. The Source must stay usable until the Dataset is closed.
 //
 // Open returns an error that wraps fs.ErrNotExist when the file does not
-// exist, and should honour ctx. The returned file must be safe for
-// concurrent ReadAt calls and must read the same bytes until it is closed:
-// a remote source binds it to one stored object (one version or
+// exist, and should honour ctx. Only such an error tells OpenDataset that
+// the root has no CURRENT, so that it opens manifest.json (SNAPSHOT-3): a
+// Source must report something at CURRENT that is not a file, such as a
+// directory, as another error, which fails the open, and any error from
+// reading CURRENT's bytes fails it too. The returned file must be
+// safe for concurrent ReadAt calls and must read the same bytes until it is
+// closed: a remote source binds it to one stored object (one version or
 // generation) across all its range requests and retries. It may implement
 // ContextBinder, so that every read of it is bounded by the operation's
 // context.
@@ -105,13 +110,26 @@ type OpenOptions struct {
 	Limits Limits
 	// Read controls tail reads and optional speculation.
 	Read ReadPolicy
-	// ManifestPath is the slash-separated path, under the root, of the manifest
-	// to open; empty means manifest.json (ManifestName). It is held to the
+	// ManifestPath is the slash-separated path, under the root, of a
+	// manifest to open as it is: CURRENT is not read and no digest is
+	// checked. ManifestName pins the first snapshot. It is held to the
 	// rules of a part path (PART-1): another is ErrInvalidRequest. Part
 	// paths stay relative to the root, wherever the manifest is. A Source's
 	// ManifestReader reads manifest.json only: a manifest at another path
 	// is opened and read as a file of the Source.
+	//
+	// With ManifestPath and SnapshotDigest both empty, the dataset opens at
+	// its current snapshot (SNAPSHOT-3): the snapshot that the root's
+	// CURRENT names, its bytes checked against that digest, or
+	// manifest.json when the Source reports that CURRENT does not exist.
 	ManifestPath string
+	// SnapshotDigest opens the snapshot whose manifest bytes have this
+	// SHA-256, 64 lowercase hexadecimal digits, at SnapshotPath(digest),
+	// without reading CURRENT (SNAPSHOT-4). The first snapshot,
+	// manifest.json, has a digest but ordinarily no file of that name: open
+	// it with ManifestPath. A malformed digest, or a digest with a
+	// ManifestPath, is ErrInvalidRequest.
+	SnapshotDigest string
 }
 
 // Key declares the exact key column and whether keys must be unique.
@@ -136,6 +154,10 @@ type Metadata struct {
 	// manifest's bytes, "" when the Source has none. It is diagnostic: it
 	// grants no authority over the parts.
 	ManifestIdentity string
+	// ManifestSHA256 is the lowercase hexadecimal SHA-256 of Manifest, for
+	// every manifest opened, manifest.json included. For a later snapshot
+	// it is the digest in its name (SNAPSHOT-1).
+	ManifestSHA256 string
 }
 
 // PartFile is one Parquet file a manifest names: the facts every entry
@@ -230,7 +252,11 @@ type Dataset struct {
 	src Source
 }
 
-// OpenDataset opens the dataset at src (CHECK-1). It reads and validates
+// OpenDataset opens the dataset at src (CHECK-1). It selects the manifest
+// as opt says: with zero options, the current snapshot (§2.1), reading the
+// root's CURRENT once, so a root without CURRENT costs one probe of the
+// Source before manifest.json. The Dataset reads that manifest's snapshot
+// for its whole life, whatever CURRENT names later. It reads and validates
 // the manifest (§3), and nothing else: no part is opened. The manifest
 // carries each part's exact key bounds, row count and size, so reads are
 // routed to a part by its bounds, and within a part by row groups' first
@@ -248,12 +274,15 @@ type Dataset struct {
 // (CHECK-4).
 //
 // A dataset whose manifest breaks the specification is refused with a
-// *RefusalError (see RefusalCodeOf). Other errors report I/O, a limit or the
-// context. The reader uses signed 64-bit dataset ordinals: a total row
-// count above 2^63-1 fails with ErrLimitExceeded, even when each part's
-// count fits.
+// *RefusalError (see RefusalCodeOf): a malformed CURRENT is
+// invalid_current, a snapshot that does not exist missing_manifest, and one
+// whose bytes do not have its digest manifest_mismatch, never a fallback to
+// manifest.json. Other errors report I/O, a limit or the context. The
+// reader uses signed 64-bit dataset ordinals: a total row count above
+// 2^63-1 fails with ErrLimitExceeded, even when each part's count fits.
 //
-// A negative field of opt.Limits is ErrInvalidRequest.
+// A negative field of opt.Limits, an invalid opt.ManifestPath, a malformed
+// opt.SnapshotDigest, or both set, is ErrInvalidRequest, before any I/O.
 //
 // Dataset.Close closes every part file the dataset opened.
 func OpenDataset(ctx context.Context, src Source, opt OpenOptions) (*Dataset, error) {
@@ -272,32 +301,24 @@ func prepareOpen(opt *OpenOptions) error {
 	if err := opt.Read.check(); err != nil {
 		return err
 	}
-	name, err := manifestPath(opt.ManifestPath)
-	if err != nil {
+	if _, err := selectManifest(opt.ManifestPath, opt.SnapshotDigest); err != nil {
 		return err
 	}
-	opt.ManifestPath = name
 	opt.Limits, opt.Read = opt.Limits.withDefaults(), opt.Read.withDefaults()
 	return nil
-}
-
-// manifestPath returns the path of the manifest to open for an option that
-// names it: manifest.json when it is empty, and otherwise the path, which
-// must meet the rules of a part path (PART-1).
-func manifestPath(name string) (string, error) {
-	if name == "" {
-		return ManifestName, nil
-	}
-	if err := manifest.CheckPath(name); err != nil {
-		return "", invalidRequest("manifest path %q: %v", name, err)
-	}
-	return name, nil
 }
 
 // openDataset opens the dataset at src with checked options; local reads
 // as OpenDir's zero policy says (reader.local).
 func openDataset(ctx context.Context, src Source, opt OpenOptions, local bool) (*Dataset, error) {
-	raw, identity, err := readManifest(ctx, src, opt.ManifestPath, opt.Limits.ManifestBytes)
+	sel, err := selectManifest(opt.ManifestPath, opt.SnapshotDigest)
+	if err != nil {
+		return nil, err
+	}
+	if sel, err = resolve(ctx, src, sel); err != nil {
+		return nil, err
+	}
+	raw, identity, err := loadManifest(ctx, src, sel, opt.Limits.ManifestBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -306,7 +327,7 @@ func openDataset(ctx context.Context, src Source, opt OpenOptions, local bool) (
 		return nil, err
 	}
 	meta := Metadata{Key: Key{Column: m.KeyColumn, Unique: m.KeyUnique}, Version: Version(m.Version), SchemaID: m.SchemaID,
-		Extensions: m.Extensions, Manifest: raw, ManifestIdentity: identity}
+		Extensions: m.Extensions, Manifest: raw, ManifestIdentity: identity, ManifestSHA256: sha256Hex(raw)}
 	inputs := make([]partInput, 0, len(m.Parts))
 	if len(m.Parts) > 0 {
 		meta.Parts = make([]PartEntry, 0, len(m.Parts))
@@ -332,8 +353,9 @@ func openDataset(ctx context.Context, src Source, opt OpenOptions, local bool) (
 
 // readManifest reads the manifest at name whole within limit: through
 // ManifestReader when the Source has it and name is manifest.json,
-// otherwise by opening it and reading it through ReadAt.
-func readManifest(ctx context.Context, src Source, name string, limit int64) ([]byte, string, error) {
+// otherwise by opening it and reading it through ReadAt. A manifest that
+// does not exist is refused with missing.
+func readManifest(ctx context.Context, src Source, name string, limit int64, missing RefusalCode) ([]byte, string, error) {
 	if mr, ok := src.(ManifestReader); ok && name == ManifestName {
 		raw, identity, err := mr.ReadManifest(ctx, limit)
 		switch {
@@ -353,7 +375,7 @@ func readManifest(ctx context.Context, src Source, name string, limit int64) ([]
 	f, err := src.Open(ctx, name)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) && !errors.Is(err, ErrObjectChanged) {
-			return nil, "", refuse(CodeNoManifest, "the dataset root has no %s", name)
+			return nil, "", refuse(missing, "the dataset root has no %s", name)
 		}
 		return nil, "", err
 	}

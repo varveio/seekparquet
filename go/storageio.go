@@ -124,6 +124,9 @@ type storageReader struct {
 	// (readRanges), which add them to st themselves.
 	calls *callCount
 	name  string
+	// unclassified leaves a read's errors the source's own: a missing or
+	// resized object is not refused as a part (CURRENT, SNAPSHOT-3).
+	unclassified bool
 }
 
 // callCount counts ReadAt calls actually made, and their bytes.
@@ -155,6 +158,8 @@ func (s storageReader) ReadAt(p []byte, off int64) (int, error) {
 		return s.r.ReadAt(p, off)
 	}()
 	switch {
+	case err != nil && !onlyEOF(err) && s.unclassified:
+		err = &storageError{err}
 	case err != nil && !onlyEOF(err):
 		err = sourceError(s.name, err)
 	case n < len(p):

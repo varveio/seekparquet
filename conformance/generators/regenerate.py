@@ -32,6 +32,7 @@ import make_cases  # noqa: E402
 import mutate_metadata  # noqa: E402
 import parquet_meta as pm  # noqa: E402
 import pyarrow_fixtures  # noqa: E402
+import snapshots  # noqa: E402
 from common import CONF, DATASETS, b64d, dumps, sha256, write_text  # noqa: E402
 
 LOCK = CONF / "fixtures.lock.json"
@@ -102,6 +103,7 @@ def structure(rec):
             L.append(f"manifest: not parseable as intended ({type(e).__name__})")
     else:
         L.append("manifest: absent")
+    L += snapshots.structure_lines(d)
     L.append("")
     for f in sorted(d.rglob("*.parquet")):
         rel = f.relative_to(d).as_posix()
@@ -122,7 +124,16 @@ def file_entries(rec):
         data = f.read_bytes()
         e = {"path": f.relative_to(CONF).as_posix(), "bytes": len(data), "sha256": sha256(data)}
         is_parquet = f.suffix == ".parquet"
-        if rec["provenance"] == "native":
+        if rec["provenance"] == "generated":  # generators/snapshots.py: copied parts and written text files
+            copied = rec.get("copies", {}).get(rel)
+            if src is not None and (src / (copied or rel)).exists() and (src / (copied or rel)).read_bytes() == data:
+                e["producer"] = pyarrow_fixtures.PRODUCER if is_parquet else "generators/pyarrow_fixtures.py"
+                e["provenance"] = ("native" if is_parquet else "generated") + \
+                    f" (copied unchanged from {rec['derived_from']}/{copied or rel})"
+            else:
+                e["producer"] = rec["producer"]
+                e["provenance"] = "generated"
+        elif rec["provenance"] == "native":
             e["producer"] = rec["producer"] if is_parquet else "generators/pyarrow_fixtures.py"
             e["provenance"] = "native" if is_parquet else "generated"
         else:
@@ -144,13 +155,14 @@ def main():
     preserved = json.loads(PRESERVED.read_text(encoding="utf-8"))["datasets"]
     protected = {CONF / p["dir"] for p in preserved}
     records = pyarrow_fixtures.build() + mutate_metadata.build()
+    records += snapshots.build()  # after pyarrow_fixtures: it copies datasets/sliced-entries
     names = [r["name"] for r in records]
     assert len(names) == len(set(names)), "duplicate dataset names"
     dirs = {CONF / r["dir"] for r in records}
     assert not dirs & protected, "a generator wrote into a preserved regression fixture"
     faults = load_faults()
     for r in records:
-        if not r["valid"]:
+        if not r["valid"] and not r.get("snapshot_fault"):  # snapshot faults are declared in snapshots.py
             assert r["name"] in faults, f"invalid dataset {r['name']} has no entry in generators/faults.json"
             r["fault"] = faults[r["name"]]
             assert faults[r["name"]]["dataset"] == r["dir"], f"faults.json dataset path for {r['name']}"
@@ -170,7 +182,7 @@ def main():
         files = file_entries(r)
         total += sum(f["bytes"] for f in files)
         entry = {k: r[k] for k in ("name", "dir", "valid", "description", "provenance", "producer", "rows",
-                                   "derived_from", "changes") if r.get(k) is not None}
+                                   "derived_from", "changes", "snapshot_fault") if r.get(k) is not None}
         if r.get("fault"):
             entry["fault_id"] = r["fault"]["id"]
         entry["files"] = files

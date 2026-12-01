@@ -137,8 +137,12 @@ Check trustworthy lengths before allocating; for unknown lengths, consume at mos
 then report `ErrObjectTooLarge` on excess ([`ManifestReader`](https://pkg.go.dev/github.com/varveio/seekparquet/go#ManifestReader)).
 An empty identity is allowed. Do not return truncated data as success or a mutable alias into your cache.
 `Metadata.ManifestIdentity` is diagnostic; it is not proof of the parts' identities.
-`ManifestReader` reads `manifest.json` only: a manifest named by `OpenOptions.ManifestPath` is opened with
-`Source.Open`, and has no identity.
+`ManifestReader` reads `manifest.json` only: `CURRENT`, a snapshot under `manifests/` and a manifest named by
+`OpenOptions.ManifestPath` are opened with `Source.Open`, and have no identity.
+
+`Open` must report a file that does not exist with an error that wraps `fs.ErrNotExist`. An open with zero
+options first opens `CURRENT`: only that error means the root has none, so that `manifest.json` is read; any
+other error fails the open ([SNAPSHOT-3](../../spec/format-1.md#snapshot-3)).
 
 ### Read ranges in a batch
 

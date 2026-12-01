@@ -38,8 +38,8 @@ func TestValidateCorpus(t *testing.T) {
 			}
 		})
 	}
-	if valid != 35 {
-		t.Errorf("%d valid datasets, want 35", valid)
+	if valid != 37 { // 35 roots of one manifest and two snapshot roots, read at their current snapshot
+		t.Errorf("%d valid datasets, want 37", valid)
 	}
 	raw, err := os.ReadFile(filepath.Join(corpus, "generators", "faults.json"))
 	must(t, err)

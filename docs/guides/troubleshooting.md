@@ -100,10 +100,31 @@ in one place is the [refusal code reference](../reference/refusal-codes.md).
 <!-- generated: troubleshooting-refusals -->
 ### `no_manifest`
 
-The dataset root has no manifest.json. Detected at the latest on open ([LAYOUT-1](../../spec/format-1.md#layout-1)).
+The dataset root has no manifest.json (for a reader that implements snapshots, and no CURRENT). Detected at the latest on open ([LAYOUT-1](../../spec/format-1.md#layout-1)).
 
 - **Usual cause:** The path is not a dataset root, or the producer has not committed the dataset yet: the manifest is the last file written (COMMIT-1).
 - **What to do:** Check the path points at the directory or prefix that holds manifest.json. If a producer is still writing, wait for its commit.
+
+### `invalid_current`
+
+The dataset root's CURRENT is not exactly 64 lowercase hexadecimal digits and a line feed. Only a reader that implements snapshots reads CURRENT. Detected at the latest on open ([SNAPSHOT-2](../../spec/format-1.md#snapshot-2), [SNAPSHOT-3](../../spec/format-1.md#snapshot-3)).
+
+- **Usual cause:** The dataset root's CURRENT, which names its current snapshot, is not 64 lowercase hexadecimal digits and a line feed: a writer broke SNAPSHOT-2, or something else wrote a file of that name.
+- **What to do:** Do not fall back to manifest.json, which may be an old snapshot. Restore CURRENT from the writer that publishes the dataset, or open a snapshot by its digest.
+
+### `missing_manifest`
+
+The snapshot manifests/<digest>.json that CURRENT names, or that the reader was asked to open by digest, does not exist. Detected at the latest on open ([SNAPSHOT-3](../../spec/format-1.md#snapshot-3), [SNAPSHOT-4](../../spec/format-1.md#snapshot-4)).
+
+- **Usual cause:** The snapshot that CURRENT names, or that you asked for by digest, is not under manifests/: a writer published CURRENT before the snapshot (SNAPSHOT-5), or removed a snapshot still in use (SNAPSHOT-8), or the digest names no snapshot. The first snapshot, manifest.json, has no file under manifests/.
+- **What to do:** Open the dataset again, or ask its writer which snapshot is current. To read the first snapshot, open manifest.json by path.
+
+### `manifest_mismatch`
+
+The SHA-256 of a snapshot's bytes differs from the digest in its name, manifests/<digest>.json. Detected at the latest on open ([SNAPSHOT-1](../../spec/format-1.md#snapshot-1), [SNAPSHOT-3](../../spec/format-1.md#snapshot-3), [SNAPSHOT-4](../../spec/format-1.md#snapshot-4)).
+
+- **Usual cause:** A snapshot's bytes do not have the SHA-256 in its name: it was changed, truncated or partly written after publication (SNAPSHOT-5).
+- **What to do:** Treat the snapshot as corrupt. Republish it from its writer; never edit a file under manifests/.
 
 ### `invalid_manifest`
 

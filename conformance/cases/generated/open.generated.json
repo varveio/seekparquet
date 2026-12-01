@@ -611,6 +611,42 @@
       }
     },
     {
+      "id": "open/snapshots",
+      "description": "A first snapshot (manifest.json: data/a.parquet and data/c.parquet, draft revision 1), later snapshots B (data/b.parquet and data/c.parquet, draft revision 1) and C (sliced entries of data/a.parquet around data/b.parquet, draft revision 2), and CURRENT naming B. Decoys at manifests/data/b.parquet and manifests/data/c.parquet are copies of data/a.parquet. manifests/7def2e70c17cb3808e9a055726f5674cc06d0ef330f170c16ab18e32a9c238ef.json holds B's bytes, which do not hash to its name; CURRENT does not name it.",
+      "family": "open/valid-dataset",
+      "requirements": [
+        "CHECK-1",
+        "LAYOUT-1",
+        "MAN-1",
+        "MAN-3"
+      ],
+      "dataset": "datasets/snapshots",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "ok"
+      }
+    },
+    {
+      "id": "open/snapshots-no-current",
+      "description": "The first snapshot and the later snapshots B and C of datasets/snapshots, without CURRENT: the current snapshot is manifest.json.",
+      "family": "open/valid-dataset",
+      "requirements": [
+        "CHECK-1",
+        "LAYOUT-1",
+        "MAN-1",
+        "MAN-3"
+      ],
+      "dataset": "datasets/snapshots-no-current",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "ok"
+      }
+    },
+    {
       "id": "open/empty-list",
       "family": "open/empty-dataset",
       "requirements": [

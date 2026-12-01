@@ -421,3 +421,28 @@ func TestHarnessFaults(t *testing.T) {
 		}
 	})
 }
+
+// TestOnDiskCurrentNotAFile: on disk, a directory at CURRENT is reported
+// with an error that does not wrap fs.ErrNotExist, so that a reader does
+// not take it for a root without CURRENT; a directory at any other path is
+// reported as missing, as before.
+func TestOnDiskCurrentNotAFile(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"CURRENT", "data"} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	s := OnDisk(root, Options{})
+	if _, err := s.Open(context.Background(), "CURRENT"); err == nil || errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("CURRENT: got %v, want an error that does not wrap fs.ErrNotExist", err)
+	}
+	if _, err := s.Open(context.Background(), "data"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("data: got %v, want fs.ErrNotExist", err)
+	}
+}

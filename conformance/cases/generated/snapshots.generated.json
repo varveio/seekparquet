@@ -1,0 +1,1135 @@
+{
+  "group": "snapshots",
+  "target": "reader",
+  "generated": true,
+  "generator": "generators/make_cases.py",
+  "description": "Snapshots of a dataset (section 2.1): a reader that implements snapshots opens the snapshot CURRENT names, or the one a request names by digest, checks its bytes against its name, and never falls back to manifest.json. Every case requires the optional capability snapshots, except the one for readers without it.",
+  "families": {
+    "snapshots/current": "a root read at its current snapshot: the one CURRENT names, or manifest.json without CURRENT",
+    "snapshots/by-digest": "a snapshot named by digest (SNAPSHOT-4), whatever CURRENT names",
+    "snapshots/without-snapshots": "a reader that does not implement snapshots reads manifest.json (LAYOUT-1)",
+    "snapshots/refused": "a fault of CURRENT or of a snapshot, refused on open, never a fallback to manifest.json",
+    "snapshots/invalid-digest": "a snapshot member that is not 64 lowercase hexadecimal digits is an invalid request"
+  },
+  "cases": [
+    {
+      "id": "snapshots/current/range",
+      "description": "CURRENT names B (data/b.parquet and data/c.parquet). Part paths are relative to the root: decoys under manifests/data/ are copies of data/a.parquet, so a reader that resolves them against manifests/ is refused (part_mismatch) or returns other rows.",
+      "family": "snapshots/current",
+      "requirements": [
+        "SNAPSHOT-1",
+        "SNAPSHOT-2",
+        "SNAPSHOT-3",
+        "LAYOUT-1",
+        "LAYOUT-2"
+      ],
+      "requires": [
+        "snapshots"
+      ],
+      "dataset": "datasets/snapshots",
+      "request": {
+        "op": "range",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9mMXg=",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9n",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNy8=",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNy9h",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "enovMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "enovMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "enovMg==",
+            "offset": 0,
+            "values": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "snapshots/current/list",
+      "description": "CURRENT names B (data/b.parquet and data/c.parquet). Part paths are relative to the root: decoys under manifests/data/ are copies of data/a.parquet, so a reader that resolves them against manifests/ is refused (part_mismatch) or returns other rows.",
+      "family": "snapshots/current",
+      "requirements": [
+        "SNAPSHOT-1",
+        "SNAPSHOT-2",
+        "SNAPSHOT-3",
+        "LAYOUT-1",
+        "LAYOUT-2",
+        "LIST-8"
+      ],
+      "requires": [
+        "snapshots"
+      ],
+      "dataset": "datasets/snapshots",
+      "request": {
+        "op": "list",
+        "prefix_base64": "bG9ncy8=",
+        "delimiter_base64": "Lw==",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "prefix",
+            "key_base64": "bG9ncy8wMy8="
+          },
+          {
+            "kind": "prefix",
+            "key_base64": "bG9ncy8wNy8=",
+            "exact": {
+              "offset": 0,
+              "values": []
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "snapshots/no-current/range",
+      "description": "Without CURRENT the current snapshot is manifest.json, though manifests/ holds later snapshots.",
+      "family": "snapshots/current",
+      "requirements": [
+        "SNAPSHOT-2",
+        "SNAPSHOT-3",
+        "LAYOUT-1"
+      ],
+      "requires": [
+        "snapshots"
+      ],
+      "dataset": "datasets/snapshots-no-current",
+      "request": {
+        "op": "range",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMC9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMC9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMC9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMS9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMS9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMS9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMi9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMi9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMi9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNC9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNC9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNC9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNS9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNS9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNS9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNi9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNi9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNi9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNy9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNy9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNy9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wOC9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wOC9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wOC9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wOS9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wOS9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wOS9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "enovMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "enovMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "enovMg==",
+            "offset": 0,
+            "values": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "snapshots/by-digest/no-current",
+      "description": "B by its digest, in the root without CURRENT, whose current snapshot is manifest.json: a reader that ignores the snapshot member returns the first snapshot's rows.",
+      "family": "snapshots/by-digest",
+      "requirements": [
+        "SNAPSHOT-4"
+      ],
+      "requires": [
+        "snapshots"
+      ],
+      "dataset": "datasets/snapshots-no-current",
+      "snapshot": "a2bbd716adaf99b1eec5850a30628832b41085b20b38322565ece20973e97dd3",
+      "request": {
+        "op": "range",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9mMXg=",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9n",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNy8=",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNy9h",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "enovMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "enovMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "enovMg==",
+            "offset": 0,
+            "values": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "snapshots/by-digest/sliced",
+      "description": "C by its digest: sliced entries of data/a.parquet, a part of the first snapshot, around data/b.parquet. CURRENT names B.",
+      "family": "snapshots/by-digest",
+      "requirements": [
+        "SNAPSHOT-4",
+        "SNAPSHOT-1",
+        "PART-6"
+      ],
+      "requires": [
+        "snapshots"
+      ],
+      "dataset": "datasets/snapshots",
+      "snapshot": "b0cb5837608baf29357528f87640eb7c275030a6ec37c28aabd5e7674017f9ca",
+      "version": {
+        "format_version": 0,
+        "draft_revision": 2
+      },
+      "request": {
+        "op": "range",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMC9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMS9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMS9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMS9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMi9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMi9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMi9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9mMXg=",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9n",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNC9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNC9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNC9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNS9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNS9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNS9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNi9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNi9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNi9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNy8=",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNy9h",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNy9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNy9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNy9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wOC9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wOC9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wOC9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "enovMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "enovMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "enovMg==",
+            "offset": 0,
+            "values": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "snapshots/without-snapshots/range",
+      "description": "For an adapter that does not claim snapshots: CURRENT and manifests/ are other files under the root, which it ignores, and it reads the first snapshot.",
+      "family": "snapshots/without-snapshots",
+      "requirements": [
+        "LAYOUT-1"
+      ],
+      "unless": [
+        "snapshots"
+      ],
+      "dataset": "datasets/snapshots",
+      "request": {
+        "op": "range",
+        "limit": 100000
+      },
+      "expect": {
+        "status": "ok",
+        "entries": [
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMC9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMC9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMC9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMS9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMS9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMS9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMi9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMi9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMi9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wMy9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNC9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNC9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNC9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNS9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNS9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNS9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNi9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNi9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNi9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNy9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNy9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wNy9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wOC9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wOC9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wOC9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wOS9mMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wOS9mMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "bG9ncy8wOS9mMg==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "enovMA==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "enovMQ==",
+            "offset": 0,
+            "values": []
+          },
+          {
+            "kind": "row",
+            "key_base64": "enovMg==",
+            "offset": 0,
+            "values": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "snapshots/refused/snapshot-current-uppercase",
+      "description": "CURRENT names B in uppercase hexadecimal digits. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "family": "snapshots/refused",
+      "requirements": [
+        "SNAPSHOT-3",
+        "SNAPSHOT-2"
+      ],
+      "requires": [
+        "snapshots"
+      ],
+      "dataset": "datasets/invalid/snapshot-current-uppercase",
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "code": "invalid_current"
+      }
+    },
+    {
+      "id": "snapshots/refused/snapshot-current-no-line-feed",
+      "description": "CURRENT is B's 64 digits without the line feed. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "family": "snapshots/refused",
+      "requirements": [
+        "SNAPSHOT-3",
+        "SNAPSHOT-2"
+      ],
+      "requires": [
+        "snapshots"
+      ],
+      "dataset": "datasets/invalid/snapshot-current-no-line-feed",
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "code": "invalid_current"
+      }
+    },
+    {
+      "id": "snapshots/refused/snapshot-current-carriage-return",
+      "description": "CURRENT is B's digits, a carriage return and a line feed. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "family": "snapshots/refused",
+      "requirements": [
+        "SNAPSHOT-3",
+        "SNAPSHOT-2"
+      ],
+      "requires": [
+        "snapshots"
+      ],
+      "dataset": "datasets/invalid/snapshot-current-carriage-return",
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "code": "invalid_current"
+      }
+    },
+    {
+      "id": "snapshots/refused/snapshot-current-63-digits",
+      "description": "CURRENT holds 63 digits and a line feed. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "family": "snapshots/refused",
+      "requirements": [
+        "SNAPSHOT-3",
+        "SNAPSHOT-2"
+      ],
+      "requires": [
+        "snapshots"
+      ],
+      "dataset": "datasets/invalid/snapshot-current-63-digits",
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "code": "invalid_current"
+      }
+    },
+    {
+      "id": "snapshots/refused/snapshot-current-65-digits",
+      "description": "CURRENT holds 65 digits and a line feed. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "family": "snapshots/refused",
+      "requirements": [
+        "SNAPSHOT-3",
+        "SNAPSHOT-2"
+      ],
+      "requires": [
+        "snapshots"
+      ],
+      "dataset": "datasets/invalid/snapshot-current-65-digits",
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "code": "invalid_current"
+      }
+    },
+    {
+      "id": "snapshots/refused/snapshot-current-empty",
+      "description": "CURRENT is empty. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "family": "snapshots/refused",
+      "requirements": [
+        "SNAPSHOT-3",
+        "SNAPSHOT-2"
+      ],
+      "requires": [
+        "snapshots"
+      ],
+      "dataset": "datasets/invalid/snapshot-current-empty",
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "code": "invalid_current"
+      }
+    },
+    {
+      "id": "snapshots/refused/snapshot-current-trailing-byte",
+      "description": "CURRENT is B's digits and a line feed, then a second line feed. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "family": "snapshots/refused",
+      "requirements": [
+        "SNAPSHOT-3",
+        "SNAPSHOT-2"
+      ],
+      "requires": [
+        "snapshots"
+      ],
+      "dataset": "datasets/invalid/snapshot-current-trailing-byte",
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "code": "invalid_current"
+      }
+    },
+    {
+      "id": "snapshots/refused/snapshot-current-missing",
+      "description": "CURRENT names 7def2e70c17cb3808e9a055726f5674cc06d0ef330f170c16ab18e32a9c238ef, which no file under manifests/ has. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "family": "snapshots/refused",
+      "requirements": [
+        "SNAPSHOT-3",
+        "SNAPSHOT-1"
+      ],
+      "requires": [
+        "snapshots"
+      ],
+      "dataset": "datasets/invalid/snapshot-current-missing",
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "code": "missing_manifest"
+      }
+    },
+    {
+      "id": "snapshots/refused/snapshot-digest-byte-changed",
+      "description": "CURRENT names B, whose file has one byte changed ('seekparquet' becomes 'Seekparquet'), so its bytes do not hash to its name. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "family": "snapshots/refused",
+      "requirements": [
+        "SNAPSHOT-3",
+        "SNAPSHOT-1"
+      ],
+      "requires": [
+        "snapshots"
+      ],
+      "dataset": "datasets/invalid/snapshot-digest-byte-changed",
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "code": "manifest_mismatch"
+      }
+    },
+    {
+      "id": "snapshots/refused/snapshot-digest-line-feed-added",
+      "description": "CURRENT names B, whose file has a line feed added at its end. A valid manifest.json and B are present: a reader that falls back to manifest.json fails the case.",
+      "family": "snapshots/refused",
+      "requirements": [
+        "SNAPSHOT-3",
+        "SNAPSHOT-1"
+      ],
+      "requires": [
+        "snapshots"
+      ],
+      "dataset": "datasets/invalid/snapshot-digest-line-feed-added",
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "code": "manifest_mismatch"
+      }
+    },
+    {
+      "id": "snapshots/refused/first-by-digest",
+      "description": "The first snapshot's digest: manifest.json has a digest but no file under manifests/.",
+      "family": "snapshots/refused",
+      "requirements": [
+        "SNAPSHOT-4",
+        "SNAPSHOT-1"
+      ],
+      "requires": [
+        "snapshots"
+      ],
+      "dataset": "datasets/snapshots",
+      "snapshot": "fd786bbf51103ef8474a77784d9f3d55b48141be29d4e2b41b21b2c318d66a7d",
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "code": "missing_manifest"
+      }
+    },
+    {
+      "id": "snapshots/refused/absent-by-digest",
+      "description": "A digest that names no snapshot.",
+      "family": "snapshots/refused",
+      "requirements": [
+        "SNAPSHOT-4",
+        "SNAPSHOT-1"
+      ],
+      "requires": [
+        "snapshots"
+      ],
+      "dataset": "datasets/snapshots",
+      "snapshot": "0789cc86fac86a68d930e7a4562354f4333789473a87160e6a340c44f5c3492a",
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "code": "missing_manifest"
+      }
+    },
+    {
+      "id": "snapshots/refused/mismatch-by-digest",
+      "description": "A digest whose file holds other bytes (B's); CURRENT names B, which is valid.",
+      "family": "snapshots/refused",
+      "requirements": [
+        "SNAPSHOT-4",
+        "SNAPSHOT-1"
+      ],
+      "requires": [
+        "snapshots"
+      ],
+      "dataset": "datasets/snapshots",
+      "snapshot": "7def2e70c17cb3808e9a055726f5674cc06d0ef330f170c16ab18e32a9c238ef",
+      "detect": "open",
+      "request": {
+        "op": "open"
+      },
+      "expect": {
+        "status": "refused",
+        "code": "manifest_mismatch"
+      }
+    },
+    {
+      "id": "snapshots/invalid-digest/uppercase",
+      "family": "snapshots/invalid-digest",
+      "requirements": [
+        "SNAPSHOT-4"
+      ],
+      "requires": [
+        "snapshots"
+      ],
+      "dataset": "datasets/snapshots",
+      "raw_request": {
+        "op": "open",
+        "snapshot": "A2BBD716ADAF99B1EEC5850A30628832B41085B20B38322565ECE20973E97DD3"
+      },
+      "expect": {
+        "status": "invalid_request"
+      }
+    }
+  ]
+}

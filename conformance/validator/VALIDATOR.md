@@ -52,6 +52,8 @@ reference adapter, the oracle, the expected case outcomes nor source rows.
   sizes. Run untrusted files under an OS memory limit.
 - Only immutable local snapshots of format 0, draft revisions 1 and 2 are supported. Atomic publication, source
   completeness and concurrent mutation are not examined.
+- It does not implement snapshots of a dataset (spec §2.1): it validates `manifest.json` and does not read
+  `CURRENT` or `manifests/`, so it does not claim the `snapshots` capability.
 
 ## Tests
 

@@ -15,10 +15,13 @@ Replacing is Go only, and its result is usually format 1, draft revision 2 (on d
 2. **Call [`Dataset.ReplaceSpans`](https://pkg.go.dev/github.com/varveio/seekparquet/go#Dataset.ReplaceSpans)**
    with the key spans and the files. It returns the manifest of the next
    version and writes nothing.
-3. **Store the manifest** atomically under a name of your own, and open it with
+3. **Store the manifest** as the dataset's next snapshot, under its digest, and point `CURRENT` at it
+   ([publish a snapshot](#publish-a-snapshot)), so that every reader that opens the root reads it. Or store it
+   under a name of your own and open it with
    [`OpenOptions.ManifestPath`](https://pkg.go.dev/github.com/varveio/seekparquet/go#OpenOptions).
 
-The earlier manifest and every file stay as they are. Keeping or deleting them is yours.
+The earlier manifest and every file stay as they are. Keeping or deleting them is yours, within
+[SNAPSHOT-8](../../spec/format-1.md#snapshot-8).
 
 ## Replace the rows under a prefix
 
@@ -316,14 +319,137 @@ object that is atomic.
 
 `ManifestPath` is a path under the root, held to the rules of a part path
 ([PART-1](../../spec/format-1.md#part-1)). Part paths stay relative to the root, wherever the manifest is.
-Empty means `manifest.json`. A `Source`'s `ManifestReader` reads `manifest.json` only: a manifest at another
-path is opened as a file of the `Source`.
+A path pins that file: `CURRENT` is not read. Empty, with no `SnapshotDigest`, means the current snapshot. A
+`Source`'s `ManifestReader` reads `manifest.json` only: a manifest at another path is opened as a file of the
+`Source`.
 
-To replace `manifest.json` itself, `local.Commit` installs a manifest there atomically. A `Dataset` already open
-keeps the manifest it read, and returns the rows of that version.
+Do not replace `manifest.json` itself: it is the dataset's first snapshot, kept for the root's lifetime
+([SNAPSHOT-7](../../spec/format-1.md#snapshot-7)). Publish a later snapshot instead.
 
 To validate a stored manifest, pass its path as `ValidateOptions.ManifestPath`. The `seekparquet` command
-validates `manifest.json` only.
+validates the current snapshot: the one `CURRENT` names, or `manifest.json`.
+
+## Publish a snapshot
+
+A dataset root holds its first snapshot, `manifest.json`, and may hold later snapshots, each at
+`manifests/<digest>.json`, named by the SHA-256 of its bytes. The file `CURRENT` names the current one
+([§2.1](../../spec/format-1.md#21-snapshots-of-a-dataset)). Publish a snapshot in three steps: the parts it
+names are complete and durable; the manifest is installed at its digest's name, complete and without replacing
+a file there; then `CURRENT` is replaced atomically ([SNAPSHOT-5](../../spec/format-1.md#snapshot-5)).
+
+**Go**
+
+<!-- snippet: go/example_snapshot_test.go#ExampleOpenOptions_snapshots -->
+```go
+ctx := context.Background()
+dir, root, remove := newLogs()
+defer remove()
+part, err := writeLogPart(root, "data/replace-00001.parquet", 2, "logs/2026/03/a.gz", "logs/2026/03/b.gz", "logs/2026/03/c.gz")
+if err != nil {
+	log.Fatal(err)
+}
+d, err := seekparquet.OpenDir(ctx, dir, seekparquet.OpenOptions{})
+if err != nil {
+	log.Fatal(err)
+}
+defer d.Close()
+m, err := d.ReplaceSpans(ctx, []seekparquet.Span{seekparquet.PrefixSpan([]byte("logs/2026/03/"))},
+	[]seekparquet.Replacement{{Path: part.File.Path, SHA256: part.File.SHA256}}, nil)
+if err != nil {
+	log.Fatal(err)
+}
+raw, err := seekparquet.MarshalManifest(m)
+if err != nil {
+	log.Fatal(err)
+}
+sum := sha256.Sum256(raw)
+digest := hex.EncodeToString(sum[:])
+
+// Install the manifest at manifests/<digest>.json complete, never
+// replacing a file there (SNAPSHOT-5): Link fails when the name exists.
+name := seekparquet.SnapshotPath(digest)
+if err := root.MkdirAll(path.Dir(name), 0o755); err != nil {
+	log.Fatal(err)
+}
+if err := writeSynced(root, name+".tmp", raw); err != nil {
+	log.Fatal(err)
+}
+if err := errors.Join(root.Link(name+".tmp", name), root.Remove(name+".tmp"), syncDir(root, path.Dir(name))); err != nil {
+	log.Fatal(err)
+}
+
+// Replace CURRENT atomically. This example is the root's only writer;
+// writers that run at once must compare and replace CURRENT in one
+// step (SNAPSHOT-6).
+if err := writeSynced(root, seekparquet.CurrentName+".tmp", []byte(digest+"\n")); err != nil {
+	log.Fatal(err)
+}
+if err := errors.Join(root.Rename(seekparquet.CurrentName+".tmp", seekparquet.CurrentName), syncDir(root, ".")); err != nil {
+	log.Fatal(err)
+}
+
+// A plain open reads the current snapshot and keeps it until closed.
+current, err := seekparquet.OpenDir(ctx, dir, seekparquet.OpenOptions{})
+if err != nil {
+	log.Fatal(err)
+}
+defer current.Close()
+fmt.Println("current is the new snapshot:", current.Metadata().ManifestSHA256 == digest)
+printRows(current)
+
+// manifest.json is the first snapshot, kept for the root's lifetime.
+first, err := seekparquet.OpenDir(ctx, dir, seekparquet.OpenOptions{ManifestPath: seekparquet.ManifestName})
+if err != nil {
+	log.Fatal(err)
+}
+defer first.Close()
+fmt.Println(seekparquet.ManifestName)
+printRows(first)
+// Output:
+// current is the new snapshot: true
+//   logs/2026/02/a.gz size=1
+//   logs/2026/03/a.gz size=2
+//   logs/2026/03/b.gz size=2
+//   logs/2026/03/c.gz size=2
+//   logs/2026/04/a.gz size=1
+// manifest.json
+//   logs/2026/02/a.gz size=1
+//   logs/2026/03/a.gz size=1
+//   logs/2026/03/b.gz size=1
+//   logs/2026/04/a.gz size=1
+```
+<!-- /snippet -->
+
+**Java:** not available. The Java reader reads `manifest.json` and does not read `CURRENT`.
+
+What the reader does:
+
+- `OpenDir` and `OpenDataset` with zero options read `CURRENT` once. Without it, they open `manifest.json`;
+  with it, the snapshot it names, refused unless its bytes hash to its name. A root without `CURRENT` costs
+  one more request to open than before.
+- A `Dataset` reads the snapshot it opened until it is closed, whatever `CURRENT` names later. Open the root
+  again to read a newer one.
+- A malformed `CURRENT` is refused with `invalid_current`, a snapshot that does not exist with
+  `missing_manifest`, and one whose bytes do not match its name with `manifest_mismatch`. None of them falls
+  back to `manifest.json`, which may be an old snapshot; nor does a directory named `CURRENT`. An error reading
+  `CURRENT` from storage is returned as it is; a custom `Source` must report a file that does not exist with an
+  error that wraps `fs.ErrNotExist`, and only then.
+- `OpenOptions.SnapshotDigest` opens one snapshot by its digest, without reading `CURRENT`.
+  `Metadata.ManifestSHA256` is the digest of whatever manifest was opened. The first snapshot has a digest
+  but no file under `manifests/`: open it with `ManifestPath: seekparquet.ManifestName`.
+- `ValidateOptions` select the manifest to validate the same way, reading `CURRENT` once.
+
+What the writer must do, beyond the example:
+
+- When several writers may publish at once, each states what it expects `CURRENT` to be, absent or one
+  digest, and compares and replaces it in one step: a conditional create, then conditional replacements on an
+  object store, or a lock around both ([SNAPSHOT-6](../../spec/format-1.md#snapshot-6)). Reading `CURRENT`
+  and then writing it unconditionally can lose a snapshot.
+- On an object store, the store must replace `CURRENT` atomically. A reader that can read a snapshot, through
+  `CURRENT` or by its digest, must be able to read every part it names, and one that sees the new `CURRENT`
+  must be able to read the snapshot.
+- Keep `manifest.json` and its parts. Keeping every snapshot is the simple policy; to remove one, follow
+  [SNAPSHOT-8](../../spec/format-1.md#snapshot-8).
 
 ## Count rows and stored bytes
 
@@ -479,9 +605,9 @@ file and a new one, which refuses the later of the two, as for any dataset whose
 
 - It writes nothing. Storing the manifest is yours.
 - It removes nothing. The earlier manifest, its files, and rows that no entry selects stay where they are.
-- It does not decide retention. Keeping or deleting earlier manifests and files is yours
-  ([COMMIT-3](../../spec/format-1.md#commit-3)). Delete a file only when no manifest that may still be read
-  names it ([COMMIT-2](../../spec/format-1.md#commit-2)).
+- It does not decide retention. Keeping or deleting earlier snapshots and files is yours, within
+  [SNAPSHOT-8](../../spec/format-1.md#snapshot-8). Delete a file only when no manifest that may still be
+  read names it ([COMMIT-2](../../spec/format-1.md#commit-2)).
 - It does not compact. Each replacement leaves the replaced rows in their files. To reclaim that storage,
   write a new dataset from the dataset's rows.
 - It does not coordinate writers. Two replacements of the same dataset each return a manifest without the
@@ -496,6 +622,9 @@ file and a new one, which refuses the later of the two, as for any dataset whose
 - A reader that supports only draft revision 1 refuses a draft revision 2 manifest with `unsupported_version`,
   even one without a sliced entry ([VER-3](../../spec/format-1.md#ver-3)). The Java reader is one: it reads
   draft revision 1 only.
+- Snapshots add nothing to a manifest: a snapshot of draft revision 1 is read by a draft revision 1 reader
+  when it is opened by path. A reader that does not read `CURRENT`, the Java reader among them, reads
+  `manifest.json`, the first snapshot.
 - Part files are the same in both revisions. The writer stamps draft revision 1, which a draft revision 2
   manifest accepts ([STAMP-2](../../spec/format-1.md#stamp-2)).
 - A tool that reads every Parquet file under the root, without the manifest, also reads the rows no entry

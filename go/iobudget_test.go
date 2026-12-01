@@ -96,10 +96,12 @@ var none = ioTarget{-1, -1}
 // decoding keys. Thus plan-part/plan-cold and split/plan now read only the
 // part check (plain: 3 requests/2 rounds; capable: 2/2, both 2,097,156 B),
 // and plan-part/plan-warm makes no requests. These accepted improvements
-// are recorded as exact current values in both tables below.
+// are recorded as exact current values in both tables below. Opening
+// probes CURRENT once before manifest.json (SNAPSHOT-3), so every open
+// target is one request and one round above the plan's.
 var ioBudgets = []ioBudget{
-	{"open/cold", ioMetrics{2, 2, 1591, 0, 1}, ioTarget{1, 1}, current},
-	{"open/again", ioMetrics{2, 2, 1591, 0, 1}, ioTarget{1, 1}, current},
+	{"open/cold", ioMetrics{3, 3, 1591, 0, 1}, ioTarget{2, 2}, current},
+	{"open/again", ioMetrics{3, 3, 1591, 0, 1}, ioTarget{2, 2}, current},
 	{"rows-key/first/cold", ioMetrics{6, 5, 2111161, 0, 2}, ioTarget{8, 4}, current},
 	{"rows-key/first/warm", ioMetrics{3, 3, 14005, 0, 1}, ioTarget{3, 1}, current},
 	{"rows-key/mid/cold", ioMetrics{8, 7, 2121071, 0, 2}, ioTarget{8, 4}, current},
@@ -150,8 +152,8 @@ var ioBudgets = []ioBudget{
 
 // ioCapableBudgets is measured on ioSmall through capableStore.
 var ioCapableBudgets = []ioBudget{
-	{"open/cold", ioMetrics{1, 1, 1591, 0, 1}, ioTarget{1, 1}, atTarget},
-	{"open/again", ioMetrics{1, 1, 1591, 0, 1}, ioTarget{1, 1}, atTarget},
+	{"open/cold", ioMetrics{2, 2, 1591, 0, 1}, ioTarget{2, 2}, atTarget},
+	{"open/again", ioMetrics{2, 2, 1591, 0, 1}, ioTarget{2, 2}, atTarget},
 	{"rows-key/first/cold", ioMetrics{5, 4, 2111161, 0, 2}, ioTarget{8, 4}, atTarget},
 	{"rows-key/first/warm", ioMetrics{3, 2, 14005, 0, 2}, ioTarget{3, 1}, current},
 	{"rows-key/mid/cold", ioMetrics{8, 5, 2121731, 0, 3}, ioTarget{8, 4}, current},
@@ -203,8 +205,8 @@ var ioCapableBudgets = []ioBudget{
 // ioRepeatedBudgets is measured on the repeated-key variant of ioSmall,
 // through capableStore.
 var ioRepeatedBudgets = []ioBudget{
-	{"open/cold", ioMetrics{1, 1, 1592, 0, 1}, ioTarget{1, 1}, atTarget},
-	{"open/again", ioMetrics{1, 1, 1592, 0, 1}, ioTarget{1, 1}, atTarget},
+	{"open/cold", ioMetrics{2, 2, 1592, 0, 1}, ioTarget{2, 2}, atTarget},
+	{"open/again", ioMetrics{2, 2, 1592, 0, 1}, ioTarget{2, 2}, atTarget},
 	{"rows-key/mid/cold", ioMetrics{8, 5, 2119029, 0, 3}, ioTarget{8, 4}, current},
 	{"rows-key/mid/warm", ioMetrics{3, 2, 13555, 0, 2}, ioTarget{3, 1}, current},
 	{"rows-key/other-group/warm", ioMetrics{3, 2, 13015, 0, 2}, ioTarget{3, 1}, current},

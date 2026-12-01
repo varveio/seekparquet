@@ -10,10 +10,13 @@ Reads format 1, draft revision 2 (on disk `format_version` 0, `draft_revision` 2
 entries: a manifest entry may select a range of its file's rows (PART-6 to PART-8). `SupportedVersions` lists
 both revisions, and the conformance adapter's hello does too.
 
-Supports format_version 0, draft revisions 1 and 2; passed conformance 0.1.0-draft.6 (`content_sha256`
-`b0eb83b88063394cd0d5eba5c81aa6051f2696b3a92f1618fc28cefc1a8b3110`); qualified reader, validator-structural,
-validator-profile, validator-full, validator-digest: 2083 cases passed, 0 failed, 0 skipped, with the optional
-`verify` and `planning` capabilities.
+Reads snapshots of a dataset ([proposal 0003](../spec/proposals/0003-snapshots.md)): a plain open follows the
+root's `CURRENT` to its current snapshot.
+
+Supports format_version 0, draft revisions 1 and 2; passed conformance 0.1.0-draft.7 (`content_sha256`
+`e11da814336a82d9c0ddd380c52b98e6ab1204bbafdeed6f8d9969619298ddc1`); qualified reader, validator-structural,
+validator-profile, validator-full, validator-digest: 2120 cases passed, 0 failed, 1 skipped (the case for
+adapters without snapshots), with the optional `verify`, `planning` and `snapshots` capabilities.
 
 ### Added
 
@@ -24,14 +27,33 @@ validator-profile, validator-full, validator-digest: 2083 cases passed, 0 failed
   `MarshalManifest` writes them on sliced entries only. `Manifest.Files` and `Metadata.Files` give each file
   once. A file several entries name is opened and checked once. `PartEntry` replaces `PartInfo`, whose `Path`,
   `Bytes` and `SHA256` are now under `File`; `write.PartWriter.Seal` returns a `PartEntry`.
-- `OpenOptions.ManifestPath` and `ValidateOptions.ManifestPath` open or validate the manifest at another path
-  under the root; empty means `manifest.json`. A `ManifestReader` reads `manifest.json` only.
+- `OpenOptions.ManifestPath` and `ValidateOptions.ManifestPath` open or validate the manifest at a path under
+  the root, with no pointer and no digest check; empty, with no `SnapshotDigest`, means the current snapshot.
+  A `ManifestReader` reads `manifest.json` only.
 - `Dataset.ReplaceSpans` returns the dataset's manifest with the rows of each key span replaced by the rows of
   part files in that span, each named by a `Replacement` with an optional digest it carries onto the file's
   entries. The files are in ascending key order and do not overlap: one file may hold rows of several spans,
   and the rows of one span may lie in several files, as a writer that cuts its output into several part
   files writes them. No files empties the spans. It reads the files' footers and key pages, one file open at a
   time, no value page, and writes nothing: store the result with `MarshalManifest`.
+- Snapshots (§2.1). `OpenDataset`, `OpenDir`, `Validate` and `ValidateDir` with zero options open the
+  current snapshot: they read the root's `CURRENT` once and open `manifests/<sha256>.json`, its bytes checked
+  against the digest, or `manifest.json` when the `Source` reports that `CURRENT` does not exist. A `Dataset`
+  keeps the snapshot it opened. `OpenOptions.SnapshotDigest` and `ValidateOptions.SnapshotDigest` open a
+  snapshot by digest; a malformed digest, or a digest with `ManifestPath`, is `ErrInvalidRequest` before any
+  I/O. `Metadata.ManifestSHA256` is the SHA-256 of the manifest opened, `manifest.json` included.
+  `CurrentName` and `SnapshotPath` name the files. New refusal codes `CodeInvalidCurrent`,
+  `CodeMissingManifest` and `CodeManifestMismatch`; none falls back to `manifest.json`. In a local directory,
+  a `CURRENT` that is not a regular file is `invalid_current`; an error reading `CURRENT`'s bytes is the
+  storage's, never a refusal.
+
+### Changed
+
+- An open with zero options reads the root's current snapshot, where `go/v0.3.0` read `manifest.json`, and
+  costs one more request of the `Source` (the probe of `CURRENT`) on a root without `CURRENT`. A `Source` must
+  report a missing file with an error that wraps `fs.ErrNotExist`, as before: any other error opening `CURRENT`
+  fails the open.
+- `local.Commit` documents that replacing the `manifest.json` of a root with snapshots breaks SNAPSHOT-7.
 
 ### Fixed
 

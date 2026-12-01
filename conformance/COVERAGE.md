@@ -14,13 +14,15 @@ an argument for completeness: the core descriptions and family descriptions say 
 
 ## LAYOUT-1
 
-- Evidence: 242 positive, 6 negative.
+- Evidence: 248 positive, 6 negative.
 - Core: `open/empty`, `open/basic`, `open/multipart`, `open/extensions-numbers`, `open/optional-codecs` and 7 more
-- Generated: `list/sliced` (11), `open/valid-dataset` (30), `pagination/sliced` (40), `planning/plan` (5), `range/boundary-part` (32), `range/sliced` (116), `range/whole-dataset` (1), `validate-full/prerequisite` (1)
+- Generated: `list/sliced` (11), `open/valid-dataset` (32), `pagination/sliced` (40), `planning/plan` (5), `range/boundary-part` (32), `range/sliced` (116), `range/whole-dataset` (1), `snapshots/current` (3), `snapshots/without-snapshots` (1), `validate-full/prerequisite` (1)
 
 ## LAYOUT-2
 
-No case. paths are relative to the root: exercised implicitly by every dataset.
+- Evidence: 2 positive, 0 negative.
+- Generated: `snapshots/current` (2)
+- Note: paths are relative to the root: exercised implicitly by every dataset.
 
 ## LAYOUT-3
 
@@ -28,11 +30,31 @@ No case. paths are relative to the root: exercised implicitly by every dataset.
 - Core: `open/multipart`
 - Generated: `range/whole-dataset` (1)
 
+## SNAPSHOT-1
+
+- Evidence: 3 positive, 9 negative.
+- Generated: `snapshots-validate/refused` (3), `snapshots/by-digest` (1), `snapshots/current` (2), `snapshots/refused` (6)
+
+## SNAPSHOT-2
+
+- Evidence: 3 positive, 14 negative.
+- Generated: `snapshots-validate/refused` (7), `snapshots/current` (3), `snapshots/refused` (7)
+
+## SNAPSHOT-3
+
+- Evidence: 3 positive, 20 negative.
+- Generated: `snapshots-validate/refused` (10), `snapshots/current` (3), `snapshots/refused` (10)
+
+## SNAPSHOT-4
+
+- Evidence: 2 positive, 4 negative.
+- Generated: `snapshots/by-digest` (2), `snapshots/invalid-digest` (1), `snapshots/refused` (3)
+
 ## MAN-1
 
-- Evidence: 30 positive, 10 negative.
+- Evidence: 32 positive, 10 negative.
 - Core: `refusals-open/manifest-not-json`, `refusals-open/manifest-bom`, `refusals-open/manifest-unpaired-surrogate`
-- Generated: `open/valid-dataset` (30), `refusals-open/fault` (2), `validate-structural/fault-at-lowest-level` (5)
+- Generated: `open/valid-dataset` (32), `refusals-open/fault` (2), `validate-structural/fault-at-lowest-level` (5)
 
 ## MAN-2
 
@@ -42,9 +64,9 @@ No case. paths are relative to the root: exercised implicitly by every dataset.
 
 ## MAN-3
 
-- Evidence: 33 positive, 26 negative.
+- Evidence: 35 positive, 26 negative.
 - Core: `open/empty`, `open/empty-range`, `refusals-open/manifest-unknown-member`, `refusals-open/manifest-draft-without-revision`
-- Generated: `open/empty-dataset` (1), `open/valid-dataset` (30), `refusals-open/fault` (10), `validate-full/prerequisite` (1), `validate-profile/prerequisite` (1), `validate-structural/fault-at-lowest-level` (12)
+- Generated: `open/empty-dataset` (1), `open/valid-dataset` (32), `refusals-open/fault` (10), `validate-full/prerequisite` (1), `validate-profile/prerequisite` (1), `validate-structural/fault-at-lowest-level` (12)
 
 ## MAN-6
 
@@ -108,8 +130,8 @@ No case. paths are relative to the root: exercised implicitly by every dataset.
 
 ## PART-6
 
-- Evidence: 177 positive, 8 negative.
-- Generated: `list/sliced` (11), `open/valid-dataset` (5), `pagination/sliced` (40), `planning/plan` (5), `range/sliced` (116), `refusals-open/fault` (4), `validate-structural/fault-at-lowest-level` (4)
+- Evidence: 178 positive, 8 negative.
+- Generated: `list/sliced` (11), `open/valid-dataset` (5), `pagination/sliced` (40), `planning/plan` (5), `range/sliced` (116), `refusals-open/fault` (4), `snapshots/by-digest` (1), `validate-structural/fault-at-lowest-level` (4)
 
 ## PART-7
 
@@ -157,7 +179,23 @@ No case. publication property (parts immutable while referenced): not testable f
 
 ## COMMIT-3
 
-No case. scope statement (one snapshot per manifest): not testable.
+No case. publication rule (a dataset changes only by a new snapshot): not testable from stored bytes.
+
+## SNAPSHOT-5
+
+No case. publication property (atomic, no-clobber installation and ordered visibility): not testable from stored bytes.
+
+## SNAPSHOT-6
+
+No case. publication property (writers compare and replace CURRENT in one step): not testable from stored bytes.
+
+## SNAPSHOT-7
+
+No case. writer obligation (manifest.json and its parts kept for the root's lifetime): not testable from stored bytes.
+
+## SNAPSHOT-8
+
+No case. writer obligation (removal coordinated and durable before parts go): not testable from stored bytes.
 
 ## FILE-1
 
@@ -379,9 +417,9 @@ No case. writer's choice: not a reader obligation.
 
 ## LIST-8
 
-- Evidence: 50 positive, 0 negative.
+- Evidence: 51 positive, 0 negative.
 - Core: `list/delimiter/root`, `list/delimiter/a-slash`, `list/delimiter/a-slash-slash`, `list/delimiter/slash`, `list/delimiter/ff-delim-xff` and 7 more
-- Generated: `list/bounds-and-after` (5), `list/delimiter-semantics` (8), `list/other-datasets` (6), `list/part-extensions` (1), `list/sliced` (3), `pagination/list-scenario` (9), `pagination/sliced` (1), `projection/lz4-raw` (1), `repeated/pagination` (4)
+- Generated: `list/bounds-and-after` (5), `list/delimiter-semantics` (8), `list/other-datasets` (6), `list/part-extensions` (1), `list/sliced` (3), `pagination/list-scenario` (9), `pagination/sliced` (1), `projection/lz4-raw` (1), `repeated/pagination` (4), `snapshots/current` (1)
 
 ## LIST-7
 
@@ -409,9 +447,9 @@ No case. writer's choice: not a reader obligation.
 
 ## CHECK-1
 
-- Evidence: 52 positive, 224 negative.
+- Evidence: 54 positive, 224 negative.
 - Core: `open/empty`, `open/basic`, `open/multipart`, `open/extensions-numbers`, `open/optional-codecs` and 38 more
-- Generated: `open/valid-dataset` (30), `refusals-open/fault` (67), `refusals-open/unsupported` (10), `refusals-read/fault` (2), `rulings/0001` (3), `validate-full/prerequisite` (7), `validate-profile/prerequisite` (7), `validate-structural/0001` (2), `validate-structural/fault-at-lowest-level` (105)
+- Generated: `open/valid-dataset` (32), `refusals-open/fault` (67), `refusals-open/unsupported` (10), `refusals-read/fault` (2), `rulings/0001` (3), `validate-full/prerequisite` (7), `validate-profile/prerequisite` (7), `validate-structural/0001` (2), `validate-structural/fault-at-lowest-level` (105)
 
 ## CHECK-2
 
@@ -440,9 +478,9 @@ No case. uncovered: storage identity (no bytes of two versions of a part combine
 
 ## VAL-1
 
-- Evidence: 124 positive, 180 negative.
+- Evidence: 130 positive, 190 negative.
 - Core: `refusals-read/invalid-parquet-dictionary`, `validate-full/projection`, `validate-full/invalid-parquet-value-count`, `validate-full/prerequisite/invalid-footer-magic`, `validate-full/prerequisite/key-order-across-pages` and 14 more
-- Generated: `refusals-read/fault` (2), `validate-full/0001` (3), `validate-full/fault-at-lowest-level` (3), `validate-full/prerequisite` (10), `validate-full/valid-dataset` (34), `validate-profile/fault-at-lowest-level` (20), `validate-profile/prerequisite` (8), `validate-profile/valid-dataset` (34), `validate-structural/0001` (2), `validate-structural/fault-at-lowest-level` (136), `validate-structural/valid-dataset` (33)
+- Generated: `refusals-read/fault` (2), `snapshots-validate/refused` (10), `validate-full/0001` (3), `validate-full/fault-at-lowest-level` (3), `validate-full/prerequisite` (10), `validate-full/valid-dataset` (36), `validate-profile/fault-at-lowest-level` (20), `validate-profile/prerequisite` (8), `validate-profile/valid-dataset` (36), `validate-structural/0001` (2), `validate-structural/fault-at-lowest-level` (136), `validate-structural/valid-dataset` (35)
 
 ## VAL-2
 

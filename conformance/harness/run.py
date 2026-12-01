@@ -268,6 +268,8 @@ class Runner:
     def full(self, case, req):
         r = dict(req)
         r["dataset"] = str((self.dir / case["dataset"]).resolve())
+        if case.get("snapshot") is not None:
+            r["snapshot"] = case["snapshot"]  # SNAPSHOT-4: every request of the case opens this snapshot
         return r
 
     def expect_ok(self, case, req, resp, exp):
@@ -532,7 +534,11 @@ def main(argv=None):
                     rec.update(result="skip", message=f"target {doc['target']} not claimed or not selected")
                 else:
                     lacking = [c for c in case.get("requires", []) if c not in caps]
-                    if lacking and all(c in optional_caps for c in lacking):
+                    excluded = [c for c in case.get("unless", []) if c in caps]
+                    if excluded:
+                        rec.update(result="skip", optional=True,
+                                   message=f"for adapters without {excluded}, which this adapter claims")
+                    elif lacking and all(c in optional_caps for c in lacking):
                         rec.update(result="skip", optional=True,
                                    message=f"optional capabilities {lacking} not claimed")
                     elif lacking:

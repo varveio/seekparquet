@@ -20,6 +20,10 @@ first_row + rows - 1 of their part file; each file is checked once however many
 entries name it. --draft-revisions 1 makes it a draft revision 1 reader, to
 check how the suite treats an adapter without draft revision 2.
 
+Snapshots (section 2.1): an open follows CURRENT, or opens the snapshot a request
+names by digest, and checks the snapshot's bytes against its name.
+--no-snapshots makes it a reader without snapshots, which reads manifest.json.
+
 It shares no query code with oracle.py, so agreement between the two is a check
 on the expected answers. It needs pyarrow and jsonschema
 (generators/requirements.txt).
@@ -51,6 +55,8 @@ import parquet_rules as rules  # noqa: E402
 
 SCHEMA = json.loads((CONF.parent / "spec" / "manifest.schema.json").read_text(encoding="utf-8"))
 SUPPORTED = [(0, 1), (0, 2)]
+SNAPSHOTS = True  # follow CURRENT and open snapshots by digest (section 2.1); --no-snapshots turns it off
+HEX = set("0123456789abcdef")
 MAX_INT = (1 << 63) - 1
 LEVELS = ["structural", "profile", "full"]
 
@@ -124,11 +130,34 @@ def path_ok(p):
     return True
 
 
-def load_manifest(root: Path):
-    mp = root / "manifest.json"
+def is_digest(s):
+    return isinstance(s, str) and len(s) == 64 and set(s) <= HEX
+
+
+def manifest_bytes(root: Path, snapshot=None):
+    """The bytes of the manifest an open reads (section 2.1): the snapshot named by digest, else the one CURRENT
+    names (SNAPSHOT-3), else manifest.json. A snapshot's bytes must hash to its name; nothing falls back."""
+    if snapshot is None and SNAPSHOTS and os.path.lexists(root / "CURRENT"):
+        cur = (root / "CURRENT").read_bytes()
+        if len(cur) != 65 or cur[64:] != b"\n" or not is_digest(cur[:64].decode("latin-1")):
+            raise Refusal("invalid_current", repr(cur[:80]))
+        snapshot = cur[:64].decode("ascii")
+    if snapshot is None:
+        mp = root / "manifest.json"
+        if not mp.is_file():
+            raise Refusal("no_manifest")
+        return mp.read_bytes()
+    mp = root / "manifests" / f"{snapshot}.json"
     if not mp.is_file():
-        raise Refusal("no_manifest")
+        raise Refusal("missing_manifest", f"manifests/{snapshot}.json")
     raw = mp.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != snapshot:
+        raise Refusal("manifest_mismatch", f"manifests/{snapshot}.json")
+    return raw
+
+
+def load_manifest(root: Path, snapshot=None):
+    raw = manifest_bytes(root, snapshot)
     if raw.startswith(b"\xef\xbb\xbf"):
         raise Refusal("invalid_manifest", "byte order mark")
     try:
@@ -495,13 +524,13 @@ class Entry:
 
 
 class Dataset:
-    def __init__(self, root):
+    def __init__(self, root, snapshot=None):
         self.root = Path(root)
         self.state = None  # Refusal or None after open
         self.read_state = {}
         self.rows = {}
         self.colcache = {}
-        self.manifest, self.bounds = load_manifest(self.root)
+        self.manifest, self.bounds = load_manifest(self.root, snapshot)
         self.unique = self.manifest["key"]["unique"]
         files = {}  # path -> Part: one per file, however many entries name it
         self.entries = []
@@ -700,14 +729,14 @@ def to_protocol(arr, ptype, type_length=None):
 DATASETS = {}
 
 
-def get_dataset(path):
-    d = DATASETS.get(path)
+def get_dataset(path, snapshot=None):
+    d = DATASETS.get((path, snapshot))
     if d is None:
         try:
-            d = Dataset(path)
+            d = Dataset(path, snapshot)
         except Refusal as r:
             d = r
-        DATASETS[path] = d
+        DATASETS[(path, snapshot)] = d
     if isinstance(d, Refusal):
         raise d
     return d
@@ -832,13 +861,13 @@ def do_list(ds, req):
     return entries
 
 
-def do_digest(path):
+def do_digest(path, snapshot=None):
     """VAL-2: hash the manifest-listed bytes of each part file that declares sha256, once however many entries
     name it (they agree on it, PART-7), without opening any part as Parquet (digest has no prerequisite level)."""
     root = Path(path)
     checked = 0
     try:
-        manifest, _bounds = load_manifest(root)
+        manifest, _bounds = load_manifest(root, snapshot)
         hashed = set()
         for e in manifest["parts"]:
             if "sha256" in e and e["path"] not in hashed:
@@ -851,11 +880,11 @@ def do_digest(path):
     return {"digest": {"result": "complete", "checked": checked}}
 
 
-def do_validate(path, level):
+def do_validate(path, level, snapshot=None):
     """VAL-1: each level completes, fails with a code, or is incomplete with a reason; a level whose
     prerequisite did not complete is incomplete, and lower levels keep their results."""
     if level == "digest":
-        return do_digest(path)
+        return do_digest(path, snapshot)
     out = {}
     blocked = False
     for lvl in LEVELS[: LEVELS.index(level) + 1]:
@@ -864,7 +893,7 @@ def do_validate(path, level):
             continue
         try:
             if lvl == "structural":
-                ds = get_dataset(path)
+                ds = get_dataset(path, snapshot)
                 ds.structural()
             elif lvl == "profile":
                 ds.profile()
@@ -892,18 +921,22 @@ def handle(req):
                 "targets": ["reader", "validator-structural", "validator-profile", "validator-full",
                             "validator-digest"],
                 "capabilities": ["open", "range", "list", "projection", "verify", "validate:structural",
-                                 "validate:profile", "validate:full", "validate:digest"]}
+                                 "validate:profile", "validate:full", "validate:digest"]
+                                + (["snapshots"] if SNAPSHOTS else [])}
     path = req.get("dataset")
     if not isinstance(path, str):
         return {"status": "invalid_request", "message": "dataset is required"}
+    snapshot = req.get("snapshot")
+    if snapshot is not None and (not SNAPSHOTS or not is_digest(snapshot)):
+        return {"status": "invalid_request", "message": "snapshot must be 64 lowercase hexadecimal digits"}
     try:
         if op in ("open", "verify"):  # open already checks every part (CHECK-1), so verify adds nothing
-            get_dataset(path)
+            get_dataset(path, snapshot)
             return {"status": "ok"}
         if op == "range":
             common_args(req)
             b64arg(req, "prefix_base64"), b64arg(req, "start_base64"), b64arg(req, "end_base64")
-            return {"status": "ok", "entries": do_range(get_dataset(path), req)}
+            return {"status": "ok", "entries": do_range(get_dataset(path, snapshot), req)}
         if op == "list":
             common_args(req)
             for n in ("prefix_base64", "end_base64"):
@@ -911,11 +944,11 @@ def handle(req):
             dl = b64arg(req, "delimiter_base64", required=True)
             if len(dl) != 1:
                 raise BadRequest("delimiter must be one byte")
-            return {"status": "ok", "entries": do_list(get_dataset(path), req)}
+            return {"status": "ok", "entries": do_list(get_dataset(path, snapshot), req)}
         if op == "validate":
             if req.get("level") not in LEVELS + ["digest"]:
                 raise BadRequest("level")
-            return {"status": "ok", "levels": do_validate(path, req["level"])}
+            return {"status": "ok", "levels": do_validate(path, req["level"], snapshot)}
         return {"status": "invalid_request", "message": f"unknown op {op!r}"}
     except rules.RuleError as e:
         return {"status": "unsupported" if e.code.startswith("unsupported_") else "refused", "code": e.code,
@@ -929,13 +962,17 @@ def handle(req):
 
 
 def main(argv=None):
-    global SUPPORTED
+    global SUPPORTED, SNAPSHOTS
     ap = argparse.ArgumentParser(description="Full-scan semantic reference adapter (runner protocol on stdin/stdout).")
     ap.add_argument("--draft-revisions", default=",".join(str(d) for _f, d in SUPPORTED),
                     help="comma-separated format 0 draft revisions to support, for example 1 to act as a reader of "
                          "draft revision 1 only, which refuses every other revision (unsupported_version, VER-1)")
+    ap.add_argument("--no-snapshots", action="store_true",
+                    help="act as a reader that does not implement snapshots: read manifest.json, ignore CURRENT, and "
+                         "do not claim the snapshots capability")
     args = ap.parse_args(argv)
     SUPPORTED = [(0, int(d)) for d in args.draft_revisions.split(",")]
+    SNAPSHOTS = not args.no_snapshots
     for line in sys.stdin.buffer:
         try:
             req = parse_request(line)
