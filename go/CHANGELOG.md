@@ -5,6 +5,11 @@ versioning; while it is v0, minor versions may change the API.
 
 ## Unreleased
 
+## v0.4.0 (2026-12-03)
+
+Changes since `go/v0.3.0`. The first release that writes draft revision 2: from this tag on, draft revision 2
+is no longer edited in place (VER-2). The API changes are breaking (`PartEntry` replaces `PartInfo`).
+
 Reads format 1, draft revision 2 (on disk `format_version` 0, `draft_revision` 2), from
 [proposal 0002](../spec/proposals/0002-row-range-entries.md), as well as draft revision 1. Revision 2 adds sliced
 entries: a manifest entry may select a range of its file's rows (PART-6 to PART-8). `SupportedVersions` lists
