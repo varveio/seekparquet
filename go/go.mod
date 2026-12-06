@@ -9,9 +9,9 @@ retract v0.1.0-draft.1
 
 require (
 	github.com/andybalholm/brotli v1.3.0
-	github.com/klauspost/compress v1.20.4
+	github.com/klauspost/compress v1.20.5
 	github.com/parquet-go/parquet-go v0.32.1
-	github.com/pierrec/lz4/v4 v4.1.33
+	github.com/pierrec/lz4/v4 v4.1.35
 )
 
 require (
