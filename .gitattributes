@@ -1,4 +1,4 @@
 * text=auto eol=lf
 *.parquet binary
-# Fixture bytes are checksummed: never normalise them.
+# Fixture bytes are checksummed: never normalize them.
 conformance/datasets/** -text -diff

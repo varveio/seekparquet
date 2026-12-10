@@ -306,7 +306,7 @@ def range_group():
     def miss(rows_name, *keys):
         ks = set(oracle.Dataset.load(rows_name).keys())
         for k in keys:
-            assert k not in ks, f"a case labelled as a miss uses an existing key {k!r}"
+            assert k not in ks, f"a case labeled as a miss uses an existing key {k!r}"
 
     g.fam("bounds", "start, end, exclusivity, empty and null bounds, and limits on basic")
     miss("basic", b"alp", b"bb", b"c", b"A", b"zulu")
@@ -935,7 +935,7 @@ STRUCTURAL_SENTINELS = ["manifest-unknown-member", "missing-part", "invalid-foot
 # Unsupported parts (outcome unsupported) requested at profile and full: structural incomplete propagates.
 UNSUPPORTED_SENTINELS = ["encrypted-header-magic", "encrypted-both-magic", "encrypted-footer-signed"]
 PROFILE_SENTINELS = ["key-order-across-pages", "bounds-last-key-differs", "page-index-min-above-first-key"]
-# Six distinct digest behaviours (VAL-2): (dataset, expected digest level, description).
+# Six distinct digest behaviors (VAL-2): (dataset, expected digest level, description).
 DIGEST_CASES = [
     ("empty", {"result": "complete", "checked": 0}, "the empty dataset: nothing to check, complete"),
     ("basic", {"result": "complete", "checked": 0}, "a non-empty dataset that declares no sha256: complete, 0 checked"),
@@ -1052,7 +1052,7 @@ def refusal_groups(lock):
             g_read.add(fid, f["requirements"], ddir, exp, request=req, detect="read", desc=desc, meta=meta)
         lvl = f["validation_level"]
         if lvl == "digest":
-            continue  # covered by the digest behaviours below
+            continue  # covered by the digest behaviors below
         levels = {x: {"result": "complete"} for x in LEVELS[: LEVELS.index(lvl)]}
         levels[lvl] = failed_level(codes)
         gv[lvl].add(fid, f["requirements"] + ["VAL-1"], ddir, {"status": "ok", "levels": levels},
@@ -1141,7 +1141,7 @@ def repeated_group():
 
 # Assembly --------------------------------------------------------------------
 
-def behaviour(c):
+def behavior(c):
     """What a case asserts, independent of its id and documentation."""
     return json.dumps([c["dataset"], c.get("request"), c.get("raw_request"), c["expect"], c.get("detect"),
                        c.get("snapshot"), c.get("unless")], sort_keys=True)
@@ -1163,7 +1163,7 @@ def load_core():
 def check_core_case(c, candidate):
     """Core expectations are authoritative: check them, never rewrite them."""
     if candidate is not None:
-        if behaviour(c) != behaviour(candidate):
+        if behavior(c) != behavior(candidate):
             raise SystemExit(f"core case {c['id']} disagrees with the generator/oracle; review the core case "
                              f"(it is not rewritten)")
         return
@@ -1349,13 +1349,13 @@ def build_all(lock):
     # Exact duplicates (same dataset, request and expectation): keep the first (core first), retire the rest.
     seen, retired = {}, []
     for cid, (_doc, c) in core.items():
-        seen.setdefault(behaviour(c), cid)
-    # The "start just above a key" probes are retired in favour of an identical exact-hit or boundary probe.
+        seen.setdefault(behavior(c), cid)
+    # The "start just above a key" probes are retired in favor of an identical exact-hit or boundary probe.
     ordered = [c for g in groups for c in sorted(g.cases, key=lambda c: c["family"] == "range/start-just-above-key")]
     for c in ordered:
         if c["id"] in core:
             continue
-        first = seen.setdefault(behaviour(c), c["id"])
+        first = seen.setdefault(behavior(c), c["id"])
         if first != c["id"]:
             retired.append({"id": c["id"], "duplicate_of": first})
     for cid, reason in REMOVED.items():
@@ -1454,7 +1454,7 @@ GAPS = {
     "FILE-2": "partial: PARE magics and encryption declared in FileMetaData are covered; no fixture has encrypted "
               "column metadata (ColumnChunk crypto_metadata), and no fixture is a real encrypted file",
     "EXT-3": "partial: ignoring unknown namespaces, members and reserved values is covered; disabling an unusable "
-             "recognised accelerator has no case, since this draft defines no accelerator (an obligation of each "
+             "recognized accelerator has no case, since this draft defines no accelerator (an obligation of each "
              "future accelerator document)",
     "CHECK-5": "partial: corrupt data is covered; that a reader's resource limit (for example its manifest nesting "
                "depth) is not a refusal has no shared case, since limits are each implementation's own",

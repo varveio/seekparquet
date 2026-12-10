@@ -407,7 +407,7 @@ func TestColumnsConvertedTypeExact(t *testing.T) {
 // value's first word is the pointer to its bytes (nil for a numeric kind),
 // and Uint64 returns its bits, for every kind: a Value made from a
 // parquet-go value reads back what parquet-go's own accessor for its kind
-// returns, signalling NaNs, negative zeros, INT96 and empty bytes included.
+// returns, signaling NaNs, negative zeros, INT96 and empty bytes included.
 func TestValueRepresentation(t *testing.T) {
 	if f, ok := reflect.TypeOf(parquet.Value{}).FieldByName("ptr"); !ok || f.Offset != 0 || f.Type.Kind() != reflect.Pointer {
 		t.Fatalf("parquet.Value's first word is not its byte pointer: %+v", f)
@@ -453,6 +453,6 @@ func TestValueRepresentation(t *testing.T) {
 		}
 	}
 	if math.Float32bits(valueOf(&values[12], false).Float()) != snan32 || math.Float64bits(valueOf(&values[15], false).Double()) != snan64 {
-		t.Error("a signalling NaN changed")
+		t.Error("a signaling NaN changed")
 	}
 }

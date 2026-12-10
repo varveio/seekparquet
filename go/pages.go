@@ -360,7 +360,7 @@ func (c *chunk) indexedPage(i int, loc pageLoc) (*format.PageHeader, []byte, err
 	return h, data, nil
 }
 
-// recoverPage is a last line of defence: a panic inside parquet-go's
+// recoverPage is a last line of defense: a panic inside parquet-go's
 // decoders is reported as corrupt data. The checks before decoding are the
 // protection; this is not a substitute for them.
 func (c *chunk) recoverPage(err *error) {
@@ -776,7 +776,7 @@ func (c *chunk) dictionary() (_ parquet.Dictionary, err error) {
 		return c.dict, nil
 	}
 	c.dictRead = true
-	// The last line of defence decode has: a planned scan and the validator
+	// The last line of defense decode has: a planned scan and the validator
 	// read the dictionary outside decode.
 	defer func() {
 		if r := recover(); r != nil {

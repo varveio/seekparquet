@@ -135,7 +135,7 @@ func location(lr seekparquet.LevelReport) string {
 	return at
 }
 
-// checked summarises what a complete level checked.
+// checked summarizes what a complete level checked.
 func checked(lr seekparquet.LevelReport) string {
 	c := lr.Checked
 	switch lr.Level {

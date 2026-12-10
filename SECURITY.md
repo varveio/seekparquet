@@ -8,7 +8,7 @@ Use GitHub's [private vulnerability reporting][gh-report] on this repository (th
 **Report a vulnerability**). If that is unavailable to you, email **oss@varve.io**.
 
 Include enough to reproduce: the affected component and version or commit, a dataset or the steps that
-produce one, and the observed and expected behaviour. We aim to acknowledge a report within five business
+produce one, and the observed and expected behavior. We aim to acknowledge a report within five business
 days and will keep you informed while we investigate. Please do not disclose the issue publicly until a fix is
 released and a disclosure date agreed.
 

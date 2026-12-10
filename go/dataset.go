@@ -83,7 +83,7 @@ type SourceFile interface {
 // root. The Source must stay usable until the Dataset is closed.
 //
 // Open returns an error that wraps fs.ErrNotExist when the file does not
-// exist, and should honour ctx. Only such an error tells OpenDataset that
+// exist, and should honor ctx. Only such an error tells OpenDataset that
 // the root has no CURRENT, so that it opens manifest.json (SNAPSHOT-3): a
 // Source must report something at CURRENT that is not a file, such as a
 // directory, as another error, which fails the open, and any error from
