@@ -62,5 +62,5 @@ rewrites them outside the profile.
 ## What SeekParquet adds
 
 The combination: an engine-neutral profile with standard page indexes, a multi-part dataset committed by a
-manifest with exact key bounds, S3-style prefix and delimiter listing, explicit refusal behaviour, and a small
+manifest with exact key bounds, S3-style prefix and delimiter listing, explicit refusal behavior, and a small
 reader. We found no published project combining these, which is not a claim that none exists.

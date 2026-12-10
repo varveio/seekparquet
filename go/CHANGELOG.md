@@ -222,7 +222,7 @@ no longer edited in place ([VER-2](../spec/format-1.md#ver-2)).
 ### Fixed
 
 - Malformed pages that were read wrongly, or crashed the process, are `invalid_parquet`: a non-Boolean page
-  labelled RLE; a PLAIN `BYTE_ARRAY` value overrunning its page; an RLE or bit-packed run whose value does not
+  labeled RLE; a PLAIN `BYTE_ARRAY` value overrunning its page; an RLE or bit-packed run whose value does not
   fit its width, or that holds more values than the page; a definition level above 1; unchecked V2
   repetition-level bytes, `REQUIRED` definition-level bytes or `num_nulls`; a chunk without an OffsetIndex
   holding a page of no rows or past its row group; delta lengths that do not cover exactly their bytes; a

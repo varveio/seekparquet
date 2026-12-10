@@ -545,7 +545,7 @@ func (v *validator) column(lr *LevelReport, p *dataFile, physical int, l parquet
 			if err != nil {
 				return 0, err
 			}
-			if entries, loc.rows, err = c.levelled(h, data, l.MaxRepetitionLevel, l.MaxDefinitionLevel, i == 0); err != nil {
+			if entries, loc.rows, err = c.leveled(h, data, l.MaxRepetitionLevel, l.MaxDefinitionLevel, i == 0); err != nil {
 				return 0, err
 			}
 		}
@@ -575,16 +575,16 @@ func (v *validator) column(lr *LevelReport, p *dataFile, physical int, l parquet
 	return nil
 }
 
-// levelled decodes a data page of a nested or repeated column, which the
+// leveled decodes a data page of a nested or repeated column, which the
 // reader does not project: its repetition and definition levels, each at
 // most its column's maximum, and its present values (those at the maximum
 // definition level). The first page of a chunk, and every V2 page, must
 // begin a row (repetition level 0), and a V2 page's null count must be
 // its entries below the maximum definition level. It returns the page's
 // level entries and its rows (the entries at repetition level 0).
-func (c *chunk) levelled(h *format.PageHeader, payload []byte, maxRep, maxDef int, first bool) (entries, rows int64, err error) {
+func (c *chunk) leveled(h *format.PageHeader, payload []byte, maxRep, maxDef int, first bool) (entries, rows int64, err error) {
 	defer func() {
-		if r := recover(); r != nil { // a last line of defence, as in decode
+		if r := recover(); r != nil { // a last line of defense, as in decode
 			err = c.corrupt(fmt.Errorf("parquet-go failed on a page: %v", r))
 		}
 	}()

@@ -84,7 +84,7 @@ type reader struct {
 	locsMemory atomic.Int64
 
 	// mu guards the request leases: active counts the requests in
-	// progress, and idle is signalled when it drops to zero; closed is set
+	// progress, and idle is signaled when it drops to zero; closed is set
 	// as close begins, so that no request starts after it, and close then
 	// waits for active. A request never waits on mu for another's lease,
 	// so a request started inside another (a Rows in a Scan callback)

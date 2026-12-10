@@ -475,7 +475,7 @@ func DecodeKey(s string) ([]byte, error) {
 // CheckPath applies PART-1 to a part path: segments separated by "/", each
 // non-empty, neither "." nor "..", without "\" or a control character
 // (U+0000 to U+001F, U+007F), and no leading "/". Paths are literal: nothing
-// is decoded or normalised.
+// is decoded or normalized.
 func CheckPath(path string) error {
 	if path == "" {
 		return errors.New("empty")

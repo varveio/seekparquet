@@ -27,7 +27,7 @@ import (
 // differently from the Java reader.
 
 // TestRLEValuesOnlyForBooleans: Parquet defines RLE values only for
-// Booleans. A page of another type labelled RLE was decoded by parquet-go
+// Booleans. A page of another type labeled RLE was decoded by parquet-go
 // as runs of bit width 0, where the PLAIN INT32 values 0, -1, 15 read as a
 // bit-packed run of 2^31-1 groups occupying no bytes: the process ran out
 // of memory. It is invalid_parquet before anything is decoded.

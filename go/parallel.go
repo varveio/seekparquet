@@ -171,7 +171,7 @@ func (k *shardKeys) noteBatch(b *Batch) { k.note(b.Key(0), b.Key(b.Len()-1)) }
 // shardOrder checks the keys across the boundaries of shards that each
 // succeeded, in plan order. Each shard's scan checks the order of the key
 // pages it decodes against each other, and the module checks each row
-// group's first key against its neighbours' first keys, but nothing
+// group's first key against its neighbors' first keys, but nothing
 // checks a shard's first key against the last of the shard before it,
 // which the one scan of an unsplit plan does. Shards begin at row groups,
 // and with keys that may repeat Split keeps a group of equal keys inside

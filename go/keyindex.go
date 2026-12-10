@@ -391,7 +391,7 @@ func (l *pageLog) ordered(before, after *pageSpan) bool {
 }
 
 // add checks a decoded page, whose own keys are in the declared order,
-// against its neighbours in dataset order and records it. It returns the
+// against its neighbors in dataset order and records it. It returns the
 // key_order refusal of the later of two pages out of order.
 func (l *pageLog) add(s pageSpan) error {
 	i := sort.Search(len(l.spans), func(i int) bool {

@@ -182,7 +182,7 @@ def def_binary_keys():
 
 def def_projection():
     keys = [b"row-%02d" % i for i in range(18)]
-    # Exact IEEE 754 bits: 1.5, -0.0, +inf, -inf, quiet NaN, NaN with payload, signalling NaN, negative NaN,
+    # Exact IEEE 754 bits: 1.5, -0.0, +inf, -inf, quiet NaN, NaN with payload, signaling NaN, negative NaN,
     # largest finite, smallest subnormal.
     f32s = ["3fc00000", "80000000", "7f800000", "ff800000", "7fc00000", "7fc00001", "7f800001", "ffc00000",
             "7f7fffff", "00000001"]

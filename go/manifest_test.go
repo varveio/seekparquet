@@ -37,7 +37,7 @@ func TestManifestExamplesRoundTrip(t *testing.T) {
 			t.Fatalf("%s: marshal: %v", path, err)
 		}
 		if !bytes.Equal(out, raw) {
-			t.Errorf("%s: marshalled\n%s\nwant\n%s", path, out, raw)
+			t.Errorf("%s: marshaled\n%s\nwant\n%s", path, out, raw)
 		}
 		again, err := ParseManifest(out, Limits{})
 		must(t, err)
@@ -97,7 +97,7 @@ func TestManifestRefusals(t *testing.T) {
 
 // TestManifestExtensionsPreserved: extensions keep every member, their
 // order and the spelling of strings and numbers through a marshal, and a
-// marshalled manifest round-trips byte for byte.
+// marshaled manifest round-trips byte for byte.
 func TestManifestExtensionsPreserved(t *testing.T) {
 	ext := `{"zeta":{"b":1e400,"a":12345678901234567890123,"s":"é😀<&>","n":[1.50,-0.0,null]},"alpha":true}`
 	m := Manifest{Key: Key{Column: "key", Unique: true}, Version: Version{FormatVersion, DraftRevision}, SchemaID: "s",
@@ -121,7 +121,7 @@ func TestManifestExtensionsPreserved(t *testing.T) {
 		t.Errorf("second marshal differs:\n%s\n%s", again, out)
 	}
 	if !bytes.Equal(got.Extensions, mustExtension(t, again)) {
-		t.Errorf("parsed extensions are not the marshalled bytes")
+		t.Errorf("parsed extensions are not the marshaled bytes")
 	}
 	for _, empty := range []string{"", "{}", " { } "} {
 		m.Extensions = json.RawMessage(empty)

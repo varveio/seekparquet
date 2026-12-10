@@ -31,7 +31,7 @@ import (
 type slowSource struct {
 	root  *os.Root
 	delay atomic.Int64 // a time.Duration
-	// started is signalled (without blocking) as each read begins.
+	// started is signaled (without blocking) as each read begins.
 	started chan struct{}
 
 	reads, bytes, inFlight, maxInFlight atomic.Int64
