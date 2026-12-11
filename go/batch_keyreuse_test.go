@@ -264,7 +264,7 @@ func TestBatchKeyReuseEquivalence(t *testing.T) {
 				must(t, err)
 				compare(fmt.Sprintf("plan %d %v", trial, ranges), want, func(kr keyReuse, fn func(*Batch) error) (ReadStats, error) {
 					var st ReadStats
-					err := plan.scanBatches(ctx, &st, kr, fn)
+					err := plan.scanBatches(ctx, &st, kr, nil, fn)
 					return st, err
 				})
 				shards, err := plan.Split(ctx, 1+r.Intn(5), nil)
@@ -272,7 +272,7 @@ func TestBatchKeyReuseEquivalence(t *testing.T) {
 				for i, sh := range shards {
 					compare(fmt.Sprintf("plan %d shard %d", trial, i), nil, func(kr keyReuse, fn func(*Batch) error) (ReadStats, error) {
 						var st ReadStats
-						err := sh.scanBatches(ctx, &st, kr, fn)
+						err := sh.scanBatches(ctx, &st, kr, nil, fn)
 						return st, err
 					})
 				}
@@ -372,7 +372,7 @@ func TestBatchKeyReusePoisonRetired(t *testing.T) {
 				shards, err := plan.Split(ctx, 1+r.Intn(4), nil)
 				must(t, err)
 				for _, sh := range shards {
-					must(t, sh.scanBatches(ctx, nil, keyReuse{retire: retire}, func(b *Batch) error {
+					must(t, sh.scanBatches(ctx, nil, keyReuse{retire: retire}, nil, func(b *Batch) error {
 						for i := range b.Len() {
 							kept = append(kept, b.Row(i))
 							cursors = append(cursors, b.Cursor(i))
@@ -444,7 +444,7 @@ func TestScanBatchesKeyPageAllocations(t *testing.T) {
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
 		for range runs {
-			must(t, plan.scanBatches(ctx, nil, kr, emit))
+			must(t, plan.scanBatches(ctx, nil, kr, nil, emit))
 		}
 		runtime.ReadMemStats(&after)
 		return float64(after.Mallocs-before.Mallocs) / float64(runs*n), float64(after.TotalAlloc-before.TotalAlloc) / float64(runs*n)
@@ -486,7 +486,7 @@ func TestBatchKeyReuseRefusalKey(t *testing.T) {
 			plan, err := d.Plan(ctx, []Selection{{}}, nil, nil)
 			must(t, err)
 			var ks *pageScratch
-			err = plan.scanBatches(ctx, nil, keyReuse{retire: func(s *scan) { ks = s.keyScratch }}, func(*Batch) error { return nil })
+			err = plan.scanBatches(ctx, nil, keyReuse{retire: func(s *scan) { ks = s.keyScratch }}, nil, func(*Batch) error { return nil })
 			var refusal *RefusalError
 			if !errors.As(err, &refusal) || refusal.Code != CodeKeyOrder || ks == nil {
 				t.Fatalf("got %v", err)

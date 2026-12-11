@@ -268,11 +268,12 @@ func (k *keyPages) decodePage(i int, meta *keyPage, hold bool) (pageKeys, error)
 func (c *chunk) checkKeyPage(i int, meta *keyPage, page pageKeys) error {
 	p := c.p
 	n := page.len()
+	checkUTF8 := p.utf8Key && !page.ascii()
 	var previous []byte
 	for j := range n {
 		key := page.key(j)
 		row := meta.first + int64(j)
-		if len(key) == 0 || p.utf8Key && !utf8.Valid(key) {
+		if len(key) == 0 || checkUTF8 && !utf8.Valid(key) {
 			e := refusePart(CodeInvalidKey, p.name, c.physical, "an empty key, or a STRING key that is not valid UTF-8")
 			e.Row = row
 			return e

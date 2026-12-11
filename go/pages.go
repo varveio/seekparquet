@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"sync/atomic"
+	"unicode/utf8"
 	"unsafe"
 
 	"github.com/parquet-go/parquet-go"
@@ -630,6 +631,28 @@ func (p *pageKeys) key(i int) []byte {
 	}
 	from, to := p.offsets[j], p.offsets[j+1]
 	return p.data[from:to:to]
+}
+
+// ascii reports whether every byte the keys can refer to is ASCII, which
+// makes each key valid UTF-8 without decoding it. A page whose keys share
+// a dictionary answers for the whole dictionary.
+func (p *pageKeys) ascii() bool {
+	if len(p.offsets) == 0 {
+		return true
+	}
+	b := p.data[p.offsets[0]:p.offsets[len(p.offsets)-1]]
+	for len(b) >= 8 {
+		if binary.LittleEndian.Uint64(b)&0x8080808080808080 != 0 {
+			return false
+		}
+		b = b[8:]
+	}
+	for _, c := range b {
+		if c >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
 }
 
 // slice returns keys [from, to) as a pageKeys.

@@ -248,6 +248,10 @@ func TestReadRefusals(t *testing.T) {
 			k[150] = "k0150\xff"
 			return k
 		}))), nil},
+		{"STRING key not UTF-8 beside valid multi-byte keys", CodeInvalidKey, part(strs(keys(func(k []string) []string {
+			k[149], k[150], k[151] = "k0149é", "k0150\xff", "k0151é"
+			return k
+		}))), nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

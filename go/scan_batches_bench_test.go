@@ -90,8 +90,9 @@ func crawlDataset(b *testing.B) string {
 }
 
 // BenchmarkScanBatchesLongKeys scans the whole crawl listing through
-// Plan.Scan (Workers shards from Split) and Dataset.Scan,
-// with the overview projection or keys alone, touching every key and value.
+// Plan.Scan (Workers shards from Split), Plan.ScanParallel and Dataset.Scan,
+// with the overview projection or keys alone, touching every key and value,
+// and folds its sizes with FoldRows, checking keys.
 // The plan, its shards and one warm scan are outside the measured region;
 // allocations count every worker. Reports ns, B and allocations per row.
 // Indicative only; generated data, not a real dataset.
@@ -182,6 +183,23 @@ func BenchmarkScanBatchesLongKeys(b *testing.B) {
 				})
 			})
 		}
+		for _, workers := range []int{1, 4} {
+			b.Run(fmt.Sprintf("ScanParallel/%s/workers=%d", projection, workers), func(b *testing.B) {
+				measure(b, func() (int, error) {
+					var mu sync.Mutex
+					n, sum := 0, 0
+					err := plan.ScanParallel(ctx, workers, nil, func(batch *seekparquet.Batch) error {
+						s := 0
+						touch(&s, batch, len(columns))
+						mu.Lock()
+						n, sum = n+batch.Len(), sum+s
+						mu.Unlock()
+						return nil
+					})
+					return n, err
+				})
+			})
+		}
 		b.Run(fmt.Sprintf("RangeBatches/%s", projection), func(b *testing.B) {
 			measure(b, func() (int, error) {
 				n, sum := 0, 0
@@ -191,6 +209,37 @@ func BenchmarkScanBatchesLongKeys(b *testing.B) {
 					return nil
 				})
 				return n, err
+			})
+		})
+	}
+
+	// FoldRows sums sizes over every row, checking keys, as an aggregate
+	// over a listing does.
+	plan, err := d.Plan(ctx, []seekparquet.Selection{{}}, nil, nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+	spans := plan.InputRowSpans()
+	sumSizes := seekparquet.Fold[[2]int64]{
+		Columns: []string{"size"},
+		Add: func(acc *[2]int64, rows *seekparquet.ValueBatch) error {
+			size := rows.Column(0)
+			for i := range rows.Len() {
+				acc[0]++
+				acc[1] += size.Int64(i)
+			}
+			return nil
+		},
+		Merge: func(into, from *[2]int64) { into[0], into[1] = into[0]+from[0], into[1]+from[1] },
+	}
+	for _, workers := range []int{1, 4} {
+		b.Run(fmt.Sprintf("FoldRows/size/checkkeys/workers=%d", workers), func(b *testing.B) {
+			measure(b, func() (int, error) {
+				results, err := seekparquet.FoldRows(ctx, d, spans, sumSizes, seekparquet.FoldOptions{Workers: workers, CheckKeys: true}, nil)
+				if err != nil {
+					return 0, err
+				}
+				return int(results[0].Value[0]), nil
 			})
 		})
 	}

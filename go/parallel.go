@@ -54,9 +54,10 @@ func (plan *Plan) ScanParallel(ctx context.Context, workers int, st *ReadStats, 
 		return invalidRequest("a worker count must not be negative")
 	}
 	err := plan.scanParallel(ctx, workers, st, true, func() shardScan {
+		scratch := new(scanScratch)
 		return func(ctx context.Context, shard *Plan, st *ReadStats, keys *shardKeys) error {
 			var failed error
-			err := shard.Scan(ctx, st, func(b *Batch) error {
+			err := shard.scanBatches(ctx, st, keyReuse{}, scratch, func(b *Batch) error {
 				keys.noteBatch(b)
 				failed = fn(b)
 				return failed
