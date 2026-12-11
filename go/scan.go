@@ -389,7 +389,8 @@ func (s *scan) next() error {
 // it, all on its key page, and leaves the scan on the last, as that many
 // calls of next would. Where the upper bound falls among them, it fills
 // the offsets of the rows before it and exhausts the scan there. It
-// returns how many it filled. The scan must be settled.
+// returns how many it filled. The scan must be settled and not exhausted,
+// and offsets must not be empty.
 func (s *scan) onPage(offsets []int64) int {
 	kp := s.kp
 	from, n := kp.next, len(offsets)

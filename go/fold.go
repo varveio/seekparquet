@@ -219,6 +219,9 @@ func foldPlan[T any](ctx context.Context, p *Plan, f *Fold[T], opt FoldOptions, 
 		mu.Unlock()
 		return w.scan
 	})
+	for _, w := range workers {
+		w.scratch = scanScratch{} // not kept while merging
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -300,6 +303,7 @@ func (w *foldWorker[T]) scan(ctx context.Context, shard *Plan, st *ReadStats, ke
 	}
 	w.keyed.values, w.keyed.kinds = nil, nil
 	clear(w.run.values)
+	w.scratch.release()
 
 	if failed != nil {
 		return &shardCallbackError{failed}

@@ -36,6 +36,16 @@ type scanScratch struct {
 	keys    pageScratch
 }
 
+// release drops the values the scratch holds, which can point into a
+// chunk's dictionary, keeping its buffers: a shard that does not decode
+// into a slot then pins no earlier shard's dictionary.
+func (s *scanScratch) release() {
+	for i := range s.columns {
+		s.columns[i].clearValues()
+	}
+	s.keys.clearValues()
+}
+
 // project sizes the scratch for a projection of n columns, keeping the
 // storage of its slots when the projection is the same width.
 func (s *scanScratch) project(n int) {

@@ -49,6 +49,11 @@ type keyRepeated struct {
 type keyString struct {
 	Key string `parquet:"key"`
 }
+
+// keyDictString is keyString with its keys dictionary-encoded.
+type keyDictString struct {
+	Key string `parquet:"key,dict"`
+}
 type sizeString struct {
 	Key  []byte `parquet:"key"`
 	Size string `parquet:"size"`
@@ -217,6 +222,13 @@ func TestReadRefusals(t *testing.T) {
 		}
 		return out
 	}
+	dictStrs := func(k []string) []keyDictString {
+		out := make([]keyDictString, len(k))
+		for i := range k {
+			out[i].Key = k[i]
+		}
+		return out
+	}
 	cases := []struct {
 		name    string
 		code    RefusalCode
@@ -250,6 +262,10 @@ func TestReadRefusals(t *testing.T) {
 		}))), nil},
 		{"STRING key not UTF-8 beside valid multi-byte keys", CodeInvalidKey, part(strs(keys(func(k []string) []string {
 			k[149], k[150], k[151] = "k0149é", "k0150\xff", "k0151é"
+			return k
+		}))), nil},
+		{"dictionary STRING key not UTF-8", CodeInvalidKey, part(dictStrs(keys(func(k []string) []string {
+			k[150] = "k0150\xff"
 			return k
 		}))), nil},
 	}
