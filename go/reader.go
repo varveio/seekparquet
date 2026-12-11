@@ -205,7 +205,24 @@ type group struct {
 	// first is the decoded key of the group's first selected row, once a
 	// read decoded it.
 	first atomic.Pointer[[]byte]
+	// checked holds groupKeysChecked and groupOrderedNext.
+	checked atomic.Uint32
 }
+
+// What reads have checked of a group's keys, kept for later reads: a page
+// already checked needs no new check (CHECK-2). Nothing is kept of a check
+// that failed.
+const (
+	// groupKeysChecked is set once one walker decoded and checked every key
+	// page of the group's selected rows in turn (keyPages.decode): each
+	// selected key is checked and they are in order.
+	groupKeysChecked uint32 = 1 << iota
+	// groupOrderedNext is set once a scan stepped from the group's last
+	// selected row to the first of the group after it in dataset order
+	// (reader.adjacent) without error, which checks that the two are in
+	// key order (scan.next).
+	groupOrderedNext
+)
 
 // rows returns the number of rows the part selects of the group.
 func (g *group) rows() int64 { return g.hi - g.lo }
@@ -1133,6 +1150,41 @@ func (r *reader) noteFirst(g groupRef, key []byte) error {
 	k := bytes.Clone(key)
 	r.group(g).first.Store(&k)
 	return nil
+}
+
+// groupOf returns the row group holding the dataset row ordinal, without
+// I/O: false when its part is not checked.
+func (r *reader) groupOf(ordinal int64) (groupRef, bool) {
+	i := r.partAt(ordinal)
+	if i == len(r.parts) || !r.parts[i].ready.Load() {
+		return groupRef{}, false
+	}
+	p := r.parts[i]
+	return groupRef{i, sort.Search(len(p.groups), func(j int) bool { return p.groups[j].end() > ordinal })}, true
+}
+
+// keysChecked reports whether reads have checked every key of the rows
+// first to last, row ordinals, and their order: every row group from the
+// one holding first to the one holding last has its keys checked
+// (groupKeysChecked), and each but the last is in order with the next
+// (groupOrderedNext). It reads nothing.
+func (r *reader) keysChecked(first, last int64) bool {
+	g, ok := r.groupOf(first)
+	end, endOK := r.groupOf(last)
+	for ok && endOK {
+		checked := r.group(g).checked.Load()
+		if checked&groupKeysChecked == 0 {
+			return false
+		}
+		if g == end {
+			return true
+		}
+		if checked&groupOrderedNext == 0 {
+			return false
+		}
+		g, ok = r.adjacent(g, 1)
+	}
+	return false
 }
 
 // adjacent returns the row group before g (step -1) or after it (step 1)

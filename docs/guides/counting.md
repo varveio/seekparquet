@@ -387,6 +387,12 @@ With `CheckKeys`, `FoldRows` checks every part the spans touch and every selecte
 across the shards its workers scan, and including the keys of spans the budget refused. A fault fails the
 fold with no results. Without it, an exact result does not certify the keys of its rows.
 
+A `Dataset` remembers the row groups whose keys a read has checked in full, and which of them it has found in
+order with the next: a scan or a fold that read every key page of the group in turn, or stepped from one group
+into the next. A fold with `CheckKeys` whose rows lie in a run of such row groups decodes no key page; it reads
+only the values it projects (CHECK-2 allows a page already checked to go unchecked again). A read that fails
+records nothing of the fault, and the record costs no index memory.
+
 ## Estimate the work
 
 Once both boundaries are known, a count-only row plan makes no storage request, though its count may be

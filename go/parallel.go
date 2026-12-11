@@ -146,7 +146,10 @@ func (plan *Plan) scanParallel(ctx context.Context, workers int, stats *ReadStat
 		return Stop
 	}
 	if checkKeys {
-		return shardOrder(keys)
+		if err := shardOrder(keys); err != nil {
+			return err
+		}
+		plan.r.noteShardOrder(shards, keys)
 	}
 	return nil
 }
@@ -196,6 +199,31 @@ func shardOrder(keys []shardKeys) error {
 		last = k.last
 	}
 	return nil
+}
+
+// noteShardOrder notes, once shardOrder found the shards in order, each
+// row group whose last selected row a shard ended on, when the next shard
+// that handed on rows began on the first selected row of the group after
+// it: shardOrder compared the two keys (groupOrderedNext).
+func (r *reader) noteShardOrder(shards []*Plan, keys []shardKeys) {
+	previous := -1
+	for i := range shards {
+		if !keys[i].seen {
+			continue
+		}
+		if previous >= 0 {
+			before, after := shards[previous].spans, shards[i].spans
+			last, first := before[len(before)-1], after[0]
+			a, aOK := r.groupOf(last.end - 1)
+			b, bOK := r.groupOf(first.start)
+			if last.ordinal && first.ordinal && aOK && bOK && r.group(a).end() == last.end && r.group(b).start == first.start {
+				if next, ok := r.adjacent(a, 1); ok && next == b {
+					r.group(a).checked.Or(groupOrderedNext)
+				}
+			}
+		}
+		previous = i
+	}
 }
 
 // Distinguish callback cancellation errors from worker cancellation caused by
