@@ -5,6 +5,20 @@ versioning; while it is v0, minor versions may change the API.
 
 ## Unreleased
 
+## v0.5.0 (2026-12-12)
+
+Changes since `go/v0.4.0`. No format change and no change to the exported API. It is a minor version, not a
+patch, because the value decoder was rewritten and one check is stricter (a sliced entry on one key page,
+below).
+
+Reads format 1, draft revision 2 (on disk `format_version` 0, `draft_revision` 2), as well as draft revision 1,
+as `go/v0.4.0` did.
+
+Supports format_version 0, draft revisions 1 and 2; passed conformance 0.1.0-draft.7 (`content_sha256`
+`e11da814336a82d9c0ddd380c52b98e6ab1204bbafdeed6f8d9969619298ddc1`); qualified reader, validator-structural,
+validator-profile, validator-full, validator-digest: 2120 cases passed, 0 failed, 1 skipped (the case for
+adapters without snapshots), with the optional `verify`, `planning` and `snapshots` capabilities.
+
 ### Changed
 
 - Value pages decode into typed storage instead of a parquet-go value per row: a 64-bit word per row (a
@@ -35,6 +49,10 @@ versioning; while it is v0, minor versions may change the API.
   `ScanParallel` or `FoldRows` keeps its decoding buffers from one shard to the next. On the generated
   4,000,000-key listing of `BenchmarkScanBatchesLongKeys`, one worker: a keys-only scan 61 to 52 ns per row,
   a scan of three columns 102 to 84, and a fold of one column checking keys 71 to 60.
+
+- Built with parquet-go 0.33.0. It refuses a DELTA_BYTE_ARRAY prefix length that exceeds the value before it,
+  so a page with such lengths is refused as `invalid_parquet` where it was refused for exceeding the limit on a
+  page's decoded bytes.
 
 ## v0.4.0 (2026-12-03)
 
