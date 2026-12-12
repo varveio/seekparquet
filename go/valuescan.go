@@ -7,8 +7,6 @@ import (
 	"context"
 	"slices"
 	"sort"
-
-	"github.com/parquet-go/parquet-go"
 )
 
 // ValueBatch is a positive run of consecutive selected rows in dataset
@@ -26,13 +24,11 @@ import (
 // Dataset ordinals and counts are int64; batch indexes and lengths are int.
 // Compute a row's ordinal as start + int64(i), without converting start to int.
 type ValueBatch struct {
-	ds     uint64
-	start  int64
-	n      int
-	values [][]parquet.Value
-	// kinds are the columns' physical types, KindNone for a column the
-	// part lacks, as Batch's.
-	kinds []Kind
+	ds    uint64
+	start int64
+	n     int
+	// values are the columns' values, as Batch's.
+	values []columnValues
 }
 
 // Len returns the number of rows in the batch.
@@ -47,15 +43,12 @@ func (b *ValueBatch) Start() RowPosition { return RowPosition{ds: b.ds, ordinal:
 // Fold.Columns, with the same null and absent semantics as Batch.Column.
 // It panics when c is outside the projection.
 func (b *ValueBatch) Column(c int) ColumnView {
-	if k := b.kinds[c]; k != KindNone {
-		return presentView(b.values[c], k)
-	}
-	return absentView(b.n)
+	return view(&b.values[c])
 }
 
 // maxValueBatch bounds a batch of no present column: the rows of an
-// absent column's view (absentView).
-const maxValueBatch = len(absentValues)
+// absent column's values (absentValues).
+const maxValueBatch = len(absentBits)
 
 // scanValues hands fn borrowed batches of the plan's projected values,
 // in dataset order, with overlapping selected rows yielded once.
@@ -76,7 +69,10 @@ const maxValueBatch = len(absentValues)
 // without one is walked by its page headers from its start. A plan with
 // no columns yields batches of rows alone, at most 4,096 each and within
 // a row group, checking the parts holding them and reading nothing else.
-func (plan *Plan) scanValues(ctx context.Context, st *ReadStats, fn func(*ValueBatch) error) (err error) {
+//
+// It decodes into scratch when that is set, and otherwise into scratch of
+// its own.
+func (plan *Plan) scanValues(ctx context.Context, st *ReadStats, scratch *scanScratch, fn func(*ValueBatch) error) (err error) {
 	st, spare := takeStats(st)
 	defer dropStats(spare)
 	if fn == nil {
@@ -88,10 +84,14 @@ func (plan *Plan) scanValues(ctx context.Context, st *ReadStats, fn func(*ValueB
 		return err
 	}
 	defer rctx.done(ctx, &err, st)
+	if scratch == nil {
+		scratch = new(scanScratch)
+	}
+	scratch.project(len(plan.columns))
 	v := &valueScan{
 		ctx: rctx, st: st, r: r, columns: plan.columns,
-		b:       ValueBatch{ds: r.id, values: make([][]parquet.Value, len(plan.columns)), kinds: make([]Kind, len(plan.columns))},
-		scratch: make([]pageScratch, len(plan.columns)),
+		b:       ValueBatch{ds: r.id, values: make([]columnValues, len(plan.columns))},
+		scratch: scratch.columns,
 		pages:   make([]*columnPages, len(plan.columns)),
 		g:       groupRef{-1, 0},
 		plan:    r.newReadPlan(rctx, plan.columns, plan.spans, 0),
@@ -157,9 +157,9 @@ func (v *valueScan) span(start, end int64, fn func(*ValueBatch) error) error {
 				for c, cp := range v.pages {
 					if cp != nil {
 						at := row - cp.first
-						b.values[c] = cp.values[at : at+k : at+k]
+						b.values[c] = cp.values.slice(int(at), int(at+k))
 					} else {
-						b.values[c] = nil
+						b.values[c] = absentValues(int(k))
 					}
 				}
 				if err := v.ctx.Err(); err != nil {
@@ -190,12 +190,8 @@ func (v *valueScan) open(p *part, g groupRef, row int64) error {
 		// was loaded (load), so for this part too.
 		for c, name := range v.columns {
 			cp := v.pages[c]
-			v.b.kinds[c] = KindNone
-			if cp != nil {
-				v.b.kinds[c] = kindOf(cp.c.col.typ.Kind())
-			}
 			if p.sliced && name == v.r.key.Column && v.keySlot < 0 {
-				if v.keySlot = c; cp != nil && len(cp.values) > 0 {
+				if v.keySlot = c; cp != nil && cp.values.len() > 0 {
 					v.keyPage = cp.first
 				}
 			}
@@ -209,7 +205,7 @@ func (v *valueScan) open(p *part, g groupRef, row int64) error {
 	}
 	for c, name := range v.columns {
 		if first := slices.Index(v.columns[:c], name); first >= 0 {
-			v.pages[c], v.b.kinds[c] = v.pages[first], v.b.kinds[first]
+			v.pages[c] = v.pages[first]
 			continue
 		}
 		if p.sliced && name == v.r.key.Column {
@@ -225,10 +221,8 @@ func (v *valueScan) open(p *part, g groupRef, row int64) error {
 			v.chunks.reset()
 			return err
 		}
-		v.b.kinds[c] = KindNone
 		if cp != nil {
 			cp.planned, cp.owned = true, owned
-			v.b.kinds[c] = kindOf(cp.c.col.typ.Kind())
 		}
 		v.pages[c] = cp
 	}
@@ -242,7 +236,7 @@ func (v *valueScan) load(row, to int64) (int64, error) {
 	if v.plan != nil {
 		v.plan.w.release(v.r.group(v.g).ordinal(row))
 		for _, cp := range v.pages {
-			if cp == nil || row >= cp.first && row < cp.first+int64(len(cp.values)) {
+			if cp == nil || row >= cp.first && row < cp.first+int64(cp.values.len()) {
 				continue
 			}
 			off, size := cp.off, min(cp.c.end-cp.off, min(4<<10, v.r.limits.headerBytes()))
@@ -283,7 +277,7 @@ func (v *valueScan) load(row, to int64) (int64, error) {
 			}
 			v.keyPage = cp.first
 		}
-		k = min(k, cp.first+int64(len(cp.values))-row)
+		k = min(k, cp.first+int64(cp.values.len())-row)
 	}
 	return k, nil
 }
@@ -300,8 +294,8 @@ func (v *valueScan) checkKeyPage(cp *columnPages) error {
 	if cp.locs != nil {
 		i = pageAt(cp.locs, cp.first)
 	}
-	key := func(j int) []byte { return cp.values[j].ByteArray() }
-	return v.part.checkPageEnds(cp.c.physical, i, cp.first, len(cp.values), key)
+	key := func(j int) []byte { return cp.values.bytesAt(cp.values.bits[j]) }
+	return v.part.checkPageEnds(cp.c.physical, i, cp.first, cp.values.len(), key)
 }
 
 // wave reads a bounded wave of projected pages from row on. It uses the

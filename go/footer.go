@@ -119,7 +119,7 @@ func decodeBounded(raw []byte, v any, budget int64, nonempty ...reflect.Type) (i
 // is read within Limits.FooterBytes, decoded within Limits.MetadataMemory,
 // and checked (checkMetadata), so that hostile metadata cannot make the
 // dependency allocate beyond the limits or index out of range. As a last
-// line of defence, a panic inside parquet-go while it opens the footer is
+// line of defense, a panic inside parquet-go while it opens the footer is
 // reported as invalid_footer rather than crashing the program.
 //
 // A fault in the data is a *RefusalError; an encrypted part an

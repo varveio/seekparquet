@@ -42,7 +42,7 @@ class Generation(unittest.TestCase):
     def test_no_exact_duplicates(self):
         seen = {}
         for c in self.allgen + [c for _d, c in self.core.values()]:
-            b = make_cases.behaviour(c)
+            b = make_cases.behavior(c)
             self.assertNotIn(b, seen, f"{c['id']} duplicates {seen.get(b)}")
             seen[b] = c["id"]
 

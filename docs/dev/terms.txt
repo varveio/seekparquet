@@ -34,6 +34,13 @@ licence => license (American spelling)
 catalogue => catalog (American spelling)
 artefact(s)? => artifact (American spelling)
 centre => center (American spelling)
+defence => defense (American spelling)
+neighbour(s|ing)? => neighbor (American spelling)
+signall(ing|ed) => signal (American spelling)
+labell(ed|ing) => label (American spelling)
+honour(s|ed|ing)? => honor (American spelling)
+favour(s|ed|ing)? => favor (American spelling)
+authoris(e|es|ed|ing) => authorize (American spelling)
 
 # Versions.
 draft 1 => "draft revision 1"

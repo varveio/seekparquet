@@ -15,7 +15,7 @@ plus writing, replacing key ranges, validation, counting by row position and fol
 ## Install
 
 ```sh
-go get github.com/varveio/seekparquet/go@v0.3.0
+go get github.com/varveio/seekparquet/go@v0.4.0
 ```
 
 This README describes `main`, which may be ahead of the latest release; the [changelog](CHANGELOG.md) lists

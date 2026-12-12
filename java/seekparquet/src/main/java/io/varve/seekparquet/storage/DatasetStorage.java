@@ -17,7 +17,7 @@ import java.nio.file.NoSuchFileException;
  * <p>Paths given to {@link #openPart} have already been checked against PART-1 (relative, {@code
  * /}-separated, no empty, {@code .} or {@code ..} segment, no backslash or control character), so
  * that joining them to the root cannot leave it. They are literal: an implementation must not
- * percent-decode or normalise them.
+ * percent-decode or normalize them.
  *
  * <p>Cancellation follows the {@link PartSource} contract for manifest reads and part opens too:
  * adapters signal it with {@link java.util.concurrent.CancellationException} or a non-timeout

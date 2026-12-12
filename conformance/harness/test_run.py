@@ -3,7 +3,7 @@
 
     python -m unittest discover -s harness -p 'test_*.py'      # from conformance/
 
-Each stub adapter answers just enough of the protocol to reach the behaviour under test. A passing
+Each stub adapter answers just enough of the protocol to reach the behavior under test. A passing
 reference adapter alone cannot show that the harness rejects incomplete implementations. The tests of the
 reference adapter itself run only where its dependencies (generators/requirements.txt) are installed.
 """

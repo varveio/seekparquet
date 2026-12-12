@@ -40,7 +40,7 @@ func scannedValues(t *testing.T, plan *Plan, st *ReadStats) ([]int64, []string) 
 	var ords []int64
 	var vals []string
 	ncols := len(plan.Columns())
-	err := plan.scanValues(ctx, st, func(b *ValueBatch) error {
+	err := plan.scanValues(ctx, st, nil, func(b *ValueBatch) error {
 		start, ok := b.Start().Ordinal()
 		if !ok || b.Len() <= 0 {
 			return fmt.Errorf("batch at %d (%v) of %d rows", start, ok, b.Len())
@@ -193,7 +193,7 @@ func TestScanValuesConcurrent(t *testing.T) {
 	for i := range errs {
 		wg.Go(func() {
 			var got []string
-			errs[i] = plan.scanValues(ctx, nil, func(b *ValueBatch) error {
+			errs[i] = plan.scanValues(ctx, nil, nil, func(b *ValueBatch) error {
 				for j := range b.Len() {
 					var sb strings.Builder
 					valueText(&sb, b.Column, len(batchOracleColumns), j)
@@ -218,25 +218,25 @@ func TestScanValuesStopAndClose(t *testing.T) {
 	plan, err := d.PlanRows(ctx, []RowSpan{d.r.rowSpan(0, d.r.rows)}, []string{"num"}, nil)
 	must(t, err)
 	calls := 0
-	if err := plan.scanValues(ctx, nil, func(*ValueBatch) error { calls++; return Stop }); err != nil || calls != 1 {
+	if err := plan.scanValues(ctx, nil, nil, func(*ValueBatch) error { calls++; return Stop }); err != nil || calls != 1 {
 		t.Fatalf("stop: %v after %d calls", err, calls)
 	}
 	mine := errors.New("mine")
-	if err := plan.scanValues(ctx, nil, func(*ValueBatch) error { return mine }); err != mine {
+	if err := plan.scanValues(ctx, nil, nil, func(*ValueBatch) error { return mine }); err != mine {
 		t.Fatalf("callback error: %v", err)
 	}
 	cctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if err := plan.scanValues(cctx, nil, func(*ValueBatch) error { cancel(); return nil }); !errors.Is(err, context.Canceled) {
+	if err := plan.scanValues(cctx, nil, nil, func(*ValueBatch) error { cancel(); return nil }); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled: %v", err)
 	}
 	must(t, d.Close())
 	afterClose, err := plan.selectRows(plan.InputRowSpans())
 	must(t, err)
-	if err := afterClose.scanValues(ctx, nil, func(*ValueBatch) error { return nil }); !errors.Is(err, ErrClosed) {
+	if err := afterClose.scanValues(ctx, nil, nil, func(*ValueBatch) error { return nil }); !errors.Is(err, ErrClosed) {
 		t.Fatalf("selected plan after close: %v", err)
 	}
-	if err := plan.scanValues(ctx, nil, func(*ValueBatch) error { return nil }); !errors.Is(err, ErrClosed) {
+	if err := plan.scanValues(ctx, nil, nil, func(*ValueBatch) error { return nil }); !errors.Is(err, ErrClosed) {
 		t.Fatalf("closed: %v", err)
 	}
 	if _, err := d.PlanRows(ctx, nil, nil, nil); !errors.Is(err, ErrClosed) {
@@ -558,7 +558,7 @@ func TestScanValuesUnindexedWindows(t *testing.T) {
 			}
 			src.batches = nil
 			var sum int64
-			err = p.scanValues(ctx, nil, func(b *ValueBatch) error {
+			err = p.scanValues(ctx, nil, nil, func(b *ValueBatch) error {
 				for i := range b.Len() {
 					sum += b.Column(0).Int64(i)
 				}
