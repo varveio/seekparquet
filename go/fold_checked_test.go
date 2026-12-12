@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/rand"
 	"reflect"
+	"sync"
 	"testing"
 
 	"github.com/varveio/seekparquet/go/internal/testutil"
@@ -191,5 +192,73 @@ func TestFoldRowsAfterParallelScanOfSelections(t *testing.T) {
 	must(t, err)
 	if st.KeyPagesDecoded != 0 {
 		t.Fatalf("the fold after the scan decoded %d key pages", st.KeyPagesDecoded)
+	}
+}
+
+// A fold whose value budget refuses every span still checks their keys
+// (checkRefusedKeys), and decodes no key page when earlier reads checked
+// them all; once a row group is no longer known to be checked, it decodes
+// keys again.
+func TestFoldRowsBudgetRefusalSkipsCheckedKeys(t *testing.T) {
+	d := open(t, foldFixture(t), OpenOptions{})
+	spans := foldSpans(d)
+	refused := func() ReadStats {
+		t.Helper()
+		var st ReadStats
+		got, err := FoldRows(ctx, d, spans, sizeFold(nil, "size"), FoldOptions{ValueBudgetBytes: 1, CheckKeys: true, Workers: 2}, &st)
+		must(t, err)
+		for i, r := range got {
+			if r.Status == FoldExact && spans[i].End.ordinal > spans[i].Start.ordinal {
+				t.Fatalf("span %d folded under a budget of 1 byte: %+v", i, r)
+			}
+		}
+		if st.ValuePagesDecoded != 0 {
+			t.Fatalf("a refused fold decoded %d value pages", st.ValuePagesDecoded)
+		}
+		return st
+	}
+	if st := refused(); st.KeyPagesDecoded == 0 {
+		t.Fatal("a refused fold on a cold dataset checked no key")
+	}
+	if st := refused(); st.KeyPagesDecoded != 0 {
+		t.Fatalf("a refused fold after a check decoded %d key pages", st.KeyPagesDecoded)
+	}
+	d.r.parts[2].groups[3].checked.Store(0)
+	if st := refused(); st.KeyPagesDecoded == 0 {
+		t.Fatal("a refused fold over an unchecked row group decoded no key page")
+	}
+}
+
+// Reads of one Dataset at once record and consult what they checked of
+// each row group's keys (under -race, without a data race), and every
+// fold gives the dataset's sums, whether it checked keys or skipped them.
+func TestFoldRowsConcurrentCheckedKeys(t *testing.T) {
+	d := open(t, foldFixture(t), OpenOptions{})
+	spans := foldSpans(d)
+	var wg sync.WaitGroup
+	errs := make(chan error, 8)
+	for g := range cap(errs) {
+		wg.Go(func() {
+			if g%2 == 1 { // a scan, which records checks a fold relies on
+				p, err := d.Plan(ctx, []Selection{{}}, nil, nil)
+				if err == nil {
+					err = p.ScanParallel(ctx, 2, nil, func(*Batch) error { return nil })
+				}
+				errs <- err
+				return
+			}
+			got, err := FoldRows(ctx, d, spans, sizeFold(spans, "size"), FoldOptions{Workers: 2, CheckKeys: true}, nil)
+			for i, r := range got {
+				if want := foldWant(spans[i].Start.ordinal, spans[i].End.ordinal); err == nil && (r.Status != FoldExact || r.Value != want) {
+					err = fmt.Errorf("span %d: %+v, want %+v", i, r, want)
+				}
+			}
+			errs <- err
+		})
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		must(t, err)
 	}
 }

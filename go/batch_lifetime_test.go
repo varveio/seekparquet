@@ -98,6 +98,9 @@ func TestScanBatchesPoisonRetiredStorage(t *testing.T) {
 							}
 							values.bits[i] = 0xbad0bad0bad0bad0
 						}
+						for i := range values.levels {
+							values.levels[i] = 0xbd // neither a null's level nor a value's
+						}
 					}
 					borrowed[c] = nil
 					poisonedPages++

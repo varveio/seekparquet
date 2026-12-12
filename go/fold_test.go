@@ -1151,3 +1151,81 @@ func TestFoldRowsIgnoreManifestBoundExcludingKey(t *testing.T) {
 		}
 	}
 }
+
+// uniformRecord has optional columns whose every value is present or none
+// is, and BYTE_ARRAY columns, plain and dictionary-encoded, whose every
+// value is empty.
+type uniformRecord struct {
+	Key       []byte  `parquet:"key"`
+	All       *int64  `parquet:"all,optional"`
+	None      *int64  `parquet:"none,optional"`
+	NoneText  *string `parquet:"none_text,optional"`
+	Empty     string  `parquet:"empty"`
+	EmptyDict string  `parquet:"empty_dict,dict"`
+}
+
+// uniformTotals counts what a fold of uniformRecord rows finds: rows, the
+// sum and nulls of all, the nulls of none and none_text, the empty values
+// of empty and empty_dict, and any other value of those four.
+type uniformTotals struct {
+	rows, sum, allNulls, nulls, empty, other int64
+}
+
+// FoldRows reads pages of an optional column with no null and with no
+// value, and pages of empty byte values, over several pages and row
+// groups.
+func TestFoldRowsUniformPages(t *testing.T) {
+	const n = 1000
+	records := make([]uniformRecord, n)
+	for i := range records {
+		records[i] = uniformRecord{Key: fmt.Appendf(nil, "k%04d", i), All: ptr(int64(i))}
+	}
+	d := open(t, write(t, testutil.Dataset{Parts: []testutil.Part{{Rows: records, GroupRows: 300, PageBytes: 256}}}), OpenOptions{})
+	fold := Fold[uniformTotals]{
+		Columns: []string{"all", "none", "none_text", "empty", "empty_dict"},
+		Add: func(acc *uniformTotals, rows *ValueBatch) error {
+			all := rows.Column(0)
+			for i := range rows.Len() {
+				acc.rows++
+				if all.IsNull(i) {
+					acc.allNulls++
+				}
+				acc.sum += all.Int64(i)
+			}
+			for c := 1; c < 5; c++ {
+				col := rows.Column(c)
+				for i := range rows.Len() {
+					switch v := col.Value(i); {
+					case c < 3 && col.IsNull(i) && v.IsNull() && (c == 2 || col.Int64(i) == 0) && col.Bytes(i) == nil:
+						acc.nulls++
+					case c >= 3 && !col.IsNull(i) && v.Kind() == KindByteArray && len(v.Bytes()) == 0 && len(col.Bytes(i)) == 0:
+						acc.empty++
+					default:
+						acc.other++
+					}
+				}
+			}
+			return nil
+		},
+		Merge: func(into, from *uniformTotals) {
+			into.rows += from.rows
+			into.sum += from.sum
+			into.allNulls += from.allNulls
+			into.nulls += from.nulls
+			into.empty += from.empty
+			into.other += from.other
+		},
+	}
+	for _, workers := range []int{1, 3} {
+		var st ReadStats
+		out, err := FoldRows(ctx, d, []RowSpan{d.r.rowSpan(0, n)}, fold, FoldOptions{Workers: workers, CheckKeys: true}, &st)
+		must(t, err)
+		want := uniformTotals{rows: n, sum: n * (n - 1) / 2, nulls: 2 * n, empty: 2 * n}
+		if got := out[0].Value; out[0].Status != FoldExact || got != want {
+			t.Fatalf("workers=%d: %+v, want %+v", workers, got, want)
+		}
+		if st.ValuePagesDecoded < 5*4 {
+			t.Fatalf("workers=%d: %d value pages", workers, st.ValuePagesDecoded)
+		}
+	}
+}

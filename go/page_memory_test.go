@@ -62,10 +62,11 @@ func booleanRunPage(n int, optional bool) (*format.PageHeader, []byte) {
 
 // TestPageMemoryBoundsDecoding decodes a page of a million Booleans, a few
 // bytes long: within PageValues and PageBytes, it decodes to 8 MB of value
-// bits (16 MB optional), which PageMemory estimates at 24 MB (48 MB). Under
-// a PageMemory of 16 MiB it fails with ErrLimitExceeded, naming PageMemory,
-// before anything of that size is allocated; under the default it decodes.
-// An optional column counts twice the values of a required one.
+// bits (and a megabyte of levels, optional), which PageMemory estimates at
+// 25 MB (49 MB). Under a PageMemory of 16 MiB it fails with
+// ErrLimitExceeded, naming PageMemory, before anything of that size is
+// allocated; under the default it decodes, allocating what it holds and no
+// more. An optional column counts twice the values of a required one.
 func TestPageMemoryBoundsDecoding(t *testing.T) {
 	const n = 1_000_000
 	for _, optional := range []bool{false, true} {
@@ -84,14 +85,21 @@ func TestPageMemoryBoundsDecoding(t *testing.T) {
 			}
 			c = testChunk(parquet.BooleanType)
 			c.col.optional = optional
-			var values []parquet.Value
-			used = allocated(func() { values, err = c.testDecode(h, payload) })
+			var values columnValues
+			used = allocated(func() { values, err = c.decode(h, payload) })
 			must(t, err)
-			if len(values) != n || !values[0].Boolean() || !values[n-1].Boolean() {
-				t.Fatalf("%d values", len(values))
+			if col := view(&values); col.Len() != n || !col.Boolean(0) || !col.Boolean(n-1) {
+				t.Fatalf("%d values", col.Len())
 			}
-			if used < n*8 {
-				t.Fatalf("the page decoded in %d bytes: the test does not reach the bound", used)
+			// Decoding takes 8 bytes of bits per value, a byte per row for
+			// an optional column's levels, and the decoded bitmap: within
+			// the page's estimate, which counts 24 bytes per value.
+			low, high := uint64(n*8), uint64(n*8+n/8+64<<10)
+			if optional {
+				high += n + 8
+			}
+			if used < low || used > high || int64(used) > c.pageMemory(h, optional) {
+				t.Fatalf("the page decoded in %d bytes, want %d to %d", used, low, high)
 			}
 		})
 	}
