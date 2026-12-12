@@ -47,7 +47,7 @@ import (
 // fixture's generated rows (TestReadBudgetsOracle), independently of the
 // reader. Every operation's results (rows, entries,
 // cursors, counts, errors) must also equal those of a plain local
-// directory open: the differential check later optimisations keep.
+// directory open: the differential check later optimizations keep.
 
 // ioOptions is the store the budgets are measured on.
 var ioOptions = fakestore.Options{Latency: 10 * time.Millisecond, BytesPerSecond: 128 << 20, MetadataOnOpen: true, MaxInFlight: 64}

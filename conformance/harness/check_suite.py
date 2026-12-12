@@ -174,7 +174,7 @@ def main(argv=None):
         for cid in sub.get("case_ids", []):
             if cid not in core_ids:
                 bad(f"{sp}: {cid} is not a core case")
-    # Behaviour duplicates: no two active cases assert the same thing.
+    # Behavior duplicates: no two active cases assert the same thing.
     seen = {}
     for f in suite["case_files"]:
         for c in json.loads((conf / f).read_text(encoding="utf-8")).get("cases", []):

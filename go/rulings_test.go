@@ -241,7 +241,7 @@ func TestRulingsEnums(t *testing.T) {
 	// Repetition encoding is required but its numeric value is unused here.
 	h := v1Page(2, make([]byte, 16))
 	h.DataPageHeader.V.RepetitionLevelEncoding = 99
-	if values, err := testChunk(parquet.Int64Type).decode(h, make([]byte, 16)); err != nil || len(values) != 2 {
+	if values, err := testChunk(parquet.Int64Type).testDecode(h, make([]byte, 16)); err != nil || len(values) != 2 {
 		t.Fatalf("ignored repetition: %v, %v", values, err)
 	}
 	dir = write(t, parts(testutil.Part{}, []string{"a", "b"}))

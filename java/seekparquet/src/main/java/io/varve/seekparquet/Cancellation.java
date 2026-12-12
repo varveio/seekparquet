@@ -17,7 +17,7 @@ import java.util.concurrent.CancellationException;
  * that a storage adapter can abort an I/O call already in flight through {@link #onCancel}. Work that
  * observes the cancellation ends with {@link CancellationException}.
  *
- * <p>Thread interruption is honoured as well: a request whose thread is interrupted ends with {@link
+ * <p>Thread interruption is honored as well: a request whose thread is interrupted ends with {@link
  * CancellationException}, and the interrupt flag stays set.
  *
  * <p>A cancellation can be {@linkplain #linkedTo linked} to others, so that cancelling any of them

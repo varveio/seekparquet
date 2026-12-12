@@ -23,7 +23,7 @@ func PrefixCounts(ctx context.Context, d *Dataset, entries []ListEntry) ([]int64
 
 // ScanValues is plan.scanValues, for external tests.
 func ScanValues(ctx context.Context, plan *Plan, st *ReadStats, fn func(*ValueBatch) error) error {
-	return plan.scanValues(ctx, st, fn)
+	return plan.scanValues(ctx, st, nil, fn)
 }
 
 // SelectRows is plan.selectRows, for external tests.

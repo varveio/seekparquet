@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/parquet-go/parquet-go"
+	"github.com/parquet-go/parquet-go/deprecated"
 	"github.com/parquet-go/parquet-go/encoding/thrift"
 	"github.com/parquet-go/parquet-go/format"
 
@@ -365,12 +366,54 @@ func describe(req any) string {
 	return fmt.Sprint(req)
 }
 
-// rawColumn returns projection slot c's borrowed parquet-go values, as the
-// batch holds them, and whether the part has the column: for tests that
-// inspect or poison the decoded storage itself. An absent column's values
-// are nil: it has no storage.
+// rawColumn returns projection slot c's values as parquet-go values whose
+// bytes are the batch's borrowed bytes, and whether the part has the
+// column: for tests that inspect the decoded storage. An absent column's
+// values are nil: it has no storage.
 func rawColumn(b *Batch, c int) ([]parquet.Value, bool) {
-	return b.values[c], b.Column(c).Present()
+	return boxed(b.values[c]), b.Column(c).Present()
+}
+
+// boxed returns v's values as parquet-go values, borrowing their bytes;
+// nil for a column the part lacks.
+func boxed(v columnValues) []parquet.Value {
+	if v.kind == KindNone {
+		return nil
+	}
+	out := make([]parquet.Value, v.len())
+	for i := range out {
+		value := v.value(i)
+		switch {
+		case value.IsNull():
+		case value.Kind() == KindBoolean:
+			out[i] = parquet.BooleanValue(value.Boolean())
+		case value.Kind() == KindInt32:
+			out[i] = parquet.Int32Value(value.Int32())
+		case value.Kind() == KindInt64:
+			out[i] = parquet.Int64Value(value.Int64())
+		case value.Kind() == KindInt96:
+			n := value.Int96()
+			out[i] = parquet.Int96Value(deprecated.Int96{n[0], n[1], n[2]})
+		case value.Kind() == KindFloat:
+			out[i] = parquet.FloatValue(value.Float())
+		case value.Kind() == KindDouble:
+			out[i] = parquet.DoubleValue(value.Double())
+		case value.Kind() == KindByteArray:
+			out[i] = parquet.ByteArrayValue(value.Bytes())
+		default:
+			out[i] = parquet.FixedLenByteArrayValue(value.Bytes())
+		}
+	}
+	return out
+}
+
+// testValues decodes n values as values does, boxed.
+func (c *chunk) testValues(enc format.Encoding, data []byte, n int) ([]parquet.Value, error) {
+	values, err := c.values(enc, data, make([]uint64, n))
+	if err != nil {
+		return nil, err
+	}
+	return boxed(values), nil
 }
 
 // equalValue reports whether two values are equal: kind, absence and
@@ -496,4 +539,13 @@ func prefixCounts(ctx context.Context, d *Dataset, entries []ListEntry) ([]int64
 		}
 	}
 	return counts, nil
+}
+
+// testDecode decodes a data page as decode does, boxed.
+func (c *chunk) testDecode(h *format.PageHeader, payload []byte) ([]parquet.Value, error) {
+	values, err := c.decode(h, payload)
+	if err != nil {
+		return nil, err
+	}
+	return boxed(values), nil
 }

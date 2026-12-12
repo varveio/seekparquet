@@ -127,7 +127,7 @@ and SNAPSHOT-1 forbids the second.
   integer of at least 1, the manifest is `invalid_manifest`. If they are well formed but name a version the reader
   does not support, it MUST refuse with `unsupported_version` without applying the rest of this section.
   Only then does it apply the rules of the version it supports. The JSON Schema accepts any
-  `format_version` structurally; that does not authorise writing a version this document does not define.
+  `format_version` structurally; that does not authorize writing a version this document does not define.
 
 ### 3.2 Top-level members
 
@@ -187,7 +187,7 @@ included.
 
 - <a id="part-1"></a>[PART-1] `path` is a sequence of segments separated by `/`. Each segment is non-empty, is neither `.` nor
   `..`, and contains no `\` and no control character (U+0000 to U+001F and U+007F). The path does not begin
-  with `/`. Paths are literal: a reader MUST NOT percent-decode, Unicode-normalise or otherwise reinterpret
+  with `/`. Paths are literal: a reader MUST NOT percent-decode, Unicode-normalize or otherwise reinterpret
   them. Paths are compared as exact strings. They are unique among entries that are not sliced; sliced entries
   may repeat a path, but a path named by a sliced entry MUST NOT also be named by an entry that is not sliced.
   Writers SHOULD NOT produce paths that differ only in letter case. A reader MUST refuse a manifest that
@@ -222,7 +222,7 @@ first or last key differs from its bounds (PART-3), or that breaks PART-8, is `b
 
 The manifest object and each part object MAY contain an `extensions` member whose value is an object. Each
 immediate member name of that object is a non-empty namespace name, chosen by producers (a tool or
-organisation name, for example `"swath"`); its value may be any JSON value. An empty extensions object is
+organization name, for example `"swath"`); its value may be any JSON value. An empty extensions object is
 valid. Extensions are the one place where metadata can be added without a new format
 version or draft revision. An **accelerator** is extension metadata that lets a reader find or read data with
 fewer or smaller reads, and that a reader may ignore.
