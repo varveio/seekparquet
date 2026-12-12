@@ -50,6 +50,10 @@ adapters without snapshots), with the optional `verify`, `planning` and `snapsho
   4,000,000-key listing of `BenchmarkScanBatchesLongKeys`, one worker: a keys-only scan 61 to 52 ns per row,
   a scan of three columns 102 to 84, and a fold of one column checking keys 71 to 60.
 
+- Built with parquet-go 0.33.0. It refuses a DELTA_BYTE_ARRAY prefix length that exceeds the value before it,
+  so a page with such lengths is refused as `invalid_parquet` where it was refused for exceeding the limit on a
+  page's decoded bytes.
+
 ## v0.4.0 (2026-12-03)
 
 Changes since `go/v0.3.0`. The first release that writes draft revision 2: from this tag on, draft revision 2
