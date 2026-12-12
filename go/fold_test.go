@@ -157,10 +157,13 @@ func foldWant(start, end int64) sizeTotals {
 }
 
 func TestFoldRowsMatchesFixtureRows(t *testing.T) {
-	d := verified(t, foldFixture(t), OpenOptions{})
-	spans := foldSpans(d)
+	dir := foldFixture(t)
 	for _, check := range []bool{false, true} {
 		for _, workers := range []int{1, 4} {
+			// A new Dataset each time: one that checked these keys once
+			// does not read them again (TestFoldRowsSkipsCheckedKeys).
+			d := verified(t, dir, OpenOptions{})
+			spans := foldSpans(d)
 			var st ReadStats
 			got, err := FoldRows(ctx, d, spans, sizeFold(spans, "size"), FoldOptions{Workers: workers, CheckKeys: check}, &st)
 			must(t, err)

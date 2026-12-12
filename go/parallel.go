@@ -146,15 +146,20 @@ func (plan *Plan) scanParallel(ctx context.Context, workers int, stats *ReadStat
 		return Stop
 	}
 	if checkKeys {
-		return shardOrder(keys)
+		if err := shardOrder(keys); err != nil {
+			return err
+		}
+		plan.r.noteShardOrder(keys)
 	}
 	return nil
 }
 
-// shardKeys is the first and last key a shard handed on, owned copies.
+// shardKeys is the first and last key a shard handed on, owned copies,
+// and the dataset ordinals of their rows.
 type shardKeys struct {
-	first, last []byte
-	seen        bool
+	first, last       []byte
+	firstRow, lastRow int64
+	seen              bool
 }
 
 // note records first as the shard's first key, unless it has one, and
@@ -167,8 +172,15 @@ func (k *shardKeys) note(first, last []byte) {
 	k.last = append(k.last[:0], last...)
 }
 
-// noteBatch notes the keys of a batch of b.Len() > 0 rows.
-func (k *shardKeys) noteBatch(b *Batch) { k.note(b.Key(0), b.Key(b.Len()-1)) }
+// noteBatch notes the keys of a batch of b.Len() > 0 rows, which are the
+// rows b.start to b.start+b.Len()-1.
+func (k *shardKeys) noteBatch(b *Batch) {
+	if !k.seen {
+		k.firstRow = b.start
+	}
+	k.lastRow = b.start + int64(b.Len()) - 1
+	k.note(b.Key(0), b.Key(b.Len()-1))
+}
 
 // shardOrder checks the keys across the boundaries of shards that each
 // succeeded, in plan order. Each shard's scan checks the order of the key
@@ -196,6 +208,30 @@ func shardOrder(keys []shardKeys) error {
 		last = k.last
 	}
 	return nil
+}
+
+// noteShardOrder notes, once shardOrder found the shards in order, each
+// row group whose last selected row a shard ended on, when the next shard
+// that handed on rows began on the first selected row of the group after
+// it: shardOrder compared the two keys (groupOrderedNext).
+func (r *reader) noteShardOrder(keys []shardKeys) {
+	previous := -1
+	for i := range keys {
+		if !keys[i].seen {
+			continue
+		}
+		if previous >= 0 {
+			last, first := keys[previous].lastRow, keys[i].firstRow
+			a, aOK := r.groupOf(last)
+			b, bOK := r.groupOf(first)
+			if aOK && bOK && r.group(a).end() == last+1 && r.group(b).start == first {
+				if next, ok := r.adjacent(a, 1); ok && next == b {
+					r.group(a).checked.Or(groupOrderedNext)
+				}
+			}
+		}
+		previous = i
+	}
 }
 
 // Distinguish callback cancellation errors from worker cancellation caused by

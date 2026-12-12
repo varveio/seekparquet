@@ -232,15 +232,36 @@ func BenchmarkScanBatchesLongKeys(b *testing.B) {
 		},
 		Merge: func(into, from *[2]int64) { into[0], into[1] = into[0]+from[0], into[1]+from[1] },
 	}
-	for _, workers := range []int{1, 4} {
-		b.Run(fmt.Sprintf("FoldRows/size/checkkeys/workers=%d", workers), func(b *testing.B) {
-			measure(b, func() (int, error) {
-				results, err := seekparquet.FoldRows(ctx, d, spans, sumSizes, seekparquet.FoldOptions{Workers: workers, CheckKeys: true}, nil)
-				if err != nil {
-					return 0, err
-				}
-				return int(results[0].Value[0]), nil
+	// Warm folds read no key page: the warm-up checked them all. A cold
+	// fold opens the dataset anew each time, so it also reads footers.
+	for _, warm := range []bool{true, false} {
+		for _, workers := range []int{1, 4} {
+			name := "warm"
+			if !warm {
+				name = "cold"
+			}
+			b.Run(fmt.Sprintf("FoldRows/size/checkkeys/%s/workers=%d", name, workers), func(b *testing.B) {
+				measure(b, func() (int, error) {
+					d, spans := d, spans
+					if !warm {
+						fresh, err := seekparquet.OpenDir(ctx, crawlDataset(b), seekparquet.OpenOptions{})
+						if err != nil {
+							return 0, err
+						}
+						defer fresh.Close()
+						plan, err := fresh.Plan(ctx, []seekparquet.Selection{{}}, nil, nil)
+						if err != nil {
+							return 0, err
+						}
+						d, spans = fresh, plan.InputRowSpans()
+					}
+					results, err := seekparquet.FoldRows(ctx, d, spans, sumSizes, seekparquet.FoldOptions{Workers: workers, CheckKeys: true}, nil)
+					if err != nil {
+						return 0, err
+					}
+					return int(results[0].Value[0]), nil
+				})
 			})
-		})
+		}
 	}
 }
