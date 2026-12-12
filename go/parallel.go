@@ -18,9 +18,9 @@ import (
 // that finishes a shard takes the next one instead of waiting, so the
 // scan's tail is bounded by the slowest shard still running, not by a
 // fixed share of the work: Split cuts only at row groups, and one shard
-// can cost more than others. A shard costs a split boundary, a part
-// schema check and its own SeekParquet scan buffers,
-// released when it ends. A plan with
+// can cost more than others. A shard costs a split boundary and a part
+// schema check; a worker decodes every shard it takes into its own buffers
+// (scanScratch), kept until the scan ends. A plan with
 // fewer row groups has fewer shards. A var so that tests can vary it.
 var shardsPerWorker = 8
 
@@ -54,9 +54,10 @@ func (plan *Plan) ScanParallel(ctx context.Context, workers int, st *ReadStats, 
 		return invalidRequest("a worker count must not be negative")
 	}
 	err := plan.scanParallel(ctx, workers, st, true, func() shardScan {
+		scratch := new(scanScratch)
 		return func(ctx context.Context, shard *Plan, st *ReadStats, keys *shardKeys) error {
 			var failed error
-			err := shard.Scan(ctx, st, func(b *Batch) error {
+			err := shard.scanBatches(ctx, st, keyReuse{}, scratch, func(b *Batch) error {
 				keys.noteBatch(b)
 				failed = fn(b)
 				return failed
@@ -144,15 +145,20 @@ func (plan *Plan) scanParallel(ctx context.Context, workers int, stats *ReadStat
 		return Stop
 	}
 	if checkKeys {
-		return shardOrder(keys)
+		if err := shardOrder(keys); err != nil {
+			return err
+		}
+		plan.r.noteShardOrder(keys)
 	}
 	return nil
 }
 
-// shardKeys is the first and last key a shard handed on, owned copies.
+// shardKeys is the first and last key a shard handed on, owned copies,
+// and the dataset ordinals of their rows.
 type shardKeys struct {
-	first, last []byte
-	seen        bool
+	first, last       []byte
+	firstRow, lastRow int64
+	seen              bool
 }
 
 // note records first as the shard's first key, unless it has one, and
@@ -165,13 +171,20 @@ func (k *shardKeys) note(first, last []byte) {
 	k.last = append(k.last[:0], last...)
 }
 
-// noteBatch notes the keys of a batch of b.Len() > 0 rows.
-func (k *shardKeys) noteBatch(b *Batch) { k.note(b.Key(0), b.Key(b.Len()-1)) }
+// noteBatch notes the keys of a batch of b.Len() > 0 rows, which are the
+// rows b.start to b.start+b.Len()-1.
+func (k *shardKeys) noteBatch(b *Batch) {
+	if !k.seen {
+		k.firstRow = b.start
+	}
+	k.lastRow = b.start + int64(b.Len()) - 1
+	k.note(b.Key(0), b.Key(b.Len()-1))
+}
 
 // shardOrder checks the keys across the boundaries of shards that each
 // succeeded, in plan order. Each shard's scan checks the order of the key
 // pages it decodes against each other, and the module checks each row
-// group's first key against its neighbours' first keys, but nothing
+// group's first key against its neighbors' first keys, but nothing
 // checks a shard's first key against the last of the shard before it,
 // which the one scan of an unsplit plan does. Shards begin at row groups,
 // and with keys that may repeat Split keeps a group of equal keys inside
@@ -194,6 +207,30 @@ func shardOrder(keys []shardKeys) error {
 		last = k.last
 	}
 	return nil
+}
+
+// noteShardOrder notes, once shardOrder found the shards in order, each
+// row group whose last selected row a shard ended on, when the next shard
+// that handed on rows began on the first selected row of the group after
+// it: shardOrder compared the two keys (groupOrderedNext).
+func (r *reader) noteShardOrder(keys []shardKeys) {
+	previous := -1
+	for i := range keys {
+		if !keys[i].seen {
+			continue
+		}
+		if previous >= 0 {
+			last, first := keys[previous].lastRow, keys[i].firstRow
+			a, aOK := r.groupOf(last)
+			b, bOK := r.groupOf(first)
+			if aOK && bOK && r.group(a).end() == last+1 && r.group(b).start == first {
+				if next, ok := r.adjacent(a, 1); ok && next == b {
+					r.group(a).checked.Or(groupOrderedNext)
+				}
+			}
+		}
+		previous = i
+	}
 }
 
 // Distinguish callback cancellation errors from worker cancellation caused by

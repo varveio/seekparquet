@@ -1113,7 +1113,7 @@ type Summary struct {
 	MaxInFlight           int   // the most requests in flight at once
 	Repeats               int   // Range requests of an object and extent already requested in the operation
 	Overlaps              int   // Range requests overlapping an earlier, different extent of their object
-	Adjacent, Near        int   // pairs of neighbouring distinct extents of an object with gap 0, and gap <= NearGap
+	Adjacent, Near        int   // pairs of neighboring distinct extents of an object with gap 0, and gap <= NearGap
 	Failed, Unfinished    int   // requests that returned an error, and that were in flight at the end
 	ContextEnded, Unbound int   // requests that started with their context ended, and bound to none
 }

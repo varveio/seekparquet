@@ -469,13 +469,13 @@ func TestScanUnlimitedRepeatedKeys(t *testing.T) {
 }
 
 // TestAbsentCapBoundaries: a batch projecting a column the part lacks holds
-// at most len(absentValues) rows. Across that cap, on key pages of more
+// at most len(absentBits) rows. Across that cap, on key pages of more
 // than twice as many rows with groups of equal keys straddling it, both
 // scans return the rows, offsets, cursors and read statistics of the same
 // scan without the absent column, and Rows' rows, for limits, upper bounds
 // and cursors at the cap.
 func TestAbsentCapBoundaries(t *testing.T) {
-	cap := len(absentValues)
+	cap := len(absentBits)
 	var keys []string
 	for i := 0; len(keys) < 3*cap; i++ {
 		for range 1 + i%7 { // groups of 1 to 7 equal keys

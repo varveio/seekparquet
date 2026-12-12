@@ -5,9 +5,11 @@ package seekparquet
 
 import (
 	"bytes"
+	"fmt"
 	"math"
 	"reflect"
 	"testing"
+	"unsafe"
 
 	"github.com/parquet-go/parquet-go"
 	"github.com/parquet-go/parquet-go/deprecated"
@@ -403,56 +405,210 @@ func TestColumnsConvertedTypeExact(t *testing.T) {
 	}
 }
 
-// TestValueRepresentation pins what bitsOf relies on in parquet-go: a
-// value's first word is the pointer to its bytes (nil for a numeric kind),
-// and Uint64 returns its bits, for every kind: a Value made from a
-// parquet-go value reads back what parquet-go's own accessor for its kind
-// returns, signalling NaNs, negative zeros, INT96 and empty bytes included.
-func TestValueRepresentation(t *testing.T) {
-	if f, ok := reflect.TypeOf(parquet.Value{}).FieldByName("ptr"); !ok || f.Offset != 0 || f.Type.Kind() != reflect.Pointer {
-		t.Fatalf("parquet.Value's first word is not its byte pointer: %+v", f)
-	}
+// TestTypedValues pins what typedBits relies on in parquet-go: the layout
+// of a page's encoding.Values for every physical type. Values decoded
+// through it read back what parquet-go's own accessor for their kind
+// returns, signaling NaNs, negative zeros, INT96 and empty bytes included,
+// and a byte value borrows the page's bytes.
+func TestTypedValues(t *testing.T) {
 	snan32, snan64 := uint32(0x7f800001), uint64(0x7ff0000000000001)
-	values := []parquet.Value{
-		{}, parquet.BooleanValue(false), parquet.BooleanValue(true),
-		parquet.Int32Value(0), parquet.Int32Value(-1), parquet.Int32Value(math.MinInt32), parquet.Int32Value(math.MaxInt32),
-		parquet.Int64Value(math.MinInt64), parquet.Int64Value(-1), parquet.Int64Value(math.MaxInt64),
-		parquet.Int96Value(deprecated.Int96{1, 0xffffffff, 0x80000000}), parquet.Int96Value(deprecated.Int96{}),
-		parquet.FloatValue(math.Float32frombits(snan32)), parquet.FloatValue(float32(math.Copysign(0, -1))), parquet.FloatValue(float32(math.Inf(-1))),
-		parquet.DoubleValue(math.Float64frombits(snan64)), parquet.DoubleValue(math.Copysign(0, -1)), parquet.DoubleValue(math.NaN()),
-		parquet.ByteArrayValue(nil), parquet.ByteArrayValue([]byte{}), parquet.ByteArrayValue([]byte{0, 0xff}),
-		parquet.FixedLenByteArrayValue([]byte{1, 2, 3}),
+	for _, test := range []struct {
+		typ    parquet.Type
+		values []parquet.Value
+	}{
+		{parquet.BooleanType, []parquet.Value{parquet.BooleanValue(false), parquet.BooleanValue(true), parquet.BooleanValue(true), parquet.BooleanValue(false),
+			parquet.BooleanValue(true), parquet.BooleanValue(false), parquet.BooleanValue(false), parquet.BooleanValue(true), parquet.BooleanValue(true)}},
+		{parquet.Int32Type, []parquet.Value{parquet.Int32Value(0), parquet.Int32Value(-1), parquet.Int32Value(math.MinInt32), parquet.Int32Value(math.MaxInt32)}},
+		{parquet.Int64Type, []parquet.Value{parquet.Int64Value(math.MinInt64), parquet.Int64Value(-1), parquet.Int64Value(math.MaxInt64)}},
+		{parquet.Int96Type, []parquet.Value{parquet.Int96Value(deprecated.Int96{1, 0xffffffff, 0x80000000}), parquet.Int96Value(deprecated.Int96{})}},
+		{parquet.FloatType, []parquet.Value{parquet.FloatValue(math.Float32frombits(snan32)), parquet.FloatValue(float32(math.Copysign(0, -1))), parquet.FloatValue(float32(math.Inf(-1)))}},
+		{parquet.DoubleType, []parquet.Value{parquet.DoubleValue(math.Float64frombits(snan64)), parquet.DoubleValue(math.Copysign(0, -1)), parquet.DoubleValue(math.NaN())}},
+		{parquet.ByteArrayType, []parquet.Value{parquet.ByteArrayValue(nil), parquet.ByteArrayValue([]byte{0, 0xff}), parquet.ByteArrayValue([]byte{}), parquet.ByteArrayValue([]byte("abc"))}},
+		{parquet.FixedLenByteArrayType(3), []parquet.Value{parquet.FixedLenByteArrayValue([]byte{1, 2, 3}), parquet.FixedLenByteArrayValue([]byte{0, 0, 0})}},
+	} {
+		buf := test.typ.NewColumnBuffer(0, len(test.values))
+		if _, err := buf.WriteValues(test.values); err != nil {
+			t.Fatal(err)
+		}
+		page := buf.Page().Data()
+		raw, offsets := page.Data()
+		kind := kindOf(test.typ.Kind())
+		v := columnValues{bits: make([]uint64, len(test.values)), kind: kind}
+		if !v.typedBits(test.typ.Length(), raw, offsets) {
+			t.Fatalf("%s: typedBits refused %d values", test.typ, len(test.values))
+		}
+		col := view(&v)
+		for i, pv := range test.values {
+			got := col.Value(i)
+			ok := got.Kind() == kind && !got.IsNull()
+			switch pv.Kind() {
+			case parquet.Boolean:
+				ok = ok && got.Boolean() == pv.Boolean() && col.Boolean(i) == pv.Boolean()
+			case parquet.Int32:
+				ok = ok && got.Int32() == pv.Int32() && col.Int32(i) == pv.Int32() && col.Uint32(i) == pv.Uint32()
+			case parquet.Int64:
+				ok = ok && got.Int64() == pv.Int64() && col.Int64(i) == pv.Int64() && col.Uint64(i) == pv.Uint64()
+			case parquet.Int96:
+				ok = ok && got.Int96() == Int96(pv.Int96()) && col.Int96(i) == Int96(pv.Int96())
+			case parquet.Float:
+				ok = ok && math.Float32bits(got.Float()) == math.Float32bits(pv.Float()) && math.Float32bits(col.Float(i)) == math.Float32bits(pv.Float())
+			case parquet.Double:
+				ok = ok && math.Float64bits(got.Double()) == math.Float64bits(pv.Double()) && math.Float64bits(col.Double(i)) == math.Float64bits(pv.Double())
+			case parquet.ByteArray, parquet.FixedLenByteArray:
+				b := col.Bytes(i)
+				ok = ok && bytes.Equal(got.Bytes(), pv.ByteArray()) && bytes.Equal(b, pv.ByteArray()) && b != nil &&
+					(len(b) == 0 || &b[0] == &raw[offsetOf(raw, b)])
+			}
+			if !ok {
+				t.Errorf("%s value %d (%v): read back %v", test.typ, i, pv, got)
+			}
+			if c := got.Clone(); !equalValue(c, got) {
+				t.Errorf("%s value %d: clone %v", test.typ, i, c)
+			}
+		}
+		if more := (columnValues{bits: make([]uint64, len(test.values)+9), kind: kind}); more.typedBits(test.typ.Length(), raw, offsets) {
+			t.Errorf("%s: typedBits read more values than the page holds", test.typ)
+		}
 	}
-	for i, pv := range values {
-		v := valueOf(&pv, false)
-		ok := v.Kind() == kindOf(pv.Kind()) && v.IsNull() == pv.IsNull()
-		switch pv.Kind() {
-		case parquet.Boolean:
-			ok = ok && v.Boolean() == pv.Boolean()
-		case parquet.Int32:
-			ok = ok && v.Int32() == pv.Int32() && v.Uint32() == pv.Uint32()
-		case parquet.Int64:
-			ok = ok && v.Int64() == pv.Int64() && v.Uint64() == pv.Uint64()
-		case parquet.Int96:
-			ok = ok && v.Int96() == Int96(pv.Int96())
-		case parquet.Float:
-			ok = ok && math.Float32bits(v.Float()) == math.Float32bits(pv.Float())
-		case parquet.Double:
-			ok = ok && math.Float64bits(v.Double()) == math.Float64bits(pv.Double())
-		case parquet.ByteArray, parquet.FixedLenByteArray:
-			ok = ok && bytes.Equal(v.Bytes(), pv.ByteArray()) && (len(v.Bytes()) == 0 || &v.Bytes()[0] == &pv.ByteArray()[0])
-		}
-		if k := pv.Kind(); k != parquet.ByteArray && k != parquet.FixedLenByteArray && k != parquet.Int96 && v.ptr != nil {
-			ok = false
-		}
-		if !ok {
-			t.Errorf("value %d (%v): read back %v", i, pv, v)
-		}
-		if c := v.Clone(); !equalValue(c, v) {
-			t.Errorf("value %d: clone %v", i, c)
+}
+
+// offsetOf returns the offset of b's first byte in raw, which holds it.
+func offsetOf(raw, b []byte) int {
+	return int(uintptr(unsafe.Pointer(&b[0])) - uintptr(unsafe.Pointer(&raw[0])))
+}
+
+// A null and an absent value read as such through a view, and their typed
+// accessors return zero values.
+func TestTypedNulls(t *testing.T) {
+	compact := columnValues{bits: []uint64{2<<32 | 1}, data: []byte("xyz"), kind: KindByteArray}
+	v := compact.expand([]byte{0, 1, 0}, make([]uint64, 3))
+	col := view(&v)
+	if !col.IsNull(0) || col.IsNull(1) || !col.IsNull(2) || col.Bytes(0) != nil || string(col.Bytes(1)) != "z" || !col.Value(2).IsNull() {
+		t.Fatalf("byte nulls: %v %v %v", col.Value(0), col.Value(1), col.Value(2))
+	}
+	compact = columnValues{bits: []uint64{7}, kind: KindInt64}
+	v = compact.expand([]byte{1, 0}, make([]uint64, 2))
+	col = view(&v)
+	if col.IsNull(0) || !col.IsNull(1) || col.Int64(0) != 7 || col.Int64(1) != 0 || !col.Value(1).IsNull() {
+		t.Fatal("numeric nulls")
+	}
+	absent := absentValues(2)
+	col = view(&absent)
+	if col.Present() || col.IsNull(1) || !col.Value(1).Absent() || col.Int64(1) != 0 || col.Bytes(1) != nil || col.Len() != 2 {
+		t.Fatal("absent values")
+	}
+	var zero ColumnView
+	if zero.Present() || zero.Len() != 0 || zero.Kind() != KindNone {
+		t.Fatal("zero view")
+	}
+}
+
+// A chunk kept open holds its dictionary's typed values as well as the
+// dictionary, and a dictionary-encoded page's bytes are the dictionary's.
+func TestHeldCountsTypedDictionary(t *testing.T) {
+	c := testChunk(parquet.ByteArrayType)
+	c.dict = parquet.ByteArrayType.NewDictionary(0, 2, parquet.ByteArrayType.NewValues([]byte("abcd"), []uint32{0, 2, 4}))
+	c.dictRead = true
+	dict, err := c.typedDictionary(c.dict)
+	must(t, err)
+	page := columnValues{bits: []uint64{dict.bits[1], dict.bits[0], dict.bits[1]}, data: dict.data, kind: KindByteArray}
+	cp := &columnPages{c: c, bytes: page.memory(c.dictValues)}
+	if cp.bytes != 3*8 {
+		t.Fatalf("a dictionary-encoded page holds %d bytes, want its bits alone", cp.bytes)
+	}
+	if want := 3*8 + c.dict.Page().Size() + 2*8; cp.held() != want {
+		t.Fatalf("held %d, want %d", cp.held(), want)
+	}
+}
+
+// FIXED_LEN_BYTE_ARRAY values are found by index, however many bytes a
+// page decodes to.
+func TestFixedWidthValuesByIndex(t *testing.T) {
+	raw := []byte("aaaabbbbcccc")
+	v := columnValues{bits: make([]uint64, 3), kind: KindFixedLenByteArray}
+	if !v.typedBits(4, raw, nil) || v.width != 4 || v.bits[2] != 2 {
+		t.Fatalf("typed %+v", v)
+	}
+	expanded := v.expand([]byte{1, 0, 1, 1}, make([]uint64, 4))
+	col := view(&expanded)
+	if string(col.Bytes(0)) != "aaaa" || col.Bytes(1) != nil || string(col.Bytes(3)) != "cccc" || col.Value(2).Kind() != KindFixedLenByteArray {
+		t.Fatalf("fixed-width values %q %q %q", col.Bytes(0), col.Bytes(2), col.Bytes(3))
+	}
+}
+
+// typedBits refuses values that do not hold exactly as many values as
+// rows: a byte value past the bytes, offsets that go back, a length that
+// is not that of n fixed-width values, and a kind it does not know. Sizes
+// are compared in 64 bits: an offset of 2 GiB or more, or a width times n
+// past 2^31, would wrap on a 32-bit platform.
+func TestTypedBitsRefusesWrongSizes(t *testing.T) {
+	refused := func(name string, kind Kind, n, size int, raw []byte, offsets []uint32) {
+		t.Helper()
+		v := columnValues{bits: make([]uint64, n), kind: kind}
+		if v.typedBits(size, raw, offsets) {
+			t.Errorf("%s: typedBits accepted %d %s values from %d bytes", name, n, kind, len(raw))
 		}
 	}
-	if math.Float32bits(valueOf(&values[12], false).Float()) != snan32 || math.Float64bits(valueOf(&values[15], false).Double()) != snan64 {
-		t.Error("a signalling NaN changed")
+	refused("an offset past the bytes", KindByteArray, 1, 0, []byte("ab"), []uint32{0, 3})
+	refused("an offset of 2 GiB", KindByteArray, 1, 0, []byte("ab"), []uint32{0, 1 << 31})
+	refused("decreasing offsets", KindByteArray, 2, 0, []byte("ab"), []uint32{0, 2, 1})
+	refused("too few offsets", KindByteArray, 2, 0, []byte("ab"), []uint32{0, 2})
+	refused("short Booleans", KindBoolean, 9, 0, []byte{0xff}, nil)
+	for _, test := range []struct {
+		kind  Kind
+		width int
+	}{
+		{KindInt32, 4}, {KindFloat, 4}, {KindInt64, 8}, {KindDouble, 8}, {KindInt96, 12}, {KindFixedLenByteArray, 5},
+	} {
+		for _, length := range []int{3*test.width - 1, 3*test.width + 1, 4 * test.width} {
+			refused(fmt.Sprintf("%d bytes", length), test.kind, 3, test.width, make([]byte, length), nil)
+		}
 	}
+	refused("a width of 0", KindFixedLenByteArray, 3, 0, nil, nil)
+	refused("a width times n of 2^32", KindFixedLenByteArray, 1<<12, 1<<20, nil, nil)
+	refused("an unknown kind", KindNone, 3, 4, make([]byte, 12), nil)
+	refused("an unknown kind", Kind(99), 3, 4, make([]byte, 12), nil)
+}
+
+// int32Record has an INT32 column plain, dictionary-encoded and optional.
+type int32Record struct {
+	Key   []byte `parquet:"key"`
+	Plain int32  `parquet:"plain"`
+	Dict  int32  `parquet:"dict,dict"`
+	Opt   *int32 `parquet:"opt,optional"`
+}
+
+// A negative INT32 reads as the same number through ColumnView.Int64 as
+// through Int32, and Uint64 as its two's complement in 64 bits, whether
+// the page is plain, dictionary-encoded or holds nulls: a sum of an INT32
+// column through Int64 is the column's sum.
+func TestInt32ThroughInt64(t *testing.T) {
+	numbers := []int32{-5, 7, math.MinInt32, math.MaxInt32, -1}
+	var records []int32Record
+	for i, n := range numbers {
+		r := int32Record{Key: []byte{'k', byte('0' + i)}, Plain: n, Dict: n}
+		if i != 1 {
+			r.Opt = &numbers[i]
+		}
+		records = append(records, r)
+	}
+	d := open(t, write(t, testutil.Dataset{Parts: []testutil.Part{{Rows: records}}}), OpenOptions{})
+	must(t, d.Scan(ctx, Query{Limit: 100, Columns: []string{"plain", "dict", "opt"}}, nil, func(b *Batch) error {
+		for c := range 3 {
+			col := b.Column(c)
+			for i := range b.Len() {
+				n := numbers[i]
+				if c == 2 && i == 1 {
+					n = 0 // a null
+				}
+				if col.Int32(i) != n || col.Uint32(i) != uint32(n) || col.Int64(i) != int64(n) || col.Uint64(i) != uint64(int64(n)) {
+					t.Errorf("column %d row %d: Int32 %d Uint32 %d Int64 %d Uint64 %d, want %d", c, i, col.Int32(i), col.Uint32(i), col.Int64(i), col.Uint64(i), n)
+				}
+				if v := col.Value(i); v.Int32() != n || v.Int64() != 0 {
+					t.Errorf("column %d row %d: value %v", c, i, v)
+				}
+			}
+		}
+		return nil
+	}))
 }
