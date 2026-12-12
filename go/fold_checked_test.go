@@ -89,3 +89,48 @@ func TestFoldRowsChecksOrderAcrossCheckedGroups(t *testing.T) {
 		t.Fatal("row group 1 not noted in order with row group 2")
 	}
 }
+
+// A read of one key page of a row group checks that page alone: a fold
+// over the group afterwards still reads the others, and refuses a fault
+// among them.
+func TestFoldRowsAfterReadingOnePage(t *testing.T) {
+	var keys []string
+	for i := range 300 {
+		keys = append(keys, fmt.Sprintf("k%04d", i))
+	}
+	keys[100], keys[101] = keys[101], keys[100]
+	dir := write(t, testutil.Dataset{Parts: []testutil.Part{{Rows: testutil.Rows(keys...), PageBytes: 256}}})
+	d := open(t, dir, OpenOptions{})
+	// Read the last key alone: its page, and no page before it.
+	rows, err := d.Rows(ctx, Query{Selection: Selection{Span: KeySpan([]byte(keys[299]))}, Limit: 1}, nil)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("the last key: %d rows, %v", len(rows), err)
+	}
+	if groups := len(d.r.parts[0].groups); groups != 1 {
+		t.Fatalf("%d row groups, want 1", groups)
+	}
+	if d.r.parts[0].groups[0].checked.Load()&groupKeysChecked != 0 {
+		t.Fatal("a read of one key page noted the row group's keys as checked")
+	}
+	_, err = FoldRows(ctx, d, []RowSpan{d.r.rowSpan(0, 300)}, sizeFold(nil), FoldOptions{CheckKeys: true}, nil)
+	if RefusalCodeOf(err) != CodeKeyOrder {
+		t.Fatalf("a fold over the row group: %v, want %s", err, CodeKeyOrder)
+	}
+}
+
+// A list index build decodes every key page but leaves the row groups'
+// first keys unchecked against their neighbors', so it records no row
+// group as checked.
+func TestBuildListIndexRecordsNoCheckedKeys(t *testing.T) {
+	d := open(t, foldFixture(t), OpenOptions{})
+	if _, err := d.BuildListIndex(ctx, ListIndexOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range d.r.parts {
+		for i, g := range p.groups {
+			if g.checked.Load() != 0 {
+				t.Fatalf("part %s row group %d: %b noted by a list index build", p.name, i, g.checked.Load())
+			}
+		}
+	}
+}

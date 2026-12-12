@@ -179,9 +179,9 @@ func (k *keyPages) selected() (first, last []byte) {
 func (k *keyPages) decode(i int) error {
 	// The run of checked pages goes on only from the page before i, and
 	// only once i passes every check.
-	from := i
+	run := i
 	if k.checkedTo > k.checkedFrom && k.checkedTo == i {
-		from = k.checkedFrom
+		run = k.checkedFrom
 	}
 	k.checkedFrom, k.checkedTo = 0, 0
 	c := k.chunk
@@ -226,8 +226,10 @@ func (k *keyPages) decode(i int) error {
 			return err
 		}
 	}
-	k.checkedFrom, k.checkedTo = from, i+1
-	if from == k.first && i == k.end-1 {
+	k.checkedFrom, k.checkedTo = run, i+1
+	// A list-index build's walker leaves the group's first key unchecked
+	// against its neighbors' (deferFirst), so it records nothing.
+	if run == k.first && i == k.end-1 && !k.deferFirst {
 		k.grp.checked.Or(groupKeysChecked)
 	}
 	return nil

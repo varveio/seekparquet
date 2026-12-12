@@ -219,8 +219,9 @@ const (
 	groupKeysChecked uint32 = 1 << iota
 	// groupOrderedNext is set once a scan stepped from the group's last
 	// selected row to the first of the group after it in dataset order
-	// (reader.adjacent) without error, which checks that the two are in
-	// key order (scan.next).
+	// (reader.adjacent) without error (scan.next), or a parallel scan's
+	// shards ended and began on those two rows and shardOrder compared
+	// their keys (noteShardOrder): the two are in key order.
 	groupOrderedNext
 )
 
