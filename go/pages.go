@@ -508,18 +508,18 @@ func (c *chunk) values(enc format.Encoding, data []byte, bits []uint64) (columnV
 		for i, index := range indexes {
 			bits[i] = entries.bits[index]
 		}
-		return columnValues{bits: bits, data: entries.data, kind: kind}, nil
+		return columnValues{bits: bits, data: entries.data, width: entries.width, kind: kind}, nil
 	}
 	decoded, err := c.decodeValues(enc, data, n)
 	if err != nil {
 		return columnValues{}, err
 	}
 	raw, offsets := decoded.Data()
-	bytes, ok := typedBits(kind, c.col.typ.Length(), raw, offsets, bits)
-	if !ok {
+	values := columnValues{bits: bits, kind: kind}
+	if !values.typedBits(c.col.typ.Length(), raw, offsets) {
 		return columnValues{}, c.corrupt(fmt.Errorf("the page does not hold its %d values", n))
 	}
-	return columnValues{bits: bits, data: bytes, kind: kind}, nil
+	return values, nil
 }
 
 // typedDictionary returns the values of the chunk's dictionary dict as
@@ -532,11 +532,9 @@ func (c *chunk) typedDictionary(dict parquet.Dictionary) (*columnValues, error) 
 	raw, offsets := entries.Data()
 	kind := kindOf(c.col.typ.Kind())
 	values := &columnValues{bits: make([]uint64, dict.Len()), kind: kind}
-	bytes, ok := typedBits(kind, c.col.typ.Length(), raw, offsets, values.bits)
-	if !ok {
+	if !values.typedBits(c.col.typ.Length(), raw, offsets) {
 		return nil, c.corrupt(fmt.Errorf("the dictionary does not hold its %d values", dict.Len()))
 	}
-	values.data = bytes
 	c.dictValues = values
 	return values, nil
 }
@@ -1524,10 +1522,7 @@ func (o *openChunks) leave(pages []*columnPages) {
 	size := int64(0)
 	for c, cp := range pages {
 		if cp != nil && !slices.Contains(pages[:c], cp) {
-			size += cp.bytes
-			if cp.c.dict != nil {
-				size += cp.c.dict.Page().Size()
-			}
+			size += cp.held()
 		}
 	}
 	if !holdFits(size, o.bytes, len(o.kept)) {
@@ -1555,6 +1550,19 @@ func allReach(pages []*columnPages, row int64) bool {
 		}
 	}
 	return true
+}
+
+// held is the memory a chunk kept open holds: its page's values, and its
+// dictionary with the dictionary's typed values.
+func (cp *columnPages) held() int64 {
+	size := cp.bytes
+	if cp.c.dict != nil {
+		size += cp.c.dict.Page().Size()
+	}
+	if d := cp.c.dictValues; d != nil {
+		size += int64(len(d.bits)) * 8 // its bytes are the dictionary's
+	}
+	return size
 }
 
 // openColumn opens the chunk of the named column in a physical row group,
@@ -1675,7 +1683,7 @@ func (cp *columnPages) load(row int64) error {
 			}
 			cp.values, cp.first = values, cp.locs[i].first
 			if cp.owned {
-				cp.bytes = values.memory()
+				cp.bytes = values.memory(c.dictValues)
 			}
 			continue
 		}
@@ -1706,7 +1714,7 @@ func (cp *columnPages) load(row int64) error {
 			}
 			cp.values, cp.first = values, cp.walked
 			if cp.owned {
-				cp.bytes = values.memory()
+				cp.bytes = values.memory(c.dictValues)
 			}
 		}
 		cp.walked += pageRows

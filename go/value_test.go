@@ -433,8 +433,7 @@ func TestTypedValues(t *testing.T) {
 		raw, offsets := page.Data()
 		kind := kindOf(test.typ.Kind())
 		v := columnValues{bits: make([]uint64, len(test.values)), kind: kind}
-		var ok bool
-		if v.data, ok = typedBits(kind, test.typ.Length(), raw, offsets, v.bits); !ok {
+		if !v.typedBits(test.typ.Length(), raw, offsets) {
 			t.Fatalf("%s: typedBits refused %d values", test.typ, len(test.values))
 		}
 		col := view(&v)
@@ -466,7 +465,7 @@ func TestTypedValues(t *testing.T) {
 				t.Errorf("%s value %d: clone %v", test.typ, i, c)
 			}
 		}
-		if _, ok := typedBits(kind, test.typ.Length(), raw, offsets, make([]uint64, len(test.values)+9)); ok {
+		if more := (columnValues{bits: make([]uint64, len(test.values)+9), kind: kind}); more.typedBits(test.typ.Length(), raw, offsets) {
 			t.Errorf("%s: typedBits read more values than the page holds", test.typ)
 		}
 	}
@@ -500,5 +499,38 @@ func TestTypedNulls(t *testing.T) {
 	var zero ColumnView
 	if zero.Present() || zero.Len() != 0 || zero.Kind() != KindNone {
 		t.Fatal("zero view")
+	}
+}
+
+// A chunk kept open holds its dictionary's typed values as well as the
+// dictionary, and a dictionary-encoded page's bytes are the dictionary's.
+func TestHeldCountsTypedDictionary(t *testing.T) {
+	c := testChunk(parquet.ByteArrayType)
+	c.dict = parquet.ByteArrayType.NewDictionary(0, 2, parquet.ByteArrayType.NewValues([]byte("abcd"), []uint32{0, 2, 4}))
+	c.dictRead = true
+	dict, err := c.typedDictionary(c.dict)
+	must(t, err)
+	page := columnValues{bits: []uint64{dict.bits[1], dict.bits[0], dict.bits[1]}, data: dict.data, kind: KindByteArray}
+	cp := &columnPages{c: c, bytes: page.memory(c.dictValues)}
+	if cp.bytes != 3*8 {
+		t.Fatalf("a dictionary-encoded page holds %d bytes, want its bits alone", cp.bytes)
+	}
+	if want := 3*8 + c.dict.Page().Size() + 2*8; cp.held() != want {
+		t.Fatalf("held %d, want %d", cp.held(), want)
+	}
+}
+
+// FIXED_LEN_BYTE_ARRAY values are found by index, however many bytes a
+// page decodes to.
+func TestFixedWidthValuesByIndex(t *testing.T) {
+	raw := []byte("aaaabbbbcccc")
+	v := columnValues{bits: make([]uint64, 3), kind: KindFixedLenByteArray}
+	if !v.typedBits(4, raw, nil) || v.width != 4 || v.bits[2] != 2 {
+		t.Fatalf("typed %+v", v)
+	}
+	expanded := v.expand([]byte{1, 0, 1, 1}, make([]uint64, 4))
+	col := view(&expanded)
+	if string(col.Bytes(0)) != "aaaa" || col.Bytes(1) != nil || string(col.Bytes(3)) != "cccc" || col.Value(2).Kind() != KindFixedLenByteArray {
+		t.Fatalf("fixed-width values %q %q %q", col.Bytes(0), col.Bytes(2), col.Bytes(3))
 	}
 }

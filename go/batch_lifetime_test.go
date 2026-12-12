@@ -83,7 +83,7 @@ func TestScanBatchesPoisonRetiredStorage(t *testing.T) {
 			var cursors []*Cursor
 			run := func(owning bool) {
 				current := map[int]page{}
-				borrowed := make([][][]parquet.Value, 4)
+				borrowed := make([][]columnValues, 4)
 				dictionaryBytes := make([][]byte, 0)
 				poisonedPages, poisonedChunks := 0, 0
 				retirePage := func(c int) {
@@ -91,12 +91,12 @@ func TestScanBatchesPoisonRetiredStorage(t *testing.T) {
 						return
 					}
 					for _, values := range borrowed[c] {
-						for i, v := range values {
+						for i := range values.bits {
 							// Dictionary byte aliases can be shared by future pages of the chunk.
-							if c == 1 && !v.IsNull() {
-								poisonBytes(v.ByteArray())
+							if c == 1 && !values.isNull(i) {
+								poisonBytes(values.bytesAt(values.bits[i]))
 							}
-							values[i] = parquet.Int64Value(-12345)
+							values.bits[i] = 0xbad0bad0bad0bad0
 						}
 					}
 					borrowed[c] = nil
@@ -127,12 +127,12 @@ func TestScanBatchesPoisonRetiredStorage(t *testing.T) {
 				if !owning {
 					must(t, plan.Scan(ctx, nil, func(b *Batch) error {
 						for c := range 4 {
-							v, _ := rawColumn(b, c)
+							v := b.values[c]
 							borrowed[c] = append(borrowed[c], v)
 							if c == 0 {
-								for _, value := range v {
-									if !value.IsNull() {
-										dictionaryBytes = append(dictionaryBytes, value.ByteArray())
+								for i := range v.bits {
+									if !v.isNull(i) {
+										dictionaryBytes = append(dictionaryBytes, v.bytesAt(v.bits[i]))
 									}
 								}
 							}
