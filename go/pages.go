@@ -572,9 +572,10 @@ func (c *chunk) dictionaryIndexes(data []byte, n int) (parquet.Dictionary, []int
 		return nil, nil, c.corrupt(errors.New("the page holds fewer dictionary indexes than values"))
 	}
 	indexes = indexes[:n]
+	size := dict.Len()
 	for _, i := range indexes {
-		if i < 0 || int(i) >= dict.Len() {
-			return nil, nil, c.corrupt(fmt.Errorf("dictionary index %d is outside the dictionary of %d values", i, dict.Len()))
+		if i < 0 || int(i) >= size {
+			return nil, nil, c.corrupt(fmt.Errorf("dictionary index %d is outside the dictionary of %d values", i, size))
 		}
 	}
 	return dict, indexes, nil
