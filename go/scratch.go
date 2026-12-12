@@ -3,8 +3,6 @@
 
 package seekparquet
 
-import "github.com/parquet-go/parquet-go"
-
 // pageScratch belongs to one projection slot in one request/Scan, or to the
 // key column of one Dataset.Scan or Plan.Scan call (scanScratch.keys), and
 // survives chunk changes; a worker of a parallel scan keeps it across the
@@ -15,7 +13,7 @@ import "github.com/parquet-go/parquet-go"
 //
 // Byte buffers follow PageBytes, plus header reads up to headerBytes (16 MiB,
 // bounded by MetadataMemory); indexed raw extents include both. Element
-// buffers follow PageValues. Both compact and optional expanded Values are
+// buffers follow PageValues. Both compact and optional expanded value bits are
 // retained at their high-water sizes until the call ends, along with codec state.
 // This transient memory is separate from retained indexes and multiplies with
 // active calls, not just the shards of any one plan.
@@ -23,7 +21,7 @@ type pageScratch struct {
 	raw, plain, levels, data []byte
 	indexes                  []int32
 	offsets                  []uint32
-	values, out              []parquet.Value
+	bits, out                []uint64
 	codec                    codecScratch
 }
 
@@ -34,16 +32,6 @@ type pageScratch struct {
 type scanScratch struct {
 	columns []pageScratch
 	keys    pageScratch
-}
-
-// release drops the values the scratch holds, which can point into a
-// chunk's dictionary, keeping its buffers: a shard that does not decode
-// into a slot then pins no earlier shard's dictionary.
-func (s *scanScratch) release() {
-	for i := range s.columns {
-		s.columns[i].clearValues()
-	}
-	s.keys.clearValues()
 }
 
 // project sizes the scratch for a projection of n columns, keeping the
@@ -89,11 +77,4 @@ func (s *pageScratch) local() *pageScratch {
 		return new(pageScratch)
 	}
 	return s
-}
-
-func (s *pageScratch) clearValues() {
-	if s != nil {
-		clear(s.values)
-		clear(s.out)
-	}
 }

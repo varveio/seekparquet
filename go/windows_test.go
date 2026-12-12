@@ -15,7 +15,6 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/parquet-go/parquet-go"
 	"github.com/varveio/seekparquet/go/internal/testutil"
 )
 
@@ -222,7 +221,7 @@ func TestWindowsHeaderAndDictionary(t *testing.T) {
 	// below are expected to be served from windows.
 	reads = st.SourceReads
 	var values []string
-	must(t, cp.read([]position{{groupRef{}, 0}, {groupRef{}, 1}, {groupRef{}, 2}}, func(_ int, v parquet.Value) { values = append(values, v.String()) }))
+	must(t, cp.read([]position{{groupRef{}, 0}, {groupRef{}, 1}, {groupRef{}, 2}}, func(_ int, v Value) { values = append(values, v.String()) }))
 	if st.SourceReads != reads || len(values) != 3 || values[0] != "red" || values[1] != "blue" || values[2] != "red" {
 		t.Fatalf("%v, %+v", values, st)
 	}

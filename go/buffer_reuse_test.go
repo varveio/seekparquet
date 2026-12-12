@@ -179,14 +179,14 @@ func TestBufferReusePoisonRetiredPages(t *testing.T) {
 				owning = append(owning, rows...)
 				poisonScratch(&scratch)
 				// No row in this retired page will be read again.
-				cp.values = nil
+				cp.values = columnValues{}
 			}
 			if cp.c.dict != nil {
 				for i := 0; i < cp.c.dict.Len(); i++ {
 					poisonBytes(cp.c.dict.Index(int32(i)).ByteArray())
 				}
 			}
-			sizes = append(sizes, cap(scratch.raw)+cap(scratch.plain)+cap(scratch.data)+cap(scratch.levels)+4*cap(scratch.indexes)+4*cap(scratch.offsets)+24*(cap(scratch.values)+cap(scratch.out)))
+			sizes = append(sizes, cap(scratch.raw)+cap(scratch.plain)+cap(scratch.data)+cap(scratch.levels)+4*cap(scratch.indexes)+4*cap(scratch.offsets)+8*(cap(scratch.bits)+cap(scratch.out)))
 		}
 		for i, r := range owning {
 			want := records[i]
@@ -224,11 +224,11 @@ func poisonScratch(s *pageScratch) {
 	for i := range s.offsets {
 		s.offsets[i] = 0xdeadbeef
 	}
-	for i := range s.values {
-		s.values[i] = parquet.Int64Value(-1)
+	for i := range s.bits {
+		s.bits[i] = ^uint64(0)
 	}
 	for i := range s.out {
-		s.out[i] = parquet.Int64Value(-1)
+		s.out[i] = ^uint64(0)
 	}
 }
 
@@ -317,7 +317,7 @@ func TestBufferReuseBooleanAndTails(t *testing.T) {
 	c := testChunk(parquet.BooleanType)
 	c.scratch = new(pageScratch)
 	for _, bit := range []byte{1, 0, 1, 0} {
-		got, err := c.values(format.RLE, booleanStream(34, bit), 17)
+		got, err := c.testValues(format.RLE, booleanStream(34, bit), 17)
 		must(t, err)
 		for _, v := range got {
 			if v.Boolean() != (bit == 1) {
@@ -328,16 +328,11 @@ func TestBufferReuseBooleanAndTails(t *testing.T) {
 	c = testChunk(parquet.ByteArrayType)
 	c.scratch = new(pageScratch)
 	payload := plainByteArray("long", "old", "dictionary", "pointers")
-	_, err := c.values(format.Plain, payload, 4)
+	_, err := c.testValues(format.Plain, payload, 4)
 	must(t, err)
-	_, err = c.values(format.Plain, plainByteArray("x"), 1)
+	_, err = c.testValues(format.Plain, plainByteArray("x"), 1)
 	must(t, err)
-	for _, v := range c.scratch.values[1:cap(c.scratch.values)] {
-		if !v.IsNull() {
-			t.Fatal("stale pointer tail")
-		}
-	}
-	_, err = c.values(format.Plain, nil, 0)
+	_, err = c.testValues(format.Plain, nil, 0)
 	must(t, err)
 	if cap(c.scratch.offsets) < 5 || cap(c.scratch.data) < len(payload) {
 		t.Fatal("shrinking page lost reusable capacity")
@@ -349,16 +344,15 @@ func TestBufferReuseBooleanAndTails(t *testing.T) {
 func TestBufferReusePageAllocations(t *testing.T) {
 	payload := plainByteArray("alpha", "beta", "gamma", "delta")
 	c := testChunk(parquet.ByteArrayType)
+	h := v1Page(4, payload)
 	cold := testing.AllocsPerRun(100, func() {
-		_, err := c.values(format.Plain, payload, 4)
-		if err != nil {
+		if _, err := c.decode(h, payload); err != nil {
 			panic(err)
 		}
 	})
 	c.scratch = new(pageScratch)
 	warm := testing.AllocsPerRun(100, func() {
-		_, err := c.values(format.Plain, payload, 4)
-		if err != nil {
+		if _, err := c.decode(h, payload); err != nil {
 			panic(err)
 		}
 	})
@@ -395,7 +389,7 @@ func TestDeltaByteArrayOutputAllocations(t *testing.T) {
 			// Headroom must not count toward the decoded PageBytes limit.
 			c.p.r.limits.PageBytes = int64(len(data))
 			check := func() {
-				values, err := c.values(format.DeltaByteArray, payload, n)
+				values, err := c.testValues(format.DeltaByteArray, payload, n)
 				must(t, err)
 				if len(values) != n {
 					t.Fatalf("got %d values, want %d", len(values), n)
@@ -409,7 +403,7 @@ func TestDeltaByteArrayOutputAllocations(t *testing.T) {
 			check() // warm the projected buffers before measuring repeated pages
 			perPage := allocated(func() {
 				for range pages {
-					_, err := c.values(format.DeltaByteArray, payload, n)
+					_, err := c.testValues(format.DeltaByteArray, payload, n)
 					must(t, err)
 				}
 			}) / pages
@@ -425,7 +419,7 @@ func TestDeltaByteArrayOutputAllocations(t *testing.T) {
 			}
 			check()
 			c.p.r.limits.PageBytes--
-			if _, err := c.values(format.DeltaByteArray, payload, n); !errors.Is(err, ErrLimitExceeded) {
+			if _, err := c.testValues(format.DeltaByteArray, payload, n); !errors.Is(err, ErrLimitExceeded) {
 				t.Fatalf("decoded size above PageBytes: %v", err)
 			}
 		})
@@ -443,10 +437,10 @@ func TestBufferReuseKeyPolicy(t *testing.T) {
 	}
 	first, err := cp.c.indexed(0, cp.locs[0])
 	must(t, err)
-	key := bytes.Clone(first[0].ByteArray())
+	key := bytes.Clone(first.bytesAt(first.bits[0]))
 	_, err = cp.c.indexed(1, cp.locs[1])
 	must(t, err)
-	if !bytes.Equal(first[0].ByteArray(), key) {
+	if !bytes.Equal(first.bytesAt(first.bits[0]), key) {
 		t.Fatal("retained key page overwritten")
 	}
 }
@@ -465,7 +459,7 @@ func TestBufferReuseSurplusDictionary(t *testing.T) {
 	var scratch pageScratch
 	cp, err := d.r.parts[0].openColumn(ctx, 0, "dict", new(ReadStats), &scratch)
 	must(t, err)
-	_, err = cp.c.values(format.Plain, plainByteArray("a larger live data page"), 1)
+	_, err = cp.c.testValues(format.Plain, plainByteArray("a larger live data page"), 1)
 	must(t, err)
 	if _, err = cp.c.dictionary(); RefusalCodeOf(err) != CodeInvalidParquet {
 		t.Fatalf("surplus dictionary: %v", err)
@@ -483,7 +477,7 @@ func TestBufferReuseEmptyDictionary(t *testing.T) {
 		}
 		c.dict = parquet.Int64Type.NewDictionary(1, 1, parquet.Int64Type.NewValues(make([]byte, 8), nil))
 		c.dictRead = true
-		values, err := c.values(format.RLEDictionary, []byte{0}, 0)
+		values, err := c.testValues(format.RLEDictionary, []byte{0}, 0)
 		must(t, err)
 		if len(values) != 0 || values == nil {
 			t.Fatal("missing non-nil empty dictionary output")

@@ -77,15 +77,15 @@ func TestSurplusValuesAreRefused(t *testing.T) {
 					if c.typ.Kind() == parquet.Boolean {
 						count = 9
 					}
-					_, err := chunk.values(c.enc, c.excess, count)
+					_, err := chunk.testValues(c.enc, c.excess, count)
 					must(t, err)
 				}
-				values, err := chunk.values(c.enc, c.exact, 3)
+				values, err := chunk.testValues(c.enc, c.exact, 3)
 				must(t, err)
 				if len(values) != 3 {
 					t.Fatalf("%d values", len(values))
 				}
-				if _, err := chunk.values(c.enc, c.excess, 3); RefusalCodeOf(err) != CodeInvalidParquet {
+				if _, err := chunk.testValues(c.enc, c.excess, 3); RefusalCodeOf(err) != CodeInvalidParquet {
 					t.Fatalf("a payload of 4 values decoded as 3: %v", err)
 				}
 				// Dictionaries use the allocating path, even during a reusable scan.
@@ -101,10 +101,10 @@ func TestSurplusValuesAreRefused(t *testing.T) {
 	// final one padded; one more byte is refused.
 	for n := 1; n <= 16; n++ {
 		size := (n + 7) / 8
-		if _, err := testChunk(parquet.BooleanType).values(format.Plain, bytes.Repeat([]byte{0xff}, size), n); err != nil {
+		if _, err := testChunk(parquet.BooleanType).testValues(format.Plain, bytes.Repeat([]byte{0xff}, size), n); err != nil {
 			t.Fatalf("%d Booleans in %d bytes: %v", n, size, err)
 		}
-		if _, err := testChunk(parquet.BooleanType).values(format.Plain, make([]byte, size+1), n); RefusalCodeOf(err) != CodeInvalidParquet {
+		if _, err := testChunk(parquet.BooleanType).testValues(format.Plain, make([]byte, size+1), n); RefusalCodeOf(err) != CodeInvalidParquet {
 			t.Fatalf("%d Booleans in %d bytes: %v", n, size+1, err)
 		}
 	}
@@ -137,7 +137,7 @@ func TestSurplusValuesInDataPages(t *testing.T) {
 	c := testChunk(parquet.Int64Type)
 	c.col.optional = true
 	c.scratch = new(pageScratch)
-	got, err := c.decode(page(3, optional(2)), optional(2))
+	got, err := c.testDecode(page(3, optional(2)), optional(2))
 	must(t, err)
 	if len(got) != 3 || !got[1].IsNull() || got[0].IsNull() || got[2].IsNull() {
 		t.Fatalf("got %v", got)
@@ -162,7 +162,7 @@ func TestSurplusRunValues(t *testing.T) {
 		"a run after the last value":      {1, 2, 0, 2, 0},
 		"two bit-packed groups":           {1, 5, 0, 0},
 	} {
-		if _, err := c.values(format.RLEDictionary, data, 1); RefusalCodeOf(err) != CodeInvalidParquet {
+		if _, err := c.testValues(format.RLEDictionary, data, 1); RefusalCodeOf(err) != CodeInvalidParquet {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -177,7 +177,7 @@ func TestSurplusRunValues(t *testing.T) {
 		if name == "no index, an empty run" {
 			n = 0
 		}
-		if v, err := c.values(format.RLEDictionary, data, n); err != nil || len(v) != n {
+		if v, err := c.testValues(format.RLEDictionary, data, n); err != nil || len(v) != n {
 			t.Errorf("%s: %d values, %v", name, len(v), err)
 		}
 	}
@@ -215,10 +215,10 @@ func TestFixedLengthDeltaIsExact(t *testing.T) {
 		return out
 	}
 	typ := parquet.FixedLenByteArrayType(4)
-	if v, err := testChunk(typ).values(format.DeltaByteArray, encode("abcd"), 1); err != nil || len(v) != 1 {
+	if v, err := testChunk(typ).testValues(format.DeltaByteArray, encode("abcd"), 1); err != nil || len(v) != 1 {
 		t.Fatalf("one value of four bytes: %d values, %v", len(v), err)
 	}
-	if _, err := testChunk(typ).values(format.DeltaByteArray, encode("abcde"), 1); RefusalCodeOf(err) != CodeInvalidParquet {
+	if _, err := testChunk(typ).testValues(format.DeltaByteArray, encode("abcde"), 1); RefusalCodeOf(err) != CodeInvalidParquet {
 		t.Fatalf("five bytes as one value of four: %v", err)
 	}
 }

@@ -37,9 +37,10 @@ type Limits struct {
 	// PageBytes bounds a page's compressed and uncompressed sizes, and the
 	// size of its decoded values' bytes, dictionary pages included. Default
 	// 64 MiB. It does not bound the memory of decoding a page: each decoded
-	// value page also holds a decoded value slot per value (24 bytes on 64-bit
-	// platforms), which PageMemory bounds. Key pages are decoded into their
-	// bytes with a 4-byte offset or dictionary index per key.
+	// value page also holds 8 bytes per value, and an optional column's 8
+	// more per row and a byte for its level, which PageMemory bounds. Key
+	// pages are decoded into their bytes with a 4-byte offset or dictionary
+	// index per key.
 	PageBytes int64
 	// PageValues bounds the number of values in one page or dictionary.
 	// Default 16,777,216. Each request retains projected data-page scratch
@@ -51,11 +52,12 @@ type Limits struct {
 	// PageMemory bounds the memory decoding one page holds, data and
 	// dictionary pages alike, key pages included, estimated from the page's
 	// header before anything is allocated for its values (pageMemory): 24
-	// bytes per decoded value slot (64-bit platforms), twice that
-	// for an optional column (its non-null values, then every row), plus
-	// the bytes its decoded values hold, at most PageBytes. A key page is
-	// estimated the same way, though it holds a 4-byte offset or index per
-	// key instead of a decoded value slot: the estimate is conservative for it.
+	// bytes per decoded value slot, twice that for an optional column (its
+	// non-null values, then every row), plus the bytes its decoded values
+	// hold, at most PageBytes. The estimate is conservative: a decoded
+	// value takes 8 bytes. A key page is estimated the same way, though it
+	// holds a 4-byte offset or index per key instead of a decoded value
+	// slot.
 	// A page over it fails with an error wrapping ErrLimitExceeded, naming
 	// PageMemory. It bounds one page's decoding, not a call's total memory
 	// or the high-water scratch a call retains.
@@ -219,10 +221,11 @@ func (l *Limits) headerBytes() int64 { return min(16<<20, l.MetadataMemory) }
 
 // The page memory estimate (Limits.PageMemory), in bytes, from a page header.
 const (
-	// valueBytes is the size of a parquet.Value on 64-bit platforms
-	// (unsafe.Sizeof, checked by a test): a page decodes to one per value.
+	// valueBytes is what the estimate counts for a decoded value: more than
+	// its 8 bytes of bits (columnValues), so that the estimate, and the
+	// default PageMemory, are conservative.
 	valueBytes = 24
-	// optionalValueSlices is the number of parquet.Value slices a page of an
+	// optionalValueSlices is the number of value slices a page of an
 	// optional column holds at once: its non-null values, then one per row.
 	optionalValueSlices = 2
 )
