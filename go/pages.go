@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"sync/atomic"
+	"unicode/utf8"
 	"unsafe"
 
 	"github.com/parquet-go/parquet-go"
@@ -151,6 +152,9 @@ type chunk struct {
 	first    int64
 	dict     parquet.Dictionary
 	dictRead bool
+	// dictASCII is 1 once the dictionary's bytes are found all ASCII, 2
+	// once found not to be, 0 before (asciiKeys).
+	dictASCII uint8
 	// walk is set on a scan's walker: its pages are the memo's recent one.
 	walk  bool
 	stats *ReadStats
@@ -630,6 +634,30 @@ func (p *pageKeys) key(i int) []byte {
 	}
 	from, to := p.offsets[j], p.offsets[j+1]
 	return p.data[from:to:to]
+}
+
+// ascii reports whether every byte the keys can refer to is ASCII, which
+// makes each key valid UTF-8 without decoding it. A page whose keys share
+// a dictionary answers for the whole dictionary. Offsets never decrease,
+// so the keys lie between the first and the last; bytes of data outside
+// them are not looked at.
+func (p *pageKeys) ascii() bool {
+	if len(p.offsets) == 0 {
+		return true
+	}
+	b := p.data[p.offsets[0]:p.offsets[len(p.offsets)-1]]
+	for len(b) >= 8 {
+		if binary.LittleEndian.Uint64(b)&0x8080808080808080 != 0 {
+			return false
+		}
+		b = b[8:]
+	}
+	for _, c := range b {
+		if c >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
 }
 
 // slice returns keys [from, to) as a pageKeys.

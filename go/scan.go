@@ -6,6 +6,7 @@ package seekparquet
 import (
 	"bytes"
 	"context"
+	"sort"
 )
 
 // scan is one request's forward walk over the key column in dataset
@@ -346,16 +347,26 @@ func (s *scan) keepGroupKey() {
 	}
 }
 
+// settle decodes the key page holding the current row when a list index
+// placed the scan there without decoding it (synthetic).
+func (s *scan) settle() error {
+	if !s.synthetic {
+		return nil
+	}
+	if err := s.syntheticPages(); err != nil {
+		return err
+	}
+	if _, err := s.kp.seekRow(s.row); err != nil {
+		return err
+	}
+	s.synthetic = false
+	return nil
+}
+
 // next moves to the row after the current one.
 func (s *scan) next() error {
-	if s.synthetic {
-		if err := s.syntheticPages(); err != nil {
-			return err
-		}
-		if _, err := s.kp.seekRow(s.row); err != nil {
-			return err
-		}
-		s.synthetic = false
+	if err := s.settle(); err != nil {
+		return err
 	}
 	key, row, ok, err := s.kp.advance()
 	for err == nil && !ok {
@@ -372,6 +383,49 @@ func (s *scan) next() error {
 		s.groupKey, s.groupStart = s.key, s.ordinal()
 	}
 	return nil
+}
+
+// onPage fills offsets with those of the current row and the rows after
+// it, all on its key page, and leaves the scan on the last, as that many
+// calls of next would. Where the upper bound falls among them, it fills
+// the offsets of the rows before it and exhausts the scan there. It
+// returns how many it filled. The scan must be settled and not exhausted,
+// and offsets must not be empty.
+func (s *scan) onPage(offsets []int64) int {
+	kp := s.kp
+	from, n := kp.next, len(offsets)
+	if s.end != nil && bytes.Compare(kp.page.key(from+n-1), s.end) >= 0 {
+		// Keys are ordered on a checked page, and the current one is below
+		// the bound: find the first row at or above it.
+		n = 1 + sort.Search(n-1, func(i int) bool { return bytes.Compare(kp.page.key(from+1+i), s.end) >= 0 })
+	}
+	offsets[0] = s.offset()
+	if s.r.key.Unique {
+		clear(offsets[1:n]) // a checked page of unique keys has no repeat
+	} else {
+		previous := s.key
+		for i := 1; i < n; i++ {
+			key := kp.page.key(from + i)
+			offsets[i] = 0
+			if bytes.Equal(key, previous) {
+				offsets[i] = offsets[i-1] + 1
+			}
+			previous = key
+		}
+	}
+	last := from + n - 1
+	if n < len(offsets) {
+		last++ // the first row at the upper bound
+	}
+	if last == from {
+		return n
+	}
+	kp.next = last
+	s.land(kp.page.key(last), kp.index.pages[kp.at].first+int64(last))
+	if s.key != nil && offsets[n-1] != offsets[0]+int64(n-1) {
+		s.groupKey, s.groupStart = s.key, s.ordinal()-offsets[n-1]
+	}
+	return n
 }
 
 // land makes key, at row of the current row group, the current row, or

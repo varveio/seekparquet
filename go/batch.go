@@ -105,7 +105,7 @@ var Stop = errors.New("seekparquet: stop the scan")
 // reentrant scans have independent borrowed storage. Source caching follows
 // the storage layer's policy.
 func (plan *Plan) Scan(ctx context.Context, st *ReadStats, fn func(*Batch) error) error {
-	return plan.scanBatches(ctx, st, keyReuse{}, fn)
+	return plan.scanBatches(ctx, st, keyReuse{}, nil, fn)
 }
 
 // keyReuse configures the batch walker's key pages for tests. The zero
@@ -120,7 +120,8 @@ type keyReuse struct {
 	retire func(*scan)
 }
 
-func (plan *Plan) scanBatches(ctx context.Context, st *ReadStats, kr keyReuse, fn func(*Batch) error) (err error) {
+// scanBatches is Scan, decoding into scratch when it is set.
+func (plan *Plan) scanBatches(ctx context.Context, st *ReadStats, kr keyReuse, scratch *scanScratch, fn func(*Batch) error) (err error) {
 	st, spare := takeStats(st)
 	defer dropStats(spare)
 	if fn == nil {
@@ -132,7 +133,7 @@ func (plan *Plan) scanBatches(ctx context.Context, st *ReadStats, kr keyReuse, f
 		return err
 	}
 	defer rctx.done(ctx, &err, st)
-	w := newBatcher(rctx, plan.columns, st, true)
+	w := newBatcher(rctx, plan.columns, st, true, scratch)
 	s := w.newScan(r, nil, kr)
 	s.plan = r.newReadPlan(rctx, plan.columns, plan.spans, 0)
 	for _, sp := range plan.spans {
@@ -181,7 +182,7 @@ func (r *reader) rangeBatches(ctx context.Context, q Query, st *ReadStats, kr ke
 	if r.rows == 0 || end != nil && from != nil && bytes.Compare(from, end) >= 0 {
 		return nil
 	}
-	w := newBatcher(ctx, q.Columns, st, false)
+	w := newBatcher(ctx, q.Columns, st, false, nil)
 	s := w.newScan(r, end, kr)
 	s.plan = r.newReadPlan(ctx, q.Columns, nil, q.Limit)
 	if err := s.start(from, exclusive, q.Cursor); err != nil {
@@ -213,18 +214,23 @@ type batcher struct {
 	st      *ReadStats
 	planned bool
 	b       Batch
-	scratch []pageScratch
-	keys    pageScratch
+	scratch *scanScratch
 	pages   []*columnPages
 	g       groupRef // the row group pages belong to
 	open    openChunks
 }
 
-func newBatcher(ctx context.Context, columns []string, st *ReadStats, planned bool) *batcher {
+// newBatcher returns a batcher decoding into scratch, or into scratch of
+// its own when that is nil.
+func newBatcher(ctx context.Context, columns []string, st *ReadStats, planned bool, scratch *scanScratch) *batcher {
+	if scratch == nil {
+		scratch = new(scanScratch)
+	}
+	scratch.project(len(columns))
 	return &batcher{
 		ctx: ctx, st: st, planned: planned,
 		b:       Batch{columns: slices.Clone(columns), values: make([][]parquet.Value, len(columns)), kinds: make([]Kind, len(columns))},
-		scratch: make([]pageScratch, len(columns)),
+		scratch: scratch,
 		pages:   make([]*columnPages, len(columns)),
 		g:       groupRef{-1, 0},
 	}
@@ -235,7 +241,7 @@ func newBatcher(ctx context.Context, columns []string, st *ReadStats, planned bo
 func (w *batcher) newScan(r *reader, end []byte, kr keyReuse) *scan {
 	s := r.newScan(w.ctx, end, w.st)
 	if !kr.off {
-		s.keyScratch, s.retire = &w.keys, kr.retire
+		s.keyScratch, s.retire = &w.scratch.keys, kr.retire
 	}
 	return s
 }
@@ -249,7 +255,7 @@ func (w *batcher) openColumns(p *part, physical int, owned bool) error {
 		return err
 	}
 	for c, name := range b.columns {
-		scratch := &w.scratch[c]
+		scratch := &w.scratch.columns[c]
 		if owned {
 			scratch = nil
 		}
@@ -296,6 +302,9 @@ func (w *batcher) walk(s *scan, n int64, fn func(*Batch) error) error {
 				}
 			}
 		}
+		if err := s.settle(); err != nil {
+			return err
+		}
 		// Load only the page containing the first row in each slot, then
 		// intersect their ends. None may move again until fn returns.
 		k := min(n, int64(s.kp.limit-s.kp.next))
@@ -312,19 +321,8 @@ func (w *batcher) walk(s *scan, n int64, fn func(*Batch) error) error {
 		first, from := s.row, s.kp.next
 		b.start = s.ordinal()
 		b.offsets = resize(b.offsets, int(k))
-		for i := range b.offsets {
-			b.offsets[i] = s.offset()
-			if i+1 < len(b.offsets) {
-				if err := s.next(); err != nil {
-					return err
-				}
-				if s.key == nil { // the next row is at the upper bound
-					k = int64(i + 1)
-					b.offsets = b.offsets[:k]
-					break
-				}
-			}
-		}
+		k = int64(s.onPage(b.offsets))
+		b.offsets = b.offsets[:k]
 		for c, cp := range w.pages {
 			if cp != nil {
 				at := first - cp.first

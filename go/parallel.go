@@ -18,9 +18,9 @@ import (
 // that finishes a shard takes the next one instead of waiting, so the
 // scan's tail is bounded by the slowest shard still running, not by a
 // fixed share of the work: Split cuts only at row groups, and one shard
-// can cost more than others. A shard costs a split boundary, a part
-// schema check and its own SeekParquet scan buffers,
-// released when it ends. A plan with
+// can cost more than others. A shard costs a split boundary and a part
+// schema check; a worker decodes every shard it takes into its own buffers
+// (scanScratch), kept until the scan ends. A plan with
 // fewer row groups has fewer shards. A var so that tests can vary it.
 var shardsPerWorker = 8
 
@@ -54,13 +54,15 @@ func (plan *Plan) ScanParallel(ctx context.Context, workers int, st *ReadStats, 
 		return invalidRequest("a worker count must not be negative")
 	}
 	err := plan.scanParallel(ctx, workers, st, true, func() shardScan {
+		scratch := new(scanScratch)
 		return func(ctx context.Context, shard *Plan, st *ReadStats, keys *shardKeys) error {
 			var failed error
-			err := shard.Scan(ctx, st, func(b *Batch) error {
+			err := shard.scanBatches(ctx, st, keyReuse{}, scratch, func(b *Batch) error {
 				keys.noteBatch(b)
 				failed = fn(b)
 				return failed
 			})
+			scratch.release()
 			if failed != nil {
 				return &shardCallbackError{failed}
 			}

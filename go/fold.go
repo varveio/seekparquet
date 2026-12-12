@@ -219,6 +219,9 @@ func foldPlan[T any](ctx context.Context, p *Plan, f *Fold[T], opt FoldOptions, 
 		mu.Unlock()
 		return w.scan
 	})
+	for _, w := range workers {
+		w.scratch = scanScratch{} // not kept while merging
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -259,6 +262,8 @@ type foldWorker[T any] struct {
 	// [cuts[k], cuts[k+1]) this worker has folded, nil before the first.
 	cuts []int64
 	accs []*T
+	// scratch is the storage every shard the worker scans decodes into.
+	scratch scanScratch
 	// keyed is a Batch of a scan that checks keys, as a ValueBatch.
 	keyed ValueBatch
 	// run is a batch's rows inside one segment, re-sliced from the batch.
@@ -283,7 +288,7 @@ func newFoldWorker[T any](p *Plan, f *Fold[T], cuts []int64, checkKeys bool) *fo
 func (w *foldWorker[T]) scan(ctx context.Context, shard *Plan, st *ReadStats, keys *shardKeys) error {
 	var failed, err error
 	if w.checkKeys {
-		err = shard.Scan(ctx, st, func(b *Batch) error {
+		err = shard.scanBatches(ctx, st, keyReuse{}, &w.scratch, func(b *Batch) error {
 			keys.noteBatch(b)
 			v := &w.keyed
 			v.start, v.n, v.values, v.kinds = b.start, b.Len(), b.values, b.kinds
@@ -291,13 +296,14 @@ func (w *foldWorker[T]) scan(ctx context.Context, shard *Plan, st *ReadStats, ke
 			return failed
 		})
 	} else {
-		err = shard.scanValues(ctx, st, func(b *ValueBatch) error {
+		err = shard.scanValues(ctx, st, &w.scratch, func(b *ValueBatch) error {
 			failed = w.fold(b)
 			return failed
 		})
 	}
 	w.keyed.values, w.keyed.kinds = nil, nil
 	clear(w.run.values)
+	w.scratch.release()
 
 	if failed != nil {
 		return &shardCallbackError{failed}

@@ -268,11 +268,12 @@ func (k *keyPages) decodePage(i int, meta *keyPage, hold bool) (pageKeys, error)
 func (c *chunk) checkKeyPage(i int, meta *keyPage, page pageKeys) error {
 	p := c.p
 	n := page.len()
+	checkUTF8 := p.utf8Key && !c.asciiKeys(&page)
 	var previous []byte
 	for j := range n {
 		key := page.key(j)
 		row := meta.first + int64(j)
-		if len(key) == 0 || p.utf8Key && !utf8.Valid(key) {
+		if len(key) == 0 || checkUTF8 && !utf8.Valid(key) {
 			e := refusePart(CodeInvalidKey, p.name, c.physical, "an empty key, or a STRING key that is not valid UTF-8")
 			e.Row = row
 			return e
@@ -286,6 +287,21 @@ func (c *chunk) checkKeyPage(i int, meta *keyPage, page pageKeys) error {
 		return refusePart(CodeInvalidPageIndex, p.name, c.physical, "key page %d holds a key outside its ColumnIndex bounds", i)
 	}
 	return nil
+}
+
+// asciiKeys is page.ascii, answered once for the chunk's dictionary,
+// which every page of dictionary indexes shares.
+func (c *chunk) asciiKeys(page *pageKeys) bool {
+	if page.indexes == nil {
+		return page.ascii()
+	}
+	if c.dictASCII == 0 {
+		c.dictASCII = 2
+		if page.ascii() {
+			c.dictASCII = 1
+		}
+	}
+	return c.dictASCII == 1
 }
 
 // checkPartBounds requires the selected keys of the page the walker holds

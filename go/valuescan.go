@@ -76,7 +76,10 @@ const maxValueBatch = len(absentValues)
 // without one is walked by its page headers from its start. A plan with
 // no columns yields batches of rows alone, at most 4,096 each and within
 // a row group, checking the parts holding them and reading nothing else.
-func (plan *Plan) scanValues(ctx context.Context, st *ReadStats, fn func(*ValueBatch) error) (err error) {
+//
+// It decodes into scratch when that is set, and otherwise into scratch of
+// its own.
+func (plan *Plan) scanValues(ctx context.Context, st *ReadStats, scratch *scanScratch, fn func(*ValueBatch) error) (err error) {
 	st, spare := takeStats(st)
 	defer dropStats(spare)
 	if fn == nil {
@@ -88,10 +91,14 @@ func (plan *Plan) scanValues(ctx context.Context, st *ReadStats, fn func(*ValueB
 		return err
 	}
 	defer rctx.done(ctx, &err, st)
+	if scratch == nil {
+		scratch = new(scanScratch)
+	}
+	scratch.project(len(plan.columns))
 	v := &valueScan{
 		ctx: rctx, st: st, r: r, columns: plan.columns,
 		b:       ValueBatch{ds: r.id, values: make([][]parquet.Value, len(plan.columns)), kinds: make([]Kind, len(plan.columns))},
-		scratch: make([]pageScratch, len(plan.columns)),
+		scratch: scratch.columns,
 		pages:   make([]*columnPages, len(plan.columns)),
 		g:       groupRef{-1, 0},
 		plan:    r.newReadPlan(rctx, plan.columns, plan.spans, 0),
