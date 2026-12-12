@@ -113,7 +113,7 @@ The estimates below come from [`Limits`](https://pkg.go.dev/github.com/varveio/s
 | Owning rows and values | Result cardinality × actual key/value sizes; use `Scan` to process borrowed batches |
 | Concurrent operations or shards | Sum their independent scratch, decoded pages, windows, and results |
 
-A decoded scalar slot is 24 bytes on 64-bit platforms; the optional-page estimate allows two slots per value
+The estimate counts 24 bytes per decoded value, which takes 8; the optional-page estimate allows two slots per value
 ([`Limits`](https://pkg.go.dev/github.com/varveio/seekparquet/go#Limits)). Use this as accounting guidance, not a total-heap formula.
 `PageMemory` does not bound an operation's high-water scratch, or the dataset's total memory.
 Bound admitted concurrency and owning result sizes in your application too.

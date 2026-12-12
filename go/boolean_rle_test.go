@@ -23,7 +23,7 @@ func TestBooleanRLEBoundaries(t *testing.T) {
 	for _, n := range []int{1, 2, 7, 8, 9, 15, 16, 17} {
 		for _, b := range []byte{0, 1} {
 			t.Run(fmt.Sprintf("%d/%d", n, b), func(t *testing.T) {
-				values, err := testChunk(parquet.BooleanType).values(format.RLE, booleanStream(byte(n<<1), b), n)
+				values, err := testChunk(parquet.BooleanType).testValues(format.RLE, booleanStream(byte(n<<1), b), n)
 				must(t, err)
 				for i, v := range values {
 					if v.Boolean() != (b == 1) {
@@ -35,7 +35,7 @@ func TestBooleanRLEBoundaries(t *testing.T) {
 	}
 	// Three true, two false, eight alternating packed bits, then nine true.
 	data := booleanStream(6, 1, 4, 0, 3, 0x55, 18, 1)
-	got, err := testChunk(parquet.BooleanType).values(format.RLE, data, 22)
+	got, err := testChunk(parquet.BooleanType).testValues(format.RLE, data, 22)
 	must(t, err)
 	for i, v := range got {
 		want := i < 3 || i >= 13 || (i >= 5 && (i-5)%2 == 0)
@@ -44,13 +44,13 @@ func TestBooleanRLEBoundaries(t *testing.T) {
 		}
 	}
 	// A final bit-packed group may contain seven padding bits.
-	_, err = testChunk(parquet.BooleanType).values(format.RLE, booleanStream(3, 0xff), 1)
+	_, err = testChunk(parquet.BooleanType).testValues(format.RLE, booleanStream(3, 0xff), 1)
 	must(t, err)
 }
 
 func TestBooleanRLEMalformedAndLimits(t *testing.T) {
 	for _, data := range [][]byte{nil, {1, 0, 0, 0}, booleanStream(0, 1), booleanStream(4), booleanStream(0x80), booleanStream(2, 1), booleanStream(6, 1), booleanStream(3, 1, 2, 1)} {
-		if _, err := testChunk(parquet.BooleanType).values(format.RLE, data, 2); RefusalCodeOf(err) != CodeInvalidParquet {
+		if _, err := testChunk(parquet.BooleanType).testValues(format.RLE, data, 2); RefusalCodeOf(err) != CodeInvalidParquet {
 			t.Fatalf("%x: %v", data, err)
 		}
 	}

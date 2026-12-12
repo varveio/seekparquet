@@ -359,7 +359,7 @@ func TestBufferReuseProjectionSlotAllocations(t *testing.T) {
 			t.Fatal("fixture needs many pages")
 		}
 		allocations := testing.AllocsPerRun(10, func() {
-			cp.values = nil
+			cp.values = columnValues{}
 			for _, loc := range cp.locs {
 				if err := cp.load(loc.first); err != nil {
 					panic(err)

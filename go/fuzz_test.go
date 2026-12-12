@@ -133,6 +133,6 @@ func FuzzPagePayload(f *testing.F) {
 	f.Fuzz(func(t *testing.T, enc, kind uint8, data []byte, n uint16) {
 		c := testChunk(types[int(kind)%len(types)])
 		c.p.r.limits = fuzzLimits.withDefaults()
-		_, _ = c.values(encodings[int(enc)%len(encodings)], data, int(n))
+		_, _ = c.testValues(encodings[int(enc)%len(encodings)], data, int(n))
 	})
 }

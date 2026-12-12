@@ -211,17 +211,17 @@ func (v *validator) walk(c *chunk, rows int64, visit func(i int, loc pageLoc, h 
 
 // page decodes the data page that walk found at loc, after its CRC when
 // it has one, and requires it to hold one value per row.
-func (c *chunk) page(loc pageLoc, h *format.PageHeader, n int64, raw []byte) ([]parquet.Value, error) {
+func (c *chunk) page(loc pageLoc, h *format.PageHeader, n int64, raw []byte) (columnValues, error) {
 	data, err := c.payload(h, loc.offset, n, raw)
 	if err != nil {
-		return nil, err
+		return columnValues{}, err
 	}
 	values, err := c.decode(h, data)
 	if err != nil {
-		return nil, err
+		return columnValues{}, err
 	}
-	if int64(len(values)) != loc.rows {
-		return nil, c.corrupt(fmt.Errorf("a page declares %d rows and holds %d values", loc.rows, len(values)))
+	if int64(values.len()) != loc.rows {
+		return columnValues{}, c.corrupt(fmt.Errorf("a page declares %d rows and holds %d values", loc.rows, values.len()))
 	}
 	return values, nil
 }
@@ -381,16 +381,16 @@ func (v *validator) walkKeys(lr *LevelReport, p *dataFile, key func(physical int
 			if err != nil {
 				return 0, err
 			}
-			for j, value := range values {
-				k, row := value.ByteArray(), loc.first+int64(j)
-				if value.IsNull() || len(k) == 0 || p.utf8Key && !utf8.Valid(k) {
+			for j, bits := range values.bits {
+				k, row := values.bytesAt(bits), loc.first+int64(j)
+				if values.isNull(j) || len(k) == 0 || p.utf8Key && !utf8.Valid(k) {
 					return 0, keyRefusal(p, physical, CodeInvalidKey, row, k, "an empty key, or a STRING key that is not valid UTF-8")
 				}
 				if err := key(physical, row, fileRows+row, k); err != nil {
 					return 0, err
 				}
 			}
-			lo, hi := values[0].ByteArray(), values[len(values)-1].ByteArray()
+			lo, hi := values.bytesAt(values.bits[0]), values.bytesAt(values.bits[values.len()-1])
 			if bytes.Compare(lo, index.pages[i].lo) < 0 || bytes.Compare(hi, index.pages[i].hi) > 0 {
 				return 0, keyRefusal(p, physical, CodeInvalidPageIndex, -1, nil, "key page %d holds a key outside its ColumnIndex bounds", i)
 			}
@@ -530,12 +530,12 @@ func (v *validator) column(lr *LevelReport, p *dataFile, physical int, l parquet
 				return 0, err
 			}
 			if h.Type == format.DataPageV2 {
-				if nulls := countNulls(decoded); nulls != int64(h.DataPageHeaderV2.V.NumNulls) {
+				if nulls := decoded.nulls(); nulls != int64(h.DataPageHeaderV2.V.NumNulls) {
 					return 0, bad("page %d holds %d nulls, its header declares %d", i, nulls, h.DataPageHeaderV2.V.NumNulls)
 				}
 			}
 			if columns != nil {
-				if err := checkValueIndexPage(columns, i, decoded); err != nil {
+				if err := checkValueIndexPage(columns, i, &decoded); err != nil {
 					return 0, bad("page %d: the ColumnIndex: %v", i, err)
 				}
 			}
@@ -672,7 +672,7 @@ func (c *chunk) leveled(h *format.PageHeader, payload []byte, maxRep, maxDef int
 			return 0, 0, c.corrupt(fmt.Errorf("the page holds %d nulls, its header declares %d", nulls, d.NumNulls))
 		}
 	}
-	if _, err := c.values(enc, data, present); err != nil {
+	if _, err := c.values(enc, data, make([]uint64, present)); err != nil {
 		return 0, 0, err
 	}
 	return int64(n), rows, nil
@@ -691,17 +691,6 @@ func (c *chunk) levelEncoding(e format.Encoding) error {
 		return c.corrupt(fmt.Errorf("levels encoded %s, which Parquet does not allow for levels", e))
 	}
 	return &UnsupportedError{Code: UnsupportedEncoding, Detail: "levels encoded " + e.String() + " in part " + c.p.name}
-}
-
-// countNulls returns the number of null values.
-func countNulls(values []parquet.Value) int64 {
-	nulls := int64(0)
-	for _, value := range values {
-		if value.IsNull() {
-			nulls++
-		}
-	}
-	return nulls
 }
 
 // levelsOf decodes n levels of at most max from an RLE/bit-packed hybrid
@@ -731,12 +720,12 @@ func levelsOf(src []byte, n, max int) ([]byte, error) {
 // of page i of a column that is neither nested nor repeated: a page marked
 // null holds only nulls, and a null count, when the index has them, is
 // exact.
-func checkValueIndexPage(columns *format.ColumnIndex, i int, values []parquet.Value) error {
+func checkValueIndexPage(columns *format.ColumnIndex, i int, values *columnValues) error {
 	if i >= len(columns.NullPages) {
 		return errors.New("it lists fewer pages than the chunk holds")
 	}
-	nulls := countNulls(values)
-	if columns.NullPages[i] && nulls != int64(len(values)) {
+	nulls := values.nulls()
+	if columns.NullPages[i] && nulls != int64(values.len()) {
 		return errors.New("a page marked null holds values")
 	}
 	if len(columns.NullCounts) != 0 && (i >= len(columns.NullCounts) || columns.NullCounts[i] != nulls) {

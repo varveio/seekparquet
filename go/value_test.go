@@ -8,6 +8,7 @@ import (
 	"math"
 	"reflect"
 	"testing"
+	"unsafe"
 
 	"github.com/parquet-go/parquet-go"
 	"github.com/parquet-go/parquet-go/deprecated"
@@ -403,56 +404,101 @@ func TestColumnsConvertedTypeExact(t *testing.T) {
 	}
 }
 
-// TestValueRepresentation pins what bitsOf relies on in parquet-go: a
-// value's first word is the pointer to its bytes (nil for a numeric kind),
-// and Uint64 returns its bits, for every kind: a Value made from a
-// parquet-go value reads back what parquet-go's own accessor for its kind
-// returns, signaling NaNs, negative zeros, INT96 and empty bytes included.
-func TestValueRepresentation(t *testing.T) {
-	if f, ok := reflect.TypeOf(parquet.Value{}).FieldByName("ptr"); !ok || f.Offset != 0 || f.Type.Kind() != reflect.Pointer {
-		t.Fatalf("parquet.Value's first word is not its byte pointer: %+v", f)
-	}
+// TestTypedValues pins what typedBits relies on in parquet-go: the layout
+// of a page's encoding.Values for every physical type. Values decoded
+// through it read back what parquet-go's own accessor for their kind
+// returns, signaling NaNs, negative zeros, INT96 and empty bytes included,
+// and a byte value borrows the page's bytes.
+func TestTypedValues(t *testing.T) {
 	snan32, snan64 := uint32(0x7f800001), uint64(0x7ff0000000000001)
-	values := []parquet.Value{
-		{}, parquet.BooleanValue(false), parquet.BooleanValue(true),
-		parquet.Int32Value(0), parquet.Int32Value(-1), parquet.Int32Value(math.MinInt32), parquet.Int32Value(math.MaxInt32),
-		parquet.Int64Value(math.MinInt64), parquet.Int64Value(-1), parquet.Int64Value(math.MaxInt64),
-		parquet.Int96Value(deprecated.Int96{1, 0xffffffff, 0x80000000}), parquet.Int96Value(deprecated.Int96{}),
-		parquet.FloatValue(math.Float32frombits(snan32)), parquet.FloatValue(float32(math.Copysign(0, -1))), parquet.FloatValue(float32(math.Inf(-1))),
-		parquet.DoubleValue(math.Float64frombits(snan64)), parquet.DoubleValue(math.Copysign(0, -1)), parquet.DoubleValue(math.NaN()),
-		parquet.ByteArrayValue(nil), parquet.ByteArrayValue([]byte{}), parquet.ByteArrayValue([]byte{0, 0xff}),
-		parquet.FixedLenByteArrayValue([]byte{1, 2, 3}),
+	for _, test := range []struct {
+		typ    parquet.Type
+		values []parquet.Value
+	}{
+		{parquet.BooleanType, []parquet.Value{parquet.BooleanValue(false), parquet.BooleanValue(true), parquet.BooleanValue(true), parquet.BooleanValue(false),
+			parquet.BooleanValue(true), parquet.BooleanValue(false), parquet.BooleanValue(false), parquet.BooleanValue(true), parquet.BooleanValue(true)}},
+		{parquet.Int32Type, []parquet.Value{parquet.Int32Value(0), parquet.Int32Value(-1), parquet.Int32Value(math.MinInt32), parquet.Int32Value(math.MaxInt32)}},
+		{parquet.Int64Type, []parquet.Value{parquet.Int64Value(math.MinInt64), parquet.Int64Value(-1), parquet.Int64Value(math.MaxInt64)}},
+		{parquet.Int96Type, []parquet.Value{parquet.Int96Value(deprecated.Int96{1, 0xffffffff, 0x80000000}), parquet.Int96Value(deprecated.Int96{})}},
+		{parquet.FloatType, []parquet.Value{parquet.FloatValue(math.Float32frombits(snan32)), parquet.FloatValue(float32(math.Copysign(0, -1))), parquet.FloatValue(float32(math.Inf(-1)))}},
+		{parquet.DoubleType, []parquet.Value{parquet.DoubleValue(math.Float64frombits(snan64)), parquet.DoubleValue(math.Copysign(0, -1)), parquet.DoubleValue(math.NaN())}},
+		{parquet.ByteArrayType, []parquet.Value{parquet.ByteArrayValue(nil), parquet.ByteArrayValue([]byte{0, 0xff}), parquet.ByteArrayValue([]byte{}), parquet.ByteArrayValue([]byte("abc"))}},
+		{parquet.FixedLenByteArrayType(3), []parquet.Value{parquet.FixedLenByteArrayValue([]byte{1, 2, 3}), parquet.FixedLenByteArrayValue([]byte{0, 0, 0})}},
+	} {
+		buf := test.typ.NewColumnBuffer(0, len(test.values))
+		if _, err := buf.WriteValues(test.values); err != nil {
+			t.Fatal(err)
+		}
+		page := buf.Page().Data()
+		raw, offsets := page.Data()
+		kind := kindOf(test.typ.Kind())
+		v := columnValues{bits: make([]uint64, len(test.values)), kind: kind}
+		var ok bool
+		if v.data, ok = typedBits(kind, test.typ.Length(), raw, offsets, v.bits); !ok {
+			t.Fatalf("%s: typedBits refused %d values", test.typ, len(test.values))
+		}
+		col := view(&v)
+		for i, pv := range test.values {
+			got := col.Value(i)
+			ok := got.Kind() == kind && !got.IsNull()
+			switch pv.Kind() {
+			case parquet.Boolean:
+				ok = ok && got.Boolean() == pv.Boolean() && col.Boolean(i) == pv.Boolean()
+			case parquet.Int32:
+				ok = ok && got.Int32() == pv.Int32() && col.Int32(i) == pv.Int32() && col.Uint32(i) == pv.Uint32()
+			case parquet.Int64:
+				ok = ok && got.Int64() == pv.Int64() && col.Int64(i) == pv.Int64() && col.Uint64(i) == pv.Uint64()
+			case parquet.Int96:
+				ok = ok && got.Int96() == Int96(pv.Int96()) && col.Int96(i) == Int96(pv.Int96())
+			case parquet.Float:
+				ok = ok && math.Float32bits(got.Float()) == math.Float32bits(pv.Float()) && math.Float32bits(col.Float(i)) == math.Float32bits(pv.Float())
+			case parquet.Double:
+				ok = ok && math.Float64bits(got.Double()) == math.Float64bits(pv.Double()) && math.Float64bits(col.Double(i)) == math.Float64bits(pv.Double())
+			case parquet.ByteArray, parquet.FixedLenByteArray:
+				b := col.Bytes(i)
+				ok = ok && bytes.Equal(got.Bytes(), pv.ByteArray()) && bytes.Equal(b, pv.ByteArray()) && b != nil &&
+					(len(b) == 0 || &b[0] == &raw[offsetOf(raw, b)])
+			}
+			if !ok {
+				t.Errorf("%s value %d (%v): read back %v", test.typ, i, pv, got)
+			}
+			if c := got.Clone(); !equalValue(c, got) {
+				t.Errorf("%s value %d: clone %v", test.typ, i, c)
+			}
+		}
+		if _, ok := typedBits(kind, test.typ.Length(), raw, offsets, make([]uint64, len(test.values)+9)); ok {
+			t.Errorf("%s: typedBits read more values than the page holds", test.typ)
+		}
 	}
-	for i, pv := range values {
-		v := valueOf(&pv, false)
-		ok := v.Kind() == kindOf(pv.Kind()) && v.IsNull() == pv.IsNull()
-		switch pv.Kind() {
-		case parquet.Boolean:
-			ok = ok && v.Boolean() == pv.Boolean()
-		case parquet.Int32:
-			ok = ok && v.Int32() == pv.Int32() && v.Uint32() == pv.Uint32()
-		case parquet.Int64:
-			ok = ok && v.Int64() == pv.Int64() && v.Uint64() == pv.Uint64()
-		case parquet.Int96:
-			ok = ok && v.Int96() == Int96(pv.Int96())
-		case parquet.Float:
-			ok = ok && math.Float32bits(v.Float()) == math.Float32bits(pv.Float())
-		case parquet.Double:
-			ok = ok && math.Float64bits(v.Double()) == math.Float64bits(pv.Double())
-		case parquet.ByteArray, parquet.FixedLenByteArray:
-			ok = ok && bytes.Equal(v.Bytes(), pv.ByteArray()) && (len(v.Bytes()) == 0 || &v.Bytes()[0] == &pv.ByteArray()[0])
-		}
-		if k := pv.Kind(); k != parquet.ByteArray && k != parquet.FixedLenByteArray && k != parquet.Int96 && v.ptr != nil {
-			ok = false
-		}
-		if !ok {
-			t.Errorf("value %d (%v): read back %v", i, pv, v)
-		}
-		if c := v.Clone(); !equalValue(c, v) {
-			t.Errorf("value %d: clone %v", i, c)
-		}
+}
+
+// offsetOf returns the offset of b's first byte in raw, which holds it.
+func offsetOf(raw, b []byte) int {
+	return int(uintptr(unsafe.Pointer(&b[0])) - uintptr(unsafe.Pointer(&raw[0])))
+}
+
+// A null and an absent value read as such through a view, and their typed
+// accessors return zero values.
+func TestTypedNulls(t *testing.T) {
+	compact := columnValues{bits: []uint64{2<<32 | 1}, data: []byte("xyz"), kind: KindByteArray}
+	v := compact.expand([]byte{0, 1, 0}, make([]uint64, 3))
+	col := view(&v)
+	if !col.IsNull(0) || col.IsNull(1) || !col.IsNull(2) || col.Bytes(0) != nil || string(col.Bytes(1)) != "z" || !col.Value(2).IsNull() {
+		t.Fatalf("byte nulls: %v %v %v", col.Value(0), col.Value(1), col.Value(2))
 	}
-	if math.Float32bits(valueOf(&values[12], false).Float()) != snan32 || math.Float64bits(valueOf(&values[15], false).Double()) != snan64 {
-		t.Error("a signaling NaN changed")
+	compact = columnValues{bits: []uint64{7}, kind: KindInt64}
+	v = compact.expand([]byte{1, 0}, make([]uint64, 2))
+	col = view(&v)
+	if col.IsNull(0) || !col.IsNull(1) || col.Int64(0) != 7 || col.Int64(1) != 0 || !col.Value(1).IsNull() {
+		t.Fatal("numeric nulls")
+	}
+	absent := absentValues(2)
+	col = view(&absent)
+	if col.Present() || col.IsNull(1) || !col.Value(1).Absent() || col.Int64(1) != 0 || col.Bytes(1) != nil || col.Len() != 2 {
+		t.Fatal("absent values")
+	}
+	var zero ColumnView
+	if zero.Present() || zero.Len() != 0 || zero.Kind() != KindNone {
+		t.Fatal("zero view")
 	}
 }
