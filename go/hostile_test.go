@@ -414,12 +414,12 @@ func TestEncodedCountsAreChecked(t *testing.T) {
 		"index range":  cat([]byte{1}, uvarint(10<<1), []byte{1}),
 	} {
 		t.Run("dictionary "+name, func(t *testing.T) {
-			if _, err := c.values(format.RLEDictionary, data, 10); RefusalCodeOf(err) != CodeInvalidParquet {
+			if _, err := c.testValues(format.RLEDictionary, data, 10); RefusalCodeOf(err) != CodeInvalidParquet {
 				t.Fatalf("got %v", err)
 			}
 		})
 	}
-	if v, err := c.values(format.RLEDictionary, cat([]byte{1}, uvarint(10<<1), []byte{0}), 10); err != nil || len(v) != 10 {
+	if v, err := c.testValues(format.RLEDictionary, cat([]byte{1}, uvarint(10<<1), []byte{0}), 10); err != nil || len(v) != 10 {
 		t.Fatalf("a valid run: %d values, %v", len(v), err)
 	}
 }

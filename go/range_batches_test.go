@@ -48,8 +48,8 @@ func collectRangeBatches(t *testing.T, d *Dataset, rng Query, ordinal func(key [
 		}
 		object = b
 		for c := range rng.Columns {
-			if values, ok := rawColumn(b, c); ok && (len(values) != b.Len() || cap(values) != len(values)) {
-				t.Fatalf("column %d: len %d cap %d, batch %d", c, len(values), cap(values), b.Len())
+			if v := b.values[c]; v.kind != KindNone && (v.len() != b.Len() || cap(v.bits) != len(v.bits) || v.levels != nil && cap(v.levels) != len(v.levels)) {
+				t.Fatalf("column %d: len %d cap %d, batch %d", c, v.len(), cap(v.bits), b.Len())
 			}
 		}
 		for i := 0; i < b.Len(); i++ {

@@ -335,7 +335,7 @@ class BatchScanTest {
                 assertEquals(List.of(2, 1), sizes.subList(0, 2), columns.toString());
                 assertEquals(9, sizes.stream().mapToInt(Integer::intValue).sum());
                 // A gap inside one page of every projected column and of the keys (rows 0..2 share a page of 7, 5
-                // and 3 rows): rows 0 and 2 are one page's neighbours but still two batches.
+                // and 3 rows): rows 0 and 2 are one page's neighbors but still two batches.
                 Plan inPage = Reads.plan(d, List.of(
                         Reads.builder().start(Bytes.utf8(key(0))).end(Bytes.utf8(key(1))).limit(1).build(),
                         Reads.builder().start(Bytes.utf8(key(2))).end(Bytes.utf8(key(3))).limit(1).build()), columns);

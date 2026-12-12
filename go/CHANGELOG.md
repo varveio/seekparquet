@@ -5,6 +5,37 @@ versioning; while it is v0, minor versions may change the API.
 
 ## Unreleased
 
+### Changed
+
+- Value pages decode into typed storage instead of a parquet-go value per row: a 64-bit word per row (a
+  number's bits, or where a byte value lies in the page's or dictionary's bytes), the definition levels of a
+  page with nulls, and the bytes. The API is unchanged, and so is what reads return. A decoded value takes 8
+  bytes instead of 24; the `PageMemory` estimate still counts 24, so it is now conservative and refuses the
+  same pages as before. A chunk a read keeps open for a later entry of its file also counts its dictionary's
+  decoded values against the memory such chunks may hold. One result the documentation leaves unspecified
+  changes: `ColumnView.Int64` and `Uint64` on an INT32 column read its number sign-extended on every page, as
+  they did on plain pages, where on dictionary-encoded pages they read its 32 bits zero-extended. On the
+  generated listing of `BenchmarkScanBatchesLongKeys`, a fold of one column over every row of an open dataset
+  goes from 11.9 to 4.2 ns per row on one worker.
+
+- `FoldRows` with `CheckKeys` decodes no key page when earlier reads of the `Dataset` checked every key of the
+  rows it folds. A `Dataset` now records, per row group, that a read checked all of its selected keys, and that
+  a read found its last key in order with the next row group's first (CHECK-2). It records nothing of a failed
+  check and uses no index memory. On the generated listing of `BenchmarkScanBatchesLongKeys`, a fold of one
+  column over every row of an open dataset goes from 60 to 12 ns per row on one worker.
+
+- A read of a manifest in which some entry lacks key bounds checks a sliced entry whose rows lie on one key
+  page against the key pages around it (CHECK-2), as any other page. Before, such an entry with key bounds of
+  its own was not checked against its neighbors, though bounds order it only with entries that have them
+  (PART-4).
+
+- Faster batch scans of the key column. `Plan.Scan`, `Dataset.Scan`, `Plan.ScanParallel` and `FoldRows` with
+  `CheckKeys` hand out a key page's rows together instead of stepping through them one at a time, and a key
+  page whose bytes are all ASCII is accepted as UTF-8 (KEY-6) without checking each key. A worker of
+  `ScanParallel` or `FoldRows` keeps its decoding buffers from one shard to the next. On the generated
+  4,000,000-key listing of `BenchmarkScanBatchesLongKeys`, one worker: a keys-only scan 61 to 52 ns per row,
+  a scan of three columns 102 to 84, and a fold of one column checking keys 71 to 60.
+
 ## v0.4.0 (2026-12-03)
 
 Changes since `go/v0.3.0`. The first release that writes draft revision 2: from this tag on, draft revision 2
@@ -222,7 +253,7 @@ no longer edited in place ([VER-2](../spec/format-1.md#ver-2)).
 ### Fixed
 
 - Malformed pages that were read wrongly, or crashed the process, are `invalid_parquet`: a non-Boolean page
-  labelled RLE; a PLAIN `BYTE_ARRAY` value overrunning its page; an RLE or bit-packed run whose value does not
+  labeled RLE; a PLAIN `BYTE_ARRAY` value overrunning its page; an RLE or bit-packed run whose value does not
   fit its width, or that holds more values than the page; a definition level above 1; unchecked V2
   repetition-level bytes, `REQUIRED` definition-level bytes or `num_nulls`; a chunk without an OffsetIndex
   holding a page of no rows or past its row group; delta lengths that do not cover exactly their bytes; a

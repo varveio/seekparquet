@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"sync"
-
-	"github.com/parquet-go/parquet-go"
 )
 
 // Fold is a caller's reduction of rows into a T.
@@ -103,7 +101,9 @@ type FoldOptions struct {
 	// CheckKeys requests that every selected key is checked, including
 	// the order across shards, also in spans the budget refused. Without
 	// it, a span over a part no read has checked is FoldUnknown, and an
-	// exact result does not certify the keys of its rows.
+	// exact result does not certify the keys of its rows. Keys that
+	// earlier reads of the Dataset checked, in row groups they found in
+	// order, are not read again (CHECK-2).
 	CheckKeys bool
 }
 
@@ -209,6 +209,7 @@ func FoldRows[T any](ctx context.Context, d *Dataset, spans []RowSpan, f Fold[T]
 // returned, the workers' accumulators of a segment are merged into its
 // first, and each input merges the segments it holds.
 func foldPlan[T any](ctx context.Context, p *Plan, f *Fold[T], opt FoldOptions, st *ReadStats) ([]T, error) {
+	opt.CheckKeys = opt.CheckKeys && !p.keysChecked()
 	cuts := p.inputCuts()
 	var mu sync.Mutex
 	var workers []*foldWorker[T]
@@ -219,6 +220,9 @@ func foldPlan[T any](ctx context.Context, p *Plan, f *Fold[T], opt FoldOptions, 
 		mu.Unlock()
 		return w.scan
 	})
+	for _, w := range workers {
+		w.scratch = scanScratch{} // not kept while merging
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -259,6 +263,8 @@ type foldWorker[T any] struct {
 	// [cuts[k], cuts[k+1]) this worker has folded, nil before the first.
 	cuts []int64
 	accs []*T
+	// scratch is the storage every shard the worker scans decodes into.
+	scratch scanScratch
 	// keyed is a Batch of a scan that checks keys, as a ValueBatch.
 	keyed ValueBatch
 	// run is a batch's rows inside one segment, re-sliced from the batch.
@@ -273,7 +279,7 @@ func newFoldWorker[T any](p *Plan, f *Fold[T], cuts []int64, checkKeys bool) *fo
 		cuts:      cuts,
 		accs:      make([]*T, len(cuts)),
 		keyed:     ValueBatch{ds: p.r.id},
-		run:       ValueBatch{values: make([][]parquet.Value, len(p.columns)), kinds: make([]Kind, len(p.columns))},
+		run:       ValueBatch{values: make([]columnValues, len(p.columns))},
 	}
 }
 
@@ -283,26 +289,42 @@ func newFoldWorker[T any](p *Plan, f *Fold[T], cuts []int64, checkKeys bool) *fo
 func (w *foldWorker[T]) scan(ctx context.Context, shard *Plan, st *ReadStats, keys *shardKeys) error {
 	var failed, err error
 	if w.checkKeys {
-		err = shard.Scan(ctx, st, func(b *Batch) error {
+		err = shard.scanBatches(ctx, st, keyReuse{}, &w.scratch, func(b *Batch) error {
 			keys.noteBatch(b)
 			v := &w.keyed
-			v.start, v.n, v.values, v.kinds = b.start, b.Len(), b.values, b.kinds
+			v.start, v.n, v.values = b.start, b.Len(), b.values
 			failed = w.fold(v)
 			return failed
 		})
 	} else {
-		err = shard.scanValues(ctx, st, func(b *ValueBatch) error {
+		err = shard.scanValues(ctx, st, &w.scratch, func(b *ValueBatch) error {
 			failed = w.fold(b)
 			return failed
 		})
 	}
-	w.keyed.values, w.keyed.kinds = nil, nil
+	w.keyed.values = nil
 	clear(w.run.values)
 
 	if failed != nil {
 		return &shardCallbackError{failed}
 	}
 	return err
+}
+
+// keysChecked reports whether earlier reads checked every key of the
+// plan's rows and their order (reader.keysChecked), so that a read
+// checking them need not decode them again (CHECK-2). It reads nothing.
+func (plan *Plan) keysChecked() bool {
+	n := len(plan.spans)
+	if n == 0 || plan.spans[0].start >= plan.spans[n-1].end {
+		return false
+	}
+	for _, sp := range plan.spans {
+		if !sp.ordinal {
+			return false
+		}
+	}
+	return plan.r.keysChecked(plan.spans[0].start, plan.spans[n-1].end-1)
 }
 
 // fold hands Add the rows of b, one run per segment of admitted spans
@@ -337,17 +359,13 @@ func (w *foldWorker[T]) acc(k int) *T {
 	return w.accs[k]
 }
 
-// clip sets the run to rows [lo, hi) of b. It re-slices b's present
-// columns and copies no value.
+// clip sets the run to rows [lo, hi) of b. It re-slices b's columns and
+// copies no value.
 func (w *foldWorker[T]) clip(b *ValueBatch, lo, hi int) {
 	r := &w.run
 	r.ds, r.start, r.n = b.ds, b.start+int64(lo), hi-lo
-	copy(r.kinds, b.kinds)
-	for c, values := range b.values {
-		r.values[c] = nil
-		if b.kinds[c] != KindNone {
-			r.values[c] = values[lo:hi:hi]
-		}
+	for c := range b.values {
+		r.values[c] = b.values[c].slice(lo, hi)
 	}
 }
 

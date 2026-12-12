@@ -157,7 +157,7 @@ No case. API recommendation (expose extensions unchanged): outside the runner pr
 
 - Evidence: 15 positive, 0 negative.
 - Generated: `list/part-extensions` (3), `open/valid-dataset` (3), `range/part-extensions` (9)
-- Note: partial: ignoring unknown namespaces, members and reserved values is covered; disabling an unusable recognised accelerator has no case, since this draft defines no accelerator (an obligation of each future accelerator document).
+- Note: partial: ignoring unknown namespaces, members and reserved values is covered; disabling an unusable recognized accelerator has no case, since this draft defines no accelerator (an obligation of each future accelerator document).
 
 ## EXT-4
 
@@ -510,7 +510,7 @@ No case. process rule for the specification itself: not testable.
 ## Known gaps
 
 - FILE-2: partial: PARE magics and encryption declared in FileMetaData are covered; no fixture has encrypted column metadata (ColumnChunk crypto_metadata), and no fixture is a real encrypted file
-- EXT-3: partial: ignoring unknown namespaces, members and reserved values is covered; disabling an unusable recognised accelerator has no case, since this draft defines no accelerator (an obligation of each future accelerator document)
+- EXT-3: partial: ignoring unknown namespaces, members and reserved values is covered; disabling an unusable recognized accelerator has no case, since this draft defines no accelerator (an obligation of each future accelerator document)
 - CHECK-5: partial: corrupt data is covered; that a reader's resource limit (for example its manifest nesting depth) is not a refusal has no shared case, since limits are each implementation's own
 - CHECK-3: gap: permission for earlier checks; the harness accepts early refusals but no case targets it
 - CHECK-4: gap: needs the planned indexed-access suite (a reader must not certify rows it skipped)

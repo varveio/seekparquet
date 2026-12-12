@@ -43,6 +43,11 @@ type keyPages struct {
 	// manifest orders the bounds of parts (PART-4), so the log, which
 	// would hold a record for every such part of a page, keeps none.
 	unlogged bool
+	// Pages checkedFrom to checkedTo-1 are the run of pages this walker
+	// decoded and checked one after another, each ordered with the one
+	// before it; empty when checkedTo is not above checkedFrom. A run of
+	// every selected page checks the group's keys (groupKeysChecked).
+	checkedFrom, checkedTo int
 	// reuse, when set, is called before a page is decoded into the
 	// chunk's scratch, overwriting the page before it.
 	reuse func()
@@ -85,7 +90,7 @@ func (r *reader) loadKeyPages(ctx context.Context, g groupRef, log *pageLog, st 
 		c.memo = log.pageMemo()
 	}
 	first, end := index.selected(grp)
-	unlogged := p.sliced && len(p.groups) == 1 && end-first == 1 && p.minKey != nil && p.maxKey != nil
+	unlogged := r.bounded && p.sliced && len(p.groups) == 1 && end-first == 1
 	return &keyPages{r: r, part: p, g: g, grp: grp, index: index, chunk: c, first: first, end: end, at: -1, log: log, unlogged: unlogged}, nil
 }
 
@@ -144,7 +149,10 @@ func (k *keyPages) rewind() { k.before(0) }
 
 // before moves to before page i without decoding anything: the next seek
 // decodes page i, or the first page of the selected rows when that is later.
-func (k *keyPages) before(i int) { k.page, k.at, k.next, k.limit = pageKeys{}, i-1, 0, 0 }
+func (k *keyPages) before(i int) {
+	k.page, k.at, k.next, k.limit = pageKeys{}, i-1, 0, 0
+	k.checkedFrom, k.checkedTo = 0, 0
+}
 
 // selected returns the first and last keys of the rows the part selects of
 // the page the walker holds.
@@ -169,6 +177,13 @@ func (k *keyPages) selected() (first, last []byte) {
 // The page's own checks, and those of every part's ends on it, were made
 // when it was decoded.
 func (k *keyPages) decode(i int) error {
+	// The run of checked pages goes on only from the page before i, and
+	// only once i passes every check.
+	run := i
+	if k.checkedTo > k.checkedFrom && k.checkedTo == i {
+		run = k.checkedFrom
+	}
+	k.checkedFrom, k.checkedTo = 0, 0
 	c := k.chunk
 	if err := c.ctx.Err(); err != nil {
 		return err
@@ -207,7 +222,15 @@ func (k *keyPages) decode(i int) error {
 		}
 	}
 	if i == k.first && !k.deferFirst {
-		return k.r.noteFirst(k.g, first)
+		if err := k.r.noteFirst(k.g, first); err != nil {
+			return err
+		}
+	}
+	k.checkedFrom, k.checkedTo = run, i+1
+	// A list-index build's walker leaves the group's first key unchecked
+	// against its neighbors' (deferFirst), so it records nothing.
+	if run == k.first && i == k.end-1 && !k.deferFirst {
+		k.grp.checked.Or(groupKeysChecked)
 	}
 	return nil
 }
@@ -268,11 +291,12 @@ func (k *keyPages) decodePage(i int, meta *keyPage, hold bool) (pageKeys, error)
 func (c *chunk) checkKeyPage(i int, meta *keyPage, page pageKeys) error {
 	p := c.p
 	n := page.len()
+	checkUTF8 := p.utf8Key && !c.asciiKeys(&page)
 	var previous []byte
 	for j := range n {
 		key := page.key(j)
 		row := meta.first + int64(j)
-		if len(key) == 0 || p.utf8Key && !utf8.Valid(key) {
+		if len(key) == 0 || checkUTF8 && !utf8.Valid(key) {
 			e := refusePart(CodeInvalidKey, p.name, c.physical, "an empty key, or a STRING key that is not valid UTF-8")
 			e.Row = row
 			return e
@@ -286,6 +310,21 @@ func (c *chunk) checkKeyPage(i int, meta *keyPage, page pageKeys) error {
 		return refusePart(CodeInvalidPageIndex, p.name, c.physical, "key page %d holds a key outside its ColumnIndex bounds", i)
 	}
 	return nil
+}
+
+// asciiKeys is page.ascii, answered once for the chunk's dictionary,
+// which every page of dictionary indexes shares.
+func (c *chunk) asciiKeys(page *pageKeys) bool {
+	if page.indexes == nil {
+		return page.ascii()
+	}
+	if c.dictASCII == 0 {
+		c.dictASCII = 2
+		if page.ascii() {
+			c.dictASCII = 1
+		}
+	}
+	return c.dictASCII == 1
 }
 
 // checkPartBounds requires the selected keys of the page the walker holds
