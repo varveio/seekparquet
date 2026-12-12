@@ -104,10 +104,10 @@ func oracle(t *testing.T, dir string, meta Metadata, column string) ([]oracleRow
 		// The entry selects the file's rows FirstRow to FirstRow+Rows-1.
 		fileRow := int64(0)
 		for g, rg := range f.RowGroups() {
-			keys := columnValues(t, rg.ColumnChunks()[keyLeaf.ColumnIndex])
+			keys := chunkValues(t, rg.ColumnChunks()[keyLeaf.ColumnIndex])
 			var values []parquet.Value
 			if hasValue {
-				values = columnValues(t, rg.ColumnChunks()[valueLeaf.ColumnIndex])
+				values = chunkValues(t, rg.ColumnChunks()[valueLeaf.ColumnIndex])
 				m := f.Metadata().RowGroups[g].Columns[valueLeaf.ColumnIndex].MetaData
 				start := m.DataPageOffset
 				if m.DictionaryPageOffset != 0 {
@@ -148,7 +148,7 @@ func projectedMatches(d *Dataset, n, served int64) bool {
 	return n >= served
 }
 
-func columnValues(t *testing.T, chunk parquet.ColumnChunk) []parquet.Value {
+func chunkValues(t *testing.T, chunk parquet.ColumnChunk) []parquet.Value {
 	t.Helper()
 	pages := chunk.Pages()
 	defer pages.Close()

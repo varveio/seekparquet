@@ -152,6 +152,8 @@ type chunk struct {
 	first    int64
 	dict     parquet.Dictionary
 	dictRead bool
+	// dictValues are dict's values as columnValues (typedDictionary).
+	dictValues *columnValues
 	// dictASCII is 1 once the dictionary's bytes are found all ASCII, 2
 	// once found not to be, 0 before (asciiKeys).
 	dictASCII uint8
@@ -316,10 +318,10 @@ func dataRows(h *format.PageHeader) (int64, bool) {
 
 // indexed decodes page i, which loc locates, after requiring its header to
 // begin exactly one data page that fills loc and holds loc's rows (RG-3).
-func (c *chunk) indexed(i int, loc pageLoc) ([]parquet.Value, error) {
+func (c *chunk) indexed(i int, loc pageLoc) (columnValues, error) {
 	h, data, err := c.indexedPage(i, loc)
 	if err != nil {
-		return nil, err
+		return columnValues{}, err
 	}
 	return c.decode(h, data)
 }
@@ -430,17 +432,19 @@ func (c *chunk) pageData(h *format.PageHeader, payload []byte) (n int, enc forma
 
 // decode decodes a data page: one value per row, null where the
 // definition level is zero.
-func (c *chunk) decode(h *format.PageHeader, payload []byte) (_ []parquet.Value, err error) {
+func (c *chunk) decode(h *format.PageHeader, payload []byte) (_ columnValues, err error) {
 	defer c.recoverPage(&err)
 	n, enc, levels, data, nulls, err := c.pageData(h, payload)
 	if err != nil {
-		return nil, err
+		return columnValues{}, err
 	}
+	s := c.scratch.local()
 	if !c.col.optional {
 		if nulls > 0 {
-			return nil, c.corrupt(fmt.Errorf("a page of a REQUIRED column declares %d nulls", nulls))
+			return columnValues{}, c.corrupt(fmt.Errorf("a page of a REQUIRED column declares %d nulls", nulls))
 		}
-		values, err := c.values(enc, data, n)
+		s.bits = resize(s.bits, n)
+		values, err := c.values(enc, data, s.bits)
 		if err == nil {
 			*c.pages++
 		}
@@ -450,19 +454,18 @@ func (c *chunk) decode(h *format.PageHeader, payload []byte) (_ []parquet.Value,
 	// then decoded into this request's level buffer; a level above the
 	// column's maximum of 1 is refused, not counted.
 	if err := checkRuns(levels, n, 1); err != nil {
-		return nil, c.corrupt(fmt.Errorf("definition levels: %w", err))
+		return columnValues{}, c.corrupt(fmt.Errorf("definition levels: %w", err))
 	}
-	s := c.scratch.local()
 	s.levels = resize(s.levels, n+8)
 	defined, err := (&rle.Encoding{BitWidth: 1}).DecodeLevels(s.levels[:0:n+8], levels)
 	s.levels = decodedBuffer(s.levels, defined)
 	if err != nil || len(defined) < n {
-		return nil, c.corrupt(errors.New("the page holds fewer definition levels than values"))
+		return columnValues{}, c.corrupt(errors.New("the page holds fewer definition levels than values"))
 	}
-	defined = defined[:n]
+	defined = defined[:n:n]
 	for _, level := range defined {
 		if level > 1 {
-			return nil, c.corrupt(fmt.Errorf("definition levels: a level of %d is above the column's maximum 1", level))
+			return columnValues{}, c.corrupt(fmt.Errorf("definition levels: a level of %d is above the column's maximum 1", level))
 		}
 	}
 	present := 0
@@ -470,53 +473,70 @@ func (c *chunk) decode(h *format.PageHeader, payload []byte) (_ []parquet.Value,
 		present += int(level)
 	}
 	if nulls >= 0 && nulls != n-present {
-		return nil, c.corrupt(fmt.Errorf("the page declares %d nulls, its definition levels hold %d", nulls, n-present))
+		return columnValues{}, c.corrupt(fmt.Errorf("the page declares %d nulls, its definition levels hold %d", nulls, n-present))
 	}
-	values, err := c.values(enc, data, present)
+	s.bits = resize(s.bits, present)
+	values, err := c.values(enc, data, s.bits)
 	if err != nil {
-		return nil, err
+		return columnValues{}, err
 	}
 	*c.pages++
-	s.out = resize(s.out, n)
-	out := s.out
-	for i, j := 0, 0; i < n; i++ {
-		if defined[i] == 0 {
-			out[i] = parquet.Value{}.Level(0, 0, c.col.index)
-			continue
-		}
-		out[i] = values[j].Level(0, 1, c.col.index)
-		j++
+	if present == n {
+		return values, nil
 	}
-	return out, nil
+	s.out = resize(s.out, n)
+	return values.expand(defined, s.out), nil
 }
 
-// values decodes the n non-null values of a page, encoded with enc.
-func (c *chunk) values(enc format.Encoding, data []byte, n int) ([]parquet.Value, error) {
+// values decodes the len(bits) non-null values of a page, encoded with
+// enc, into bits.
+func (c *chunk) values(enc format.Encoding, data []byte, bits []uint64) (columnValues, error) {
+	n := len(bits)
 	// A reused decompression buffer can be longer than this page: no decoder
 	// may reach past the page into a previous page's bytes.
 	data = data[:len(data):len(data)]
-	s := c.scratch.local()
-	// Drop pointers into the previous page/dictionary, including a long page's
-	// unused tail, before decoding a smaller page or another chunk.
-	s.clearValues()
-	s.values = resize(s.values, n)
-	out := s.values
+	kind := kindOf(c.col.typ.Kind())
 	if enc == format.PlainDictionary || enc == format.RLEDictionary {
 		dict, indexes, err := c.dictionaryIndexes(data, n)
 		if err != nil {
-			return nil, err
+			return columnValues{}, err
 		}
-		dict.Lookup(indexes, out)
-		return out, nil
+		entries, err := c.typedDictionary(dict)
+		if err != nil {
+			return columnValues{}, err
+		}
+		for i, index := range indexes {
+			bits[i] = entries.bits[index]
+		}
+		return columnValues{bits: bits, data: entries.data, width: entries.width, kind: kind}, nil
 	}
 	decoded, err := c.decodeValues(enc, data, n)
 	if err != nil {
-		return nil, err
+		return columnValues{}, err
 	}
-	if read, _ := c.col.typ.NewPage(c.col.index, n, decoded).Values().ReadValues(out); read != n {
-		return nil, c.corrupt(fmt.Errorf("the page holds %d of its %d values", read, n))
+	raw, offsets := decoded.Data()
+	values := columnValues{bits: bits, kind: kind}
+	if !values.typedBits(c.col.typ.Length(), raw, offsets) {
+		return columnValues{}, c.corrupt(fmt.Errorf("the page does not hold its %d values", n))
 	}
-	return out, nil
+	return values, nil
+}
+
+// typedDictionary returns the values of the chunk's dictionary dict as
+// columnValues, made on first use and kept with the chunk.
+func (c *chunk) typedDictionary(dict parquet.Dictionary) (*columnValues, error) {
+	if c.dictValues != nil {
+		return c.dictValues, nil
+	}
+	entries := dict.Page().Data()
+	raw, offsets := entries.Data()
+	kind := kindOf(c.col.typ.Kind())
+	values := &columnValues{bits: make([]uint64, dict.Len()), kind: kind}
+	if !values.typedBits(c.col.typ.Length(), raw, offsets) {
+		return nil, c.corrupt(fmt.Errorf("the dictionary does not hold its %d values", dict.Len()))
+	}
+	c.dictValues = values
+	return values, nil
 }
 
 // dictionaryIndexes returns the chunk's dictionary and the n dictionary
@@ -550,9 +570,10 @@ func (c *chunk) dictionaryIndexes(data []byte, n int) (parquet.Dictionary, []int
 		return nil, nil, c.corrupt(errors.New("the page holds fewer dictionary indexes than values"))
 	}
 	indexes = indexes[:n]
+	size := dict.Len()
 	for _, i := range indexes {
-		if i < 0 || int(i) >= dict.Len() {
-			return nil, nil, c.corrupt(fmt.Errorf("dictionary index %d is outside the dictionary of %d values", i, dict.Len()))
+		if i < 0 || int(i) >= size {
+			return nil, nil, c.corrupt(fmt.Errorf("dictionary index %d is outside the dictionary of %d values", i, size))
 		}
 	}
 	return dict, indexes, nil
@@ -871,7 +892,7 @@ func (c *chunk) readDictionary() (parquet.Dictionary, error) {
 }
 
 // pageMemory estimates, from a page header alone, the memory decoding the
-// page holds (Limits.PageMemory): valueBytes for each value's parquet.Value,
+// page holds (Limits.PageMemory): valueBytes for each value,
 // optionalValueSlices times that for an optional column, and the bytes its
 // decoded values hold: their fixed width, or for byte arrays the page's
 // uncompressed size (PLAIN and DELTA_LENGTH_BYTE_ARRAY values, and
@@ -1419,7 +1440,7 @@ type columnPages struct {
 	locs []pageLoc
 	rows int64 // the row group's row count
 	// values are the page decoded last, holding rows from first on.
-	values []parquet.Value
+	values columnValues
 	first  int64
 	// off and walked are the walk's position: the offset of the next page
 	// header, and the first row of that page.
@@ -1501,10 +1522,7 @@ func (o *openChunks) leave(pages []*columnPages) {
 	size := int64(0)
 	for c, cp := range pages {
 		if cp != nil && !slices.Contains(pages[:c], cp) {
-			size += cp.bytes
-			if cp.c.dict != nil {
-				size += cp.c.dict.Page().Size()
-			}
+			size += cp.held()
 		}
 	}
 	if !holdFits(size, o.bytes, len(o.kept)) {
@@ -1534,14 +1552,15 @@ func allReach(pages []*columnPages, row int64) bool {
 	return true
 }
 
-// pageValueBytes is the memory the decoded values of a page take, their
-// bytes included.
-func pageValueBytes(values []parquet.Value) int64 {
-	size := int64(len(values)) * valueBytes
-	for i := range values {
-		if k := values[i].Kind(); k == parquet.ByteArray || k == parquet.FixedLenByteArray {
-			size += int64(len(values[i].ByteArray()))
-		}
+// held is the memory a chunk kept open holds: its page's values, and its
+// dictionary with the dictionary's typed values.
+func (cp *columnPages) held() int64 {
+	size := cp.bytes
+	if cp.c.dict != nil {
+		size += cp.c.dict.Page().Size()
+	}
+	if d := cp.c.dictValues; d != nil {
+		size += int64(len(d.bits)) * 8 // its bytes are the dictionary's
 	}
 	return size
 }
@@ -1632,12 +1651,12 @@ func (cp *columnPages) pages(from, to int64) (first, last int) {
 // read hands the selected rows to emit in order. selected is non-empty,
 // ascending, after every row of an earlier call, and confined to this
 // physical row group.
-func (cp *columnPages) read(selected []position, emit func(int, parquet.Value)) error {
+func (cp *columnPages) read(selected []position, emit func(int, Value)) error {
 	for i, pos := range selected {
 		if err := cp.load(pos.row); err != nil {
 			return err
 		}
-		emit(i, cp.values[pos.row-cp.first])
+		emit(i, cp.values.value(int(pos.row-cp.first)))
 	}
 	return nil
 }
@@ -1647,7 +1666,7 @@ func (cp *columnPages) read(selected []position, emit func(int, parquet.Value)) 
 // separate lets a batch borrow several columns' pages simultaneously.
 func (cp *columnPages) load(row int64) error {
 	c := cp.c
-	for row < cp.first || row >= cp.first+int64(len(cp.values)) {
+	for row < cp.first || row >= cp.first+int64(cp.values.len()) {
 		if err := c.ctx.Err(); err != nil {
 			return err
 		}
@@ -1664,7 +1683,7 @@ func (cp *columnPages) load(row int64) error {
 			}
 			cp.values, cp.first = values, cp.locs[i].first
 			if cp.owned {
-				cp.bytes = pageValueBytes(values)
+				cp.bytes = values.memory(c.dictValues)
 			}
 			continue
 		}
@@ -1690,12 +1709,12 @@ func (cp *columnPages) load(row int64) error {
 			if err != nil {
 				return err
 			}
-			if int64(len(values)) != pageRows {
-				return c.corrupt(fmt.Errorf("a page declares %d rows and holds %d", pageRows, len(values)))
+			if int64(values.len()) != pageRows {
+				return c.corrupt(fmt.Errorf("a page declares %d rows and holds %d", pageRows, values.len()))
 			}
 			cp.values, cp.first = values, cp.walked
 			if cp.owned {
-				cp.bytes = pageValueBytes(values)
+				cp.bytes = values.memory(c.dictValues)
 			}
 		}
 		cp.walked += pageRows

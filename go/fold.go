@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"sync"
-
-	"github.com/parquet-go/parquet-go"
 )
 
 // Fold is a caller's reduction of rows into a T.
@@ -281,7 +279,7 @@ func newFoldWorker[T any](p *Plan, f *Fold[T], cuts []int64, checkKeys bool) *fo
 		cuts:      cuts,
 		accs:      make([]*T, len(cuts)),
 		keyed:     ValueBatch{ds: p.r.id},
-		run:       ValueBatch{values: make([][]parquet.Value, len(p.columns)), kinds: make([]Kind, len(p.columns))},
+		run:       ValueBatch{values: make([]columnValues, len(p.columns))},
 	}
 }
 
@@ -294,7 +292,7 @@ func (w *foldWorker[T]) scan(ctx context.Context, shard *Plan, st *ReadStats, ke
 		err = shard.scanBatches(ctx, st, keyReuse{}, &w.scratch, func(b *Batch) error {
 			keys.noteBatch(b)
 			v := &w.keyed
-			v.start, v.n, v.values, v.kinds = b.start, b.Len(), b.values, b.kinds
+			v.start, v.n, v.values = b.start, b.Len(), b.values
 			failed = w.fold(v)
 			return failed
 		})
@@ -304,9 +302,8 @@ func (w *foldWorker[T]) scan(ctx context.Context, shard *Plan, st *ReadStats, ke
 			return failed
 		})
 	}
-	w.keyed.values, w.keyed.kinds = nil, nil
+	w.keyed.values = nil
 	clear(w.run.values)
-	w.scratch.release()
 
 	if failed != nil {
 		return &shardCallbackError{failed}
@@ -362,17 +359,13 @@ func (w *foldWorker[T]) acc(k int) *T {
 	return w.accs[k]
 }
 
-// clip sets the run to rows [lo, hi) of b. It re-slices b's present
-// columns and copies no value.
+// clip sets the run to rows [lo, hi) of b. It re-slices b's columns and
+// copies no value.
 func (w *foldWorker[T]) clip(b *ValueBatch, lo, hi int) {
 	r := &w.run
 	r.ds, r.start, r.n = b.ds, b.start+int64(lo), hi-lo
-	copy(r.kinds, b.kinds)
-	for c, values := range b.values {
-		r.values[c] = nil
-		if b.kinds[c] != KindNone {
-			r.values[c] = values[lo:hi:hi]
-		}
+	for c := range b.values {
+		r.values[c] = b.values[c].slice(lo, hi)
 	}
 }
 

@@ -35,12 +35,12 @@ func TestRLEValuesOnlyForBooleans(t *testing.T) {
 	payload := []byte{0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0x0f, 0, 0, 0}
 	for _, typ := range []parquet.Type{parquet.Int32Type, parquet.Int64Type, parquet.FloatType, parquet.DoubleType,
 		parquet.ByteArrayType, parquet.FixedLenByteArrayType(4)} {
-		if _, err := testChunk(typ).values(format.RLE, payload, 3); RefusalCodeOf(err) != CodeInvalidParquet {
+		if _, err := testChunk(typ).testValues(format.RLE, payload, 3); RefusalCodeOf(err) != CodeInvalidParquet {
 			t.Errorf("%s: %v, want invalid_parquet", typ, err)
 		}
 	}
 	// Booleans: a 4-byte length, then one repeated run of three trues.
-	values, err := testChunk(parquet.BooleanType).values(format.RLE, []byte{2, 0, 0, 0, 6, 1}, 3)
+	values, err := testChunk(parquet.BooleanType).testValues(format.RLE, []byte{2, 0, 0, 0, 6, 1}, 3)
 	must(t, err)
 	if len(values) != 3 || !values[0].Boolean() || !values[2].Boolean() {
 		t.Fatalf("Booleans: %v", values)
@@ -55,13 +55,13 @@ func TestRLEValuesOnlyForBooleans(t *testing.T) {
 func TestPlainByteArrayLengthsStayInThePage(t *testing.T) {
 	buffer := append(plainByteArray("aaaa", "bbbb"), 0x15, 0x16) // two bytes of what follows the page
 	page := buffer[:len(buffer)-3]                               // "bbbb" one byte short; capacity beyond
-	if v, err := testChunk(parquet.ByteArrayType).values(format.Plain, page, 2); RefusalCodeOf(err) != CodeInvalidParquet {
+	if v, err := testChunk(parquet.ByteArrayType).testValues(format.Plain, page, 2); RefusalCodeOf(err) != CodeInvalidParquet {
 		t.Fatalf("a value overrunning its page: %v, %v", v, err)
 	}
 	if _, err := testChunk(parquet.ByteArrayType).decodeValues(format.Plain, page, 2); RefusalCodeOf(err) != CodeInvalidParquet {
 		t.Fatalf("a dictionary value overrunning its page: %v", err)
 	}
-	if _, err := testChunk(parquet.ByteArrayType).values(format.Plain, buffer[:len(buffer)-2], 2); err != nil {
+	if _, err := testChunk(parquet.ByteArrayType).testValues(format.Plain, buffer[:len(buffer)-2], 2); err != nil {
 		t.Fatalf("the exact page: %v", err)
 	}
 }
@@ -206,7 +206,7 @@ func TestRunValuesFitTheirWidth(t *testing.T) {
 		}
 	}
 	// Booleans [true, false, true] as repeated runs of 02, 00, 02.
-	if v, err := testChunk(parquet.BooleanType).values(format.RLE, []byte{6, 0, 0, 0, 2, 2, 2, 0, 2, 2}, 3); RefusalCodeOf(err) != CodeInvalidParquet {
+	if v, err := testChunk(parquet.BooleanType).testValues(format.RLE, []byte{6, 0, 0, 0, 2, 2, 2, 0, 2, 2}, 3); RefusalCodeOf(err) != CodeInvalidParquet {
 		t.Fatalf("Boolean runs of 2: %v, %v", v, err)
 	}
 }
@@ -227,7 +227,7 @@ func TestDefinitionLevelsAboveOne(t *testing.T) {
 	payload = append(payload, make([]byte, 8*4)...)
 	c := testChunk(parquet.Int64Type)
 	c.col.optional = true
-	if v, err := c.decode(v1Page(3, payload), payload); RefusalCodeOf(err) != CodeInvalidParquet {
+	if v, err := c.testDecode(v1Page(3, payload), payload); RefusalCodeOf(err) != CodeInvalidParquet {
 		t.Fatalf("levels 2, 0, 2: %v, %v", v, err)
 	}
 }
@@ -240,10 +240,10 @@ func TestAllNullDictionaryPageWithoutIndexes(t *testing.T) {
 	one, err := c.decodeValues(format.Plain, make([]byte, 8), 1)
 	must(t, err)
 	c.dict, c.dictRead = parquet.Int64Type.NewDictionary(1, 1, one), true
-	if v, err := c.values(format.RLEDictionary, nil, 0); err != nil || len(v) != 0 {
+	if v, err := c.testValues(format.RLEDictionary, nil, 0); err != nil || len(v) != 0 {
 		t.Fatalf("no index for no value: %v, %v", v, err)
 	}
-	if _, err := c.values(format.RLEDictionary, nil, 1); RefusalCodeOf(err) != CodeInvalidParquet {
+	if _, err := c.testValues(format.RLEDictionary, nil, 1); RefusalCodeOf(err) != CodeInvalidParquet {
 		t.Fatalf("no index for one value: %v", err)
 	}
 	// A whole page: three null rows, no index bytes.
@@ -254,7 +254,7 @@ func TestAllNullDictionaryPageWithoutIndexes(t *testing.T) {
 	payload := append(binary.LittleEndian.AppendUint32(nil, uint32(len(levels))), levels...)
 	h := v1Page(3, payload)
 	h.DataPageHeader.V.Encoding = format.RLEDictionary
-	if v, err := opt.decode(h, payload); err != nil || len(v) != 3 || !v[0].IsNull() || !v[2].IsNull() {
+	if v, err := opt.testDecode(h, payload); err != nil || len(v) != 3 || !v[0].IsNull() || !v[2].IsNull() {
 		t.Fatalf("an all-null page: %v, %v", v, err)
 	}
 }
@@ -275,33 +275,33 @@ func TestDataPageV2Levels(t *testing.T) {
 	optional.col.optional = true
 	levels := []byte{3, 0b101} // one bit-packed group: 1, 0, 1
 	payload := append(slices.Clone(levels), make([]byte, 16)...)
-	if v, err := optional.decode(page(3, 1, 0, 2, payload), payload); err != nil || len(v) != 3 || !v[1].IsNull() {
+	if v, err := optional.testDecode(page(3, 1, 0, 2, payload), payload); err != nil || len(v) != 3 || !v[1].IsNull() {
 		t.Fatalf("a valid page: %v, %v", v, err)
 	}
 	for _, nulls := range []int32{0, 2} {
-		if _, err := optional.decode(page(3, nulls, 0, 2, payload), payload); RefusalCodeOf(err) != CodeInvalidParquet {
+		if _, err := optional.testDecode(page(3, nulls, 0, 2, payload), payload); RefusalCodeOf(err) != CodeInvalidParquet {
 			t.Errorf("num_nulls %d for one null: %v", nulls, err)
 		}
 	}
 	required := testChunk(parquet.Int64Type)
 	values := make([]byte, 24)
-	if _, err := required.decode(page(3, 0, 0, 0, values), values); err != nil {
+	if _, err := required.testDecode(page(3, 0, 0, 0, values), values); err != nil {
 		t.Fatalf("a valid required page: %v", err)
 	}
 	withRep := append([]byte{0}, values...)
-	if _, err := required.decode(page(3, 0, 1, 0, withRep), withRep); RefusalCodeOf(err) != CodeInvalidParquet {
+	if _, err := required.testDecode(page(3, 0, 1, 0, withRep), withRep); RefusalCodeOf(err) != CodeInvalidParquet {
 		t.Errorf("repetition levels: %v", err)
 	}
 	withDef := append([]byte{2, 0}, values...)
-	if _, err := required.decode(page(3, 0, 0, 2, withDef), withDef); RefusalCodeOf(err) != CodeInvalidParquet {
+	if _, err := required.testDecode(page(3, 0, 0, 2, withDef), withDef); RefusalCodeOf(err) != CodeInvalidParquet {
 		t.Errorf("definition levels of a REQUIRED column: %v", err)
 	}
-	if _, err := required.decode(page(3, 1, 0, 0, values), values); RefusalCodeOf(err) != CodeInvalidParquet {
+	if _, err := required.testDecode(page(3, 1, 0, 0, values), values); RefusalCodeOf(err) != CodeInvalidParquet {
 		t.Errorf("a null in a REQUIRED column: %v", err)
 	}
 	// The optional page under an index of the column as REQUIRED (its schema
 	// says so) is refused, not read as values shifted by the level bytes.
-	if v, err := required.decode(page(3, 1, 0, 2, payload), payload); RefusalCodeOf(err) != CodeInvalidParquet {
+	if v, err := required.testDecode(page(3, 1, 0, 2, payload), payload); RefusalCodeOf(err) != CodeInvalidParquet {
 		t.Errorf("levels under a REQUIRED schema: %v, %v", v, err)
 	}
 }
@@ -427,13 +427,13 @@ func TestDeltaLengthsCoverTheBytes(t *testing.T) {
 	} {
 		page, err := c.codec.EncodeByteArray(nil, data, offsets)
 		must(t, err)
-		values, err := testChunk(parquet.ByteArrayType).values(c.enc, page, 8)
+		values, err := testChunk(parquet.ByteArrayType).testValues(c.enc, page, 8)
 		must(t, err)
 		if got := string(values[3].ByteArray()); got != string(data[offsets[3]:offsets[4]]) {
 			t.Fatalf("%s: value 3 is %q", c.enc, got)
 		}
 		for name, edited := range map[string][]byte{"surplus bytes": append(slices.Clone(page), "XYZ"...), "a missing byte": page[:len(page)-1]} {
-			if v, err := testChunk(parquet.ByteArrayType).values(c.enc, edited, 8); RefusalCodeOf(err) != CodeInvalidParquet {
+			if v, err := testChunk(parquet.ByteArrayType).testValues(c.enc, edited, 8); RefusalCodeOf(err) != CodeInvalidParquet {
 				got := ""
 				if len(v) > 3 {
 					got = string(v[3].ByteArray())
@@ -459,10 +459,10 @@ func TestDeltaBitWidthByValueType(t *testing.T) {
 		out = append(out, make([]byte, 32*int(width)/8)...) // the first miniblock
 		return append(out, make([]byte, tail)...)
 	}
-	if _, err := testChunk(parquet.Int32Type).values(format.DeltaBinaryPacked, stream(33, 0), 2); RefusalCodeOf(err) != CodeInvalidParquet {
+	if _, err := testChunk(parquet.Int32Type).testValues(format.DeltaBinaryPacked, stream(33, 0), 2); RefusalCodeOf(err) != CodeInvalidParquet {
 		t.Errorf("INT32, width 33: %v", err)
 	}
-	if v, err := testChunk(parquet.Int64Type).values(format.DeltaBinaryPacked, stream(33, 0), 2); err != nil || len(v) != 2 {
+	if v, err := testChunk(parquet.Int64Type).testValues(format.DeltaBinaryPacked, stream(33, 0), 2); err != nil || len(v) != 2 {
 		t.Errorf("INT64, width 33: %v, %v", v, err)
 	}
 	for _, enc := range []format.Encoding{format.DeltaLengthByteArray, format.DeltaByteArray} {
@@ -470,7 +470,7 @@ func TestDeltaBitWidthByValueType(t *testing.T) {
 		if enc == format.DeltaByteArray {
 			page = slices.Concat(stream(0, 0), page)
 		}
-		if _, err := testChunk(parquet.ByteArrayType).values(enc, page, 2); RefusalCodeOf(err) != CodeInvalidParquet {
+		if _, err := testChunk(parquet.ByteArrayType).testValues(enc, page, 2); RefusalCodeOf(err) != CodeInvalidParquet {
 			t.Errorf("%s lengths, width 33: %v", enc, err)
 		}
 	}

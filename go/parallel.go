@@ -62,7 +62,6 @@ func (plan *Plan) ScanParallel(ctx context.Context, workers int, st *ReadStats, 
 				failed = fn(b)
 				return failed
 			})
-			scratch.release()
 			if failed != nil {
 				return &shardCallbackError{failed}
 			}

@@ -9,8 +9,6 @@ import (
 	"errors"
 	"math"
 	"slices"
-
-	"github.com/parquet-go/parquet-go"
 )
 
 // Batch is a positive run of consecutive selected rows in dataset order.
@@ -29,10 +27,9 @@ type Batch struct {
 	keys    pageKeys
 	offsets []int64
 	columns []string
-	values  [][]parquet.Value
-	// kinds are the columns' physical types, KindNone for a column the
-	// part lacks, whose values are nil: such a column has no storage.
-	kinds []Kind
+	// values are the columns' values; a column the part lacks has kind
+	// KindNone and no storage.
+	values []columnValues
 }
 
 // Len returns the number of rows in the batch.
@@ -50,10 +47,7 @@ func (b *Batch) Offset(i int) int64 { return b.offsets[i] }
 // lacks the column (COL-2), the view is not Present and its values are
 // absent. It panics if c is outside the requested projection.
 func (b *Batch) Column(c int) ColumnView {
-	if k := b.kinds[c]; k != KindNone {
-		return presentView(b.values[c], k)
-	}
-	return absentView(len(b.offsets))
+	return view(&b.values[c])
 }
 
 // Row returns an owning copy of row i, as Rows returns it. Its Columns names
@@ -61,12 +55,8 @@ func (b *Batch) Column(c int) ColumnView {
 // It panics if i is outside [0, Len()).
 func (b *Batch) Row(i int) Row {
 	r := Row{Key: bytes.Clone(b.Key(i)), Offset: b.Offset(i), Columns: b.columns, Values: make([]Value, len(b.values))}
-	for c, values := range b.values {
-		if values == nil {
-			r.Values[c] = Value{absent: true}
-		} else {
-			r.Values[c] = valueOf(&values[i], false).Clone()
-		}
+	for c := range b.values {
+		r.Values[c] = b.values[c].value(i).Clone()
 	}
 	return r
 }
@@ -229,7 +219,7 @@ func newBatcher(ctx context.Context, columns []string, st *ReadStats, planned bo
 	scratch.project(len(columns))
 	return &batcher{
 		ctx: ctx, st: st, planned: planned,
-		b:       Batch{columns: slices.Clone(columns), values: make([][]parquet.Value, len(columns)), kinds: make([]Kind, len(columns))},
+		b:       Batch{columns: slices.Clone(columns), values: make([]columnValues, len(columns))},
 		scratch: scratch,
 		pages:   make([]*columnPages, len(columns)),
 		g:       groupRef{-1, 0},
@@ -295,12 +285,6 @@ func (w *batcher) walk(s *scan, n int64, fn func(*Batch) error) error {
 					return err
 				}
 			}
-			for c, cp := range w.pages {
-				b.kinds[c] = KindNone
-				if cp != nil {
-					b.kinds[c] = kindOf(cp.c.col.typ.Kind())
-				}
-			}
 		}
 		if err := s.settle(); err != nil {
 			return err
@@ -313,9 +297,9 @@ func (w *batcher) walk(s *scan, n int64, fn func(*Batch) error) error {
 				if err := cp.load(s.row); err != nil {
 					return err
 				}
-				k = min(k, cp.first+int64(len(cp.values))-s.row)
+				k = min(k, cp.first+int64(cp.values.len())-s.row)
 			} else {
-				k = min(k, int64(len(absentValues))) // an absent column's view (absentView)
+				k = min(k, int64(len(absentBits))) // an absent column's values (absentValues)
 			}
 		}
 		first, from := s.row, s.kp.next
@@ -326,9 +310,9 @@ func (w *batcher) walk(s *scan, n int64, fn func(*Batch) error) error {
 		for c, cp := range w.pages {
 			if cp != nil {
 				at := first - cp.first
-				b.values[c] = cp.values[at : at+k : at+k]
+				b.values[c] = cp.values.slice(int(at), int(at+k))
 			} else {
-				b.values[c] = nil
+				b.values[c] = absentValues(int(k))
 			}
 		}
 		b.keys = s.kp.page.slice(from, from+int(k))

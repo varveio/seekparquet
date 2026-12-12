@@ -9,7 +9,6 @@ import (
 	"math"
 	"slices"
 
-	"github.com/parquet-go/parquet-go"
 	"github.com/parquet-go/parquet-go/format"
 )
 
@@ -768,7 +767,7 @@ func projectColumn(rows []*Row, at []position, c int, cp *columnPages) error {
 		}
 		return nil
 	}
-	return cp.read(at, func(k int, v parquet.Value) {
-		rows[k].Values[c] = valueOf(&v, false).Clone()
+	return cp.read(at, func(k int, v Value) {
+		rows[k].Values[c] = v.Clone()
 	})
 }
