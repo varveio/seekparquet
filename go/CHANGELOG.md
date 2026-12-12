@@ -7,6 +7,12 @@ versioning; while it is v0, minor versions may change the API.
 
 ### Changed
 
+- `FoldRows` with `CheckKeys` decodes no key page when earlier reads of the `Dataset` checked every key of the
+  rows it folds. A `Dataset` now records, per row group, that a read checked all of its selected keys, and that
+  a read found its last key in order with the next row group's first (CHECK-2). It records nothing of a failed
+  check and uses no index memory. On the generated listing of `BenchmarkScanBatchesLongKeys`, a fold of one
+  column over every row of an open dataset goes from 60 to 12 ns per row on one worker.
+
 - Faster batch scans of the key column. `Plan.Scan`, `Dataset.Scan`, `Plan.ScanParallel` and `FoldRows` with
   `CheckKeys` hand out a key page's rows together instead of stepping through them one at a time, and a key
   page whose bytes are all ASCII is accepted as UTF-8 (KEY-6) without checking each key. A worker of

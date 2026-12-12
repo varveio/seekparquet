@@ -107,6 +107,9 @@ func (d *Dataset) checkRefusedKeys(ctx context.Context, spans []RowSpan, a *rowA
 	if err != nil {
 		return err
 	}
+	if p.keysChecked() {
+		return nil
+	}
 	var scanned ReadStats
 	err = p.ScanParallel(ctx, w.workers, &scanned, func(*Batch) error { return nil })
 	st.Add(scanned)

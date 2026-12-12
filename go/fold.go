@@ -103,7 +103,9 @@ type FoldOptions struct {
 	// CheckKeys requests that every selected key is checked, including
 	// the order across shards, also in spans the budget refused. Without
 	// it, a span over a part no read has checked is FoldUnknown, and an
-	// exact result does not certify the keys of its rows.
+	// exact result does not certify the keys of its rows. Keys that
+	// earlier reads of the Dataset checked, in row groups they found in
+	// order, are not read again (CHECK-2).
 	CheckKeys bool
 }
 
@@ -209,6 +211,7 @@ func FoldRows[T any](ctx context.Context, d *Dataset, spans []RowSpan, f Fold[T]
 // returned, the workers' accumulators of a segment are merged into its
 // first, and each input merges the segments it holds.
 func foldPlan[T any](ctx context.Context, p *Plan, f *Fold[T], opt FoldOptions, st *ReadStats) ([]T, error) {
+	opt.CheckKeys = opt.CheckKeys && !p.keysChecked()
 	cuts := p.inputCuts()
 	var mu sync.Mutex
 	var workers []*foldWorker[T]
@@ -309,6 +312,22 @@ func (w *foldWorker[T]) scan(ctx context.Context, shard *Plan, st *ReadStats, ke
 		return &shardCallbackError{failed}
 	}
 	return err
+}
+
+// keysChecked reports whether earlier reads checked every key of the
+// plan's rows and their order (reader.keysChecked), so that a read
+// checking them need not decode them again (CHECK-2). It reads nothing.
+func (plan *Plan) keysChecked() bool {
+	n := len(plan.spans)
+	if n == 0 || plan.spans[0].start >= plan.spans[n-1].end {
+		return false
+	}
+	for _, sp := range plan.spans {
+		if !sp.ordinal {
+			return false
+		}
+	}
+	return plan.r.keysChecked(plan.spans[0].start, plan.spans[n-1].end-1)
 }
 
 // fold hands Add the rows of b, one run per segment of admitted spans

@@ -369,6 +369,7 @@ func (s *scan) next() error {
 		return err
 	}
 	key, row, ok, err := s.kp.advance()
+	from := s.g
 	for err == nil && !ok {
 		if ok, err := s.open(s.g.next()); !ok || err != nil {
 			return err
@@ -377,6 +378,13 @@ func (s *scan) next() error {
 	}
 	if err != nil {
 		return err
+	}
+	if s.g != from {
+		// The scan read from's last selected key, then the next key in
+		// dataset order, and found them in order.
+		if next, ok := s.r.adjacent(from, 1); ok && next == s.g {
+			s.r.group(from).checked.Or(groupOrderedNext)
+		}
 	}
 	s.land(key, row)
 	if s.key != nil && !bytes.Equal(s.key, s.groupKey) {
