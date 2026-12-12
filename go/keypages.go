@@ -90,7 +90,7 @@ func (r *reader) loadKeyPages(ctx context.Context, g groupRef, log *pageLog, st 
 		c.memo = log.pageMemo()
 	}
 	first, end := index.selected(grp)
-	unlogged := p.sliced && len(p.groups) == 1 && end-first == 1 && p.minKey != nil && p.maxKey != nil
+	unlogged := r.bounded && p.sliced && len(p.groups) == 1 && end-first == 1
 	return &keyPages{r: r, part: p, g: g, grp: grp, index: index, chunk: c, first: first, end: end, at: -1, log: log, unlogged: unlogged}, nil
 }
 

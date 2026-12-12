@@ -5,6 +5,8 @@ package seekparquet
 
 import (
 	"fmt"
+	"math/rand"
+	"reflect"
 	"testing"
 
 	"github.com/varveio/seekparquet/go/internal/testutil"
@@ -132,5 +134,62 @@ func TestBuildListIndexRecordsNoCheckedKeys(t *testing.T) {
 				t.Fatalf("part %s row group %d: %b noted by a list index build", p.name, i, g.checked.Load())
 			}
 		}
+	}
+}
+
+// Entries that slice the row groups and key pages of files they share,
+// beginning and ending inside them, are checked by a first fold and skip
+// their keys in a second, which gives the same results. With keys that
+// repeat, a group of equal keys may span key pages and row groups.
+func TestFoldRowsSkipsCheckedKeysOfSlicedEntries(t *testing.T) {
+	for _, unique := range []bool{true, false} {
+		rng := rand.New(rand.NewSource(83))
+		g := slicedGroups(rng, 600, unique, 0)
+		var segments []slicedSegment
+		for at, i := 0, 0; at < len(g); i++ {
+			n := min(1+rng.Intn(60), len(g)-at)
+			segments = append(segments, slicedSegment{groups: g[at : at+n], file: i % 3, selected: true})
+			at += n
+		}
+		ds := buildSliced(t, rng, unique, segments)
+		for _, workers := range []int{1, 4} {
+			d := open(t, ds.dir, OpenOptions{ManifestPath: ds.manifest})
+			spans := []RowSpan{d.r.rowSpan(0, d.r.rows), d.r.rowSpan(d.r.rows/3, 2*d.r.rows/3)}
+			fold := func() ([]FoldResult[sizeTotals], ReadStats) {
+				t.Helper()
+				var st ReadStats
+				got, err := FoldRows(ctx, d, spans, sizeFold(spans, "size"), FoldOptions{Workers: workers, CheckKeys: true}, &st)
+				must(t, err)
+				return got, st
+			}
+			first, st := fold()
+			if st.KeyPagesDecoded == 0 {
+				t.Fatalf("unique=%t workers=%d: the first fold decoded no key page", unique, workers)
+			}
+			second, st := fold()
+			if st.KeyPagesDecoded != 0 {
+				t.Fatalf("unique=%t workers=%d: the second fold decoded %d key pages", unique, workers, st.KeyPagesDecoded)
+			}
+			if !reflect.DeepEqual(first, second) {
+				t.Fatalf("unique=%t workers=%d: %+v, then %+v", unique, workers, first, second)
+			}
+		}
+	}
+}
+
+// A parallel scan of a plan of key selections, whose spans are not row
+// ordinals, notes the order across its shard boundaries from the rows its
+// shards handed on: a fold over the rows afterwards reads no key.
+func TestFoldRowsAfterParallelScanOfSelections(t *testing.T) {
+	d := open(t, foldFixture(t), OpenOptions{})
+	p, err := d.Plan(ctx, []Selection{{}}, nil, nil)
+	must(t, err)
+	must(t, p.ScanParallel(ctx, 4, nil, func(*Batch) error { return nil }))
+	spans := []RowSpan{d.r.rowSpan(0, d.r.rows)}
+	var st ReadStats
+	_, err = FoldRows(ctx, d, spans, sizeFold(spans, "size"), FoldOptions{Workers: 4, CheckKeys: true}, &st)
+	must(t, err)
+	if st.KeyPagesDecoded != 0 {
+		t.Fatalf("the fold after the scan decoded %d key pages", st.KeyPagesDecoded)
 	}
 }
