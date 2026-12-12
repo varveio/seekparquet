@@ -377,19 +377,20 @@ func TestEncodedCountsAreChecked(t *testing.T) {
 	// 2^31-1 values, first value 0.
 	hugeDelta := cat(uvarint(128), uvarint(4), uvarint(1<<31-1), []byte{0})
 	cases := []struct {
-		name  string
-		typ   parquet.Type
-		enc   format.Encoding
-		data  []byte
-		limit bool // ErrLimitExceeded rather than invalid_parquet
+		name string
+		typ  parquet.Type
+		enc  format.Encoding
+		data []byte
 	}{
-		{"delta count", parquet.Int64Type, format.DeltaBinaryPacked, hugeDelta, false},
-		{"delta length count", parquet.ByteArrayType, format.DeltaLengthByteArray, hugeDelta, false},
-		{"delta suffix count", parquet.ByteArrayType, format.DeltaByteArray, cat(delta(0, 0), hugeDelta), false},
-		{"delta block geometry", parquet.Int32Type, format.DeltaBinaryPacked, cat(uvarint(100), uvarint(3), uvarint(2), []byte{0}), false},
-		{"boolean run", parquet.BooleanType, format.RLE, cat([]byte{6, 0, 0, 0}, uvarint(1<<31), []byte{1}), false},
-		{"prefix lengths beyond the limit", parquet.ByteArrayType, format.DeltaByteArray, cat(delta(1<<28, 1<<28), delta(0, 0)), true},
-		{"prefix lengths overflowing", parquet.ByteArrayType, format.DeltaByteArray, cat(delta(1<<30, 1<<30), delta(0, 0)), false},
+		{"delta count", parquet.Int64Type, format.DeltaBinaryPacked, hugeDelta},
+		{"delta length count", parquet.ByteArrayType, format.DeltaLengthByteArray, hugeDelta},
+		{"delta suffix count", parquet.ByteArrayType, format.DeltaByteArray, cat(delta(0, 0), hugeDelta)},
+		{"delta block geometry", parquet.Int32Type, format.DeltaBinaryPacked, cat(uvarint(100), uvarint(3), uvarint(2), []byte{0})},
+		{"boolean run", parquet.BooleanType, format.RLE, cat([]byte{6, 0, 0, 0}, uvarint(1<<31), []byte{1})},
+		// parquet-go refuses a prefix longer than the value before it, so
+		// these lengths never reach the limit on a page's decoded bytes.
+		{"prefix lengths beyond the value before", parquet.ByteArrayType, format.DeltaByteArray, cat(delta(1<<28, 1<<28), delta(0, 0))},
+		{"prefix lengths overflowing", parquet.ByteArrayType, format.DeltaByteArray, cat(delta(1<<30, 1<<30), delta(0, 0))},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -397,7 +398,7 @@ func TestEncodedCountsAreChecked(t *testing.T) {
 			if n := allocated(func() { _, err = testChunk(c.typ).decodeValues(c.enc, c.data, 10) }); n > 1<<20 {
 				t.Fatalf("allocated %d bytes", n)
 			}
-			if c.limit && !errors.Is(err, ErrLimitExceeded) || !c.limit && RefusalCodeOf(err) != CodeInvalidParquet {
+			if RefusalCodeOf(err) != CodeInvalidParquet {
 				t.Fatalf("got %v", err)
 			}
 		})
