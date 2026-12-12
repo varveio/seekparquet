@@ -16,13 +16,14 @@ import (
 // A slice of columnValues is a window of rows: bits, and levels when not
 // nil, have one element per row of the window, and data is shared.
 type columnValues struct {
-	// bits are row i's value: a BOOLEAN's 0 or 1; an INT32's or FLOAT's
-	// 32 bits, zero-extended; an INT64's or DOUBLE's 64 bits. Of a
-	// BYTE_ARRAY they locate its bytes in data: their offset in the high 32
-	// bits, their length in the low 32 (parquet-go's offsets are 32-bit). Of
-	// a FIXED_LEN_BYTE_ARRAY or INT96 they are its index j: its bytes are
-	// data[j*width:][:width]. nullBytes for a null byte value; a numeric
-	// null's bits are zero.
+	// bits are row i's value: a BOOLEAN's 0 or 1; an INT32 sign-extended,
+	// as parquet-go's values hold it, so that ColumnView.Int64 reads the
+	// same number; a FLOAT's 32 bits, zero-extended; an INT64's or DOUBLE's
+	// 64 bits. Of a BYTE_ARRAY they locate its bytes in data: their offset
+	// in the high 32 bits, their length in the low 32 (parquet-go's offsets
+	// are 32-bit). Of a FIXED_LEN_BYTE_ARRAY or INT96 they are its index j:
+	// its bytes are data[j*width:][:width]. nullBytes for a null byte value;
+	// a numeric null's bits are zero.
 	bits []uint64
 	// levels are the rows' definition levels, 0 for a null and 1 for a
 	// value; nil when no row of the page is null.
@@ -143,21 +144,31 @@ func (compact *columnValues) expand(levels []byte, out []uint64) columnValues {
 // raw and offsets hold, in the layout of parquet-go's encoding.Values of
 // v.kind (size bytes each for a FIXED_LEN_BYTE_ARRAY): numbers in the
 // host's byte order, as Go slices of them hold them. It reports false when
-// they do not hold exactly that many values.
+// they do not hold exactly that many values, or for a kind it does not
+// know. Sizes are compared in 64 bits, so that no product or offset wraps
+// on a 32-bit platform.
 func (v *columnValues) typedBits(size int, raw []byte, offsets []uint32) bool {
 	bits := v.bits
 	n := len(bits)
 	switch v.kind {
 	case KindBoolean:
-		if len(raw) < (n+7)/8 {
+		if int64(len(raw)) < (int64(n)+7)/8 {
 			return false
 		}
 		for i := range bits {
 			bits[i] = uint64(raw[i>>3] >> (i & 7) & 1)
 		}
 		return true
-	case KindInt32, KindFloat:
-		if len(raw) != 4*n {
+	case KindInt32:
+		if int64(len(raw)) != 4*int64(n) {
+			return false
+		}
+		for i := range bits {
+			bits[i] = uint64(int64(int32(binary.NativeEndian.Uint32(raw[4*i:]))))
+		}
+		return true
+	case KindFloat:
+		if int64(len(raw)) != 4*int64(n) {
 			return false
 		}
 		for i := range bits {
@@ -165,7 +176,7 @@ func (v *columnValues) typedBits(size int, raw []byte, offsets []uint32) bool {
 		}
 		return true
 	case KindInt64, KindDouble:
-		if len(raw) != 8*n {
+		if int64(len(raw)) != 8*int64(n) {
 			return false
 		}
 		for i := range bits {
@@ -173,7 +184,7 @@ func (v *columnValues) typedBits(size int, raw []byte, offsets []uint32) bool {
 		}
 		return true
 	case KindByteArray:
-		if len(offsets) != n+1 || int(offsets[n]) > len(raw) {
+		if len(offsets) != n+1 || uint64(offsets[n]) > uint64(len(raw)) {
 			return false
 		}
 		for i := range bits {
@@ -186,9 +197,13 @@ func (v *columnValues) typedBits(size int, raw []byte, offsets []uint32) bool {
 		return true
 	case KindInt96:
 		size = 12
+	case KindFixedLenByteArray:
+		// size is the column's TypeLength.
+	default:
+		return false
 	}
 	// FIXED_LEN_BYTE_ARRAY and INT96: values of size bytes, end to end.
-	if size <= 0 || len(raw) != size*n {
+	if size <= 0 || int64(len(raw)) != int64(size)*int64(n) {
 		return false
 	}
 	for i := range bits {

@@ -5,6 +5,7 @@ package seekparquet
 
 import (
 	"bytes"
+	"fmt"
 	"math"
 	"reflect"
 	"testing"
@@ -533,4 +534,81 @@ func TestFixedWidthValuesByIndex(t *testing.T) {
 	if string(col.Bytes(0)) != "aaaa" || col.Bytes(1) != nil || string(col.Bytes(3)) != "cccc" || col.Value(2).Kind() != KindFixedLenByteArray {
 		t.Fatalf("fixed-width values %q %q %q", col.Bytes(0), col.Bytes(2), col.Bytes(3))
 	}
+}
+
+// typedBits refuses values that do not hold exactly as many values as
+// rows: a byte value past the bytes, offsets that go back, a length that
+// is not that of n fixed-width values, and a kind it does not know. Sizes
+// are compared in 64 bits: an offset of 2 GiB or more, or a width times n
+// past 2^31, would wrap on a 32-bit platform.
+func TestTypedBitsRefusesWrongSizes(t *testing.T) {
+	refused := func(name string, kind Kind, n, size int, raw []byte, offsets []uint32) {
+		t.Helper()
+		v := columnValues{bits: make([]uint64, n), kind: kind}
+		if v.typedBits(size, raw, offsets) {
+			t.Errorf("%s: typedBits accepted %d %s values from %d bytes", name, n, kind, len(raw))
+		}
+	}
+	refused("an offset past the bytes", KindByteArray, 1, 0, []byte("ab"), []uint32{0, 3})
+	refused("an offset of 2 GiB", KindByteArray, 1, 0, []byte("ab"), []uint32{0, 1 << 31})
+	refused("decreasing offsets", KindByteArray, 2, 0, []byte("ab"), []uint32{0, 2, 1})
+	refused("too few offsets", KindByteArray, 2, 0, []byte("ab"), []uint32{0, 2})
+	refused("short Booleans", KindBoolean, 9, 0, []byte{0xff}, nil)
+	for _, test := range []struct {
+		kind  Kind
+		width int
+	}{
+		{KindInt32, 4}, {KindFloat, 4}, {KindInt64, 8}, {KindDouble, 8}, {KindInt96, 12}, {KindFixedLenByteArray, 5},
+	} {
+		for _, length := range []int{3*test.width - 1, 3*test.width + 1, 4 * test.width} {
+			refused(fmt.Sprintf("%d bytes", length), test.kind, 3, test.width, make([]byte, length), nil)
+		}
+	}
+	refused("a width of 0", KindFixedLenByteArray, 3, 0, nil, nil)
+	refused("a width times n of 2^32", KindFixedLenByteArray, 1<<12, 1<<20, nil, nil)
+	refused("an unknown kind", KindNone, 3, 4, make([]byte, 12), nil)
+	refused("an unknown kind", Kind(99), 3, 4, make([]byte, 12), nil)
+}
+
+// int32Record has an INT32 column plain, dictionary-encoded and optional.
+type int32Record struct {
+	Key   []byte `parquet:"key"`
+	Plain int32  `parquet:"plain"`
+	Dict  int32  `parquet:"dict,dict"`
+	Opt   *int32 `parquet:"opt,optional"`
+}
+
+// A negative INT32 reads as the same number through ColumnView.Int64 as
+// through Int32, and Uint64 as its two's complement in 64 bits, whether
+// the page is plain, dictionary-encoded or holds nulls: a sum of an INT32
+// column through Int64 is the column's sum.
+func TestInt32ThroughInt64(t *testing.T) {
+	numbers := []int32{-5, 7, math.MinInt32, math.MaxInt32, -1}
+	var records []int32Record
+	for i, n := range numbers {
+		r := int32Record{Key: []byte{'k', byte('0' + i)}, Plain: n, Dict: n}
+		if i != 1 {
+			r.Opt = &numbers[i]
+		}
+		records = append(records, r)
+	}
+	d := open(t, write(t, testutil.Dataset{Parts: []testutil.Part{{Rows: records}}}), OpenOptions{})
+	must(t, d.Scan(ctx, Query{Limit: 100, Columns: []string{"plain", "dict", "opt"}}, nil, func(b *Batch) error {
+		for c := range 3 {
+			col := b.Column(c)
+			for i := range b.Len() {
+				n := numbers[i]
+				if c == 2 && i == 1 {
+					n = 0 // a null
+				}
+				if col.Int32(i) != n || col.Uint32(i) != uint32(n) || col.Int64(i) != int64(n) || col.Uint64(i) != uint64(int64(n)) {
+					t.Errorf("column %d row %d: Int32 %d Uint32 %d Int64 %d Uint64 %d, want %d", c, i, col.Int32(i), col.Uint32(i), col.Int64(i), col.Uint64(i), n)
+				}
+				if v := col.Value(i); v.Int32() != n || v.Int64() != 0 {
+					t.Errorf("column %d row %d: value %v", c, i, v)
+				}
+			}
+		}
+		return nil
+	}))
 }
