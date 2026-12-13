@@ -10,7 +10,9 @@ A SeekParquet dataset is a set of ordinary Parquet files sorted by one byte-stri
 key-disjoint parts, and committed by a `manifest.json` that lists the parts in key order with their exact key
 bounds. Every part carries a Parquet page index on its key column.
 
-Any Parquet engine (DuckDB, Spark, pyarrow, Trino) reads the files as a table. A reader that knows the profile
+Any Parquet engine (DuckDB, Spark, pyarrow, Trino) reads an unsliced dataset's listed files directly as a
+table. A dataset with [sliced entries](docs/concepts.md#row-range-entries) needs a manifest-aware reader or a
+rewrite into unsliced parts to exclude unselected rows. A reader that knows the profile
 also, with no query engine or catalog, looks up a key, reads a range or a prefix, lists a prefix with a
 delimiter S3 style, resumes any of these from a cursor, and counts the rows under a prefix without reading
 their values. The Go reader also folds those rows' columns with your own function. A reader reads the

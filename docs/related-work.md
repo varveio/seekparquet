@@ -30,10 +30,12 @@ SeekParquet follows the same approach for key order.
 
 These are storage engines. Their files belong to the engine: levels overlap and are merged on read, rows carry
 versions or tombstones, and reading the files directly can show duplicates or deleted rows. A SeekParquet
-dataset is a snapshot: parts are key-disjoint, keys are ordered, and every row is live. Keys are unique
-when the manifest declares `key.unique: true`; with `key.unique: false`, equal keys form contiguous groups
-that never cross parts. An ordinary Parquet reader that reads every part gets exactly the dataset. There
-is no engine to run.
+dataset is a snapshot: entries are key-disjoint, keys are ordered, and every selected row is live. Keys are
+unique when the manifest declares `key.unique: true`; with `key.unique: false`, equal keys form contiguous
+groups that never cross entries. When no entry is [sliced](concepts.md#row-range-entries), an ordinary Parquet
+reader that reads every listed part gets exactly the dataset. When a key-range replacement produces sliced
+entries, reading the part files directly also sees unselected rows until the dataset is rewritten into
+unsliced parts. There is no engine to run.
 
 ## External indexes over Parquet
 
