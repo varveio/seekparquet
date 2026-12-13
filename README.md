@@ -6,11 +6,13 @@
 > **Pre-release.** Format 1 is a draft: draft revision 2, stored on disk as `format_version` 0 so that a draft file is never mistaken for a final one. The conformance suite is at revision `0.1.0-draft.7`. The Go module has version 0 releases ([changelog](go/CHANGELOG.md)); the Java reader has none. This documentation describes `main`, which may be ahead of the latest release. See [compatibility](docs/reference/compatibility.md) for what is stable.
 <!-- /generated -->
 
-A SeekParquet dataset is a set of ordinary Parquet files sorted by one byte-string key column, split into
-key-disjoint parts, and committed by a `manifest.json` that lists the parts in key order with their exact key
-bounds. Every part carries a Parquet page index on its key column.
+A SeekParquet dataset is a snapshot of rows from ordinary Parquet files, sorted by one byte-string key column.
+Its [manifest](spec/format-1.md#snapshot-2) lists key-disjoint entries in key order with their exact key
+bounds. Each file carries a Parquet page index on its key column.
 
-Any Parquet engine (DuckDB, Spark, pyarrow, Trino) reads the files as a table. A reader that knows the profile
+With an unsliced snapshot, you can read its listed files as a table in any Parquet engine (DuckDB, Spark,
+pyarrow, Trino). With [sliced entries](docs/concepts.md#row-range-entries), reading whole files can include
+unselected rows. Use a manifest-aware reader or rewrite the snapshot into unsliced parts. A reader that knows the profile
 also, with no query engine or catalog, looks up a key, reads a range or a prefix, lists a prefix with a
 delimiter S3 style, resumes any of these from a cursor, and counts the rows under a prefix without reading
 their values. The Go reader also folds those rows' columns with your own function. A reader reads the
