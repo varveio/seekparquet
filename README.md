@@ -8,7 +8,9 @@
 
 A SeekParquet dataset is a snapshot of rows from ordinary Parquet files, sorted by one byte-string key column.
 Its [manifest](spec/format-1.md#snapshot-2) lists key-disjoint entries in key order with their exact key
-bounds. Each file carries a Parquet page index on its key column.
+bounds. Each file carries a Parquet page index on its key column. Use it for large immutable keyspaces on
+object storage (such as multi-million-object S3 inventories) where you want key lookups, prefix scans and
+folder-style browsing over byte-range reads without running a query engine or catalog.
 
 With an unsliced snapshot, you can read its listed files as a table in any Parquet engine (DuckDB, Spark,
 pyarrow, Trino). With [sliced entries](docs/concepts.md#row-range-entries), reading whole files can include
@@ -133,7 +135,8 @@ format. [Workload fit](docs/background/workload-fit.md) says when to use somethi
 | Conformance | `reader` and the four validator targets | `reader` |
 
 [swath](https://github.com/varveio/swath), a parallel object-store and filesystem lister, writes its listings
-as sorted Parquet; SeekParquet grew out of that format.
+in this format, and [varve](https://github.com/varveio/varve) uses it to browse and query saved storage
+inventories; SeekParquet grew out of that work.
 
 ## Contributing
 
