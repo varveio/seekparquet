@@ -5,22 +5,26 @@
 [Read & list](#read-list-and-count) · [Produce](#produce-a-dataset) · [Validate](#check-a-dataset-or-an-implementation) · [Spec](spec/format-1.md) · [Go](go/README.md) · [Java](java/README.md) · [Varve](https://github.com/varveio/varve)
 
 [![CI](https://github.com/varveio/seekparquet/actions/workflows/ci.yml/badge.svg)](https://github.com/varveio/seekparquet/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/varveio/seekparquet?label=release&color=143c44)](https://github.com/varveio/seekparquet/releases)
+[![Go release](https://img.shields.io/github/v/release/varveio/seekparquet?label=Go%20release&color=143c44)](https://github.com/varveio/seekparquet/releases)
 [![Go Reference](https://pkg.go.dev/badge/github.com/varveio/seekparquet/go.svg)](https://pkg.go.dev/github.com/varveio/seekparquet/go)
 [![Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-143c44)](LICENSE)
 
-![How a SeekParquet reader answers key, range and prefix queries over byte-range reads: manifest.json bounds select matching parts, Parquet ColumnIndex and OffsetIndex locate candidate pages, and targeted byte-range reads serve Get, Rows, List and Count while unsliced snapshots remain plain Parquet for DuckDB, Spark, pyarrow and Trino](docs/images/seekparquet-layout.png)
-
 A SeekParquet dataset is a snapshot of rows from ordinary Parquet files, sorted by one byte-string key column.
-Its [manifest](spec/format-1.md#snapshot-2) commits key-disjoint entries in key order with exact key bounds,
+Its [manifest](spec/format-1.md#3-the-manifest) commits key-disjoint entries in key order with exact key bounds,
 and every file carries a Parquet page index on its key column. Built at [Varve](https://github.com/varveio/varve)
 for large immutable keyspaces on object storage (such as multi-million-object S3 inventories), a reader that
 knows the profile can query byte ranges without running a query engine or catalog:
 
 - **Direct key, range and delimiter reads:** Look up a key, scan a range or prefix, list a prefix with a delimiter S3 style, or resume scans and listings from a cursor, reading only the manifest, touched footers and page indexes, and candidate pages (broad reads can still scan the dataset).
-- **Prefix counts and folds:** Count rows under a prefix without reading their values; the Go reader also folds matching columns with your own function.
-- **Plain Parquet compatibility:** Read an unsliced snapshot as a normal table in DuckDB, Spark, pyarrow or Trino (with [sliced entries](docs/concepts.md#row-range-entries), reading whole files can include unselected rows; use a manifest-aware reader or rewrite into unsliced parts).
-- **Pluggable storage:** A local directory implementation ships; an object store is an implementation you write. [Swath](https://github.com/varveio/swath) publishes one for S3, GCS and Azure Blob ([storage](docs/guides/storage-sources.md#use-a-published-object-store-source)).
+- **Prefix counts and folds:** Count rows under a prefix from row positions without decoding value columns; the Go reader also folds matching columns with your own function.
+- **Plain Parquet compatibility:** Read an unsliced snapshot's listed files as a normal table in DuckDB, Spark, pyarrow or Trino (with [sliced entries](docs/concepts.md#row-range-entries), reading whole files can include unselected rows; use a manifest-aware reader or rewrite into unsliced parts).
+- **Pluggable storage:** A local directory implementation ships; an object store is an implementation you write. For S3, GCS and Azure Blob, [Swath](https://github.com/varveio/swath) publishes one ([storage](docs/guides/storage-sources.md#use-a-published-object-store-source)).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/seekparquet-lookup-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/seekparquet-lookup-light.svg">
+  <img alt="SeekParquet lookup path from snapshot manifest to Parquet page index to candidate pages" src="docs/images/seekparquet-lookup-light.svg">
+</picture>
 
 <!-- generated: status -->
 > **Pre-release.** Format 1 is a draft: draft revision 2, stored on disk as `format_version` 0 so that a draft file is never mistaken for a final one. The conformance suite is at revision `0.1.0-draft.7`. The Go module has version 0 releases ([changelog](go/CHANGELOG.md)); the Java reader has none. This documentation describes `main`, which may be ahead of the latest release. See [compatibility](docs/reference/compatibility.md) for what is stable.
@@ -31,11 +35,10 @@ knows the profile can query byte ranges without running a query engine or catalo
 Add the Go reader module:
 
 ```sh
-go get github.com/varveio/seekparquet/go
+go get github.com/varveio/seekparquet/go@v0.5.0
 ```
 
-Open a dataset, read the first keys under a prefix, then list its subfolders two per page. The
-dataset is a fixture of the conformance suite.
+From `go/` in a repository checkout, this example opens a conformance-suite fixture, reads the first keys under a prefix, then lists its subfolders two per page:
 
 <!-- snippet: go/example_docs_test.go#Example_readme -->
 ```go
@@ -118,7 +121,7 @@ python3 conformance/harness/run.py --adapter "go -C go run ./internal/cmd/confor
 
 | Parquet offers | SeekParquet requires |
 |---|---|
-| `sorting_columns`, which a file may declare without being sorted | one key column, in unsigned byte order across the whole dataset: strictly ascending when the manifest declares keys unique, otherwise in key groups of equal keys that never cross parts |
+| `sorting_columns`, an optional per-row-group sort declaration | one key column, declared in `sorting_columns` and sorted in unsigned byte order across the whole dataset: strictly ascending when the manifest declares keys unique, otherwise in key groups of equal keys that never cross parts |
 | an optional page index | a ColumnIndex and OffsetIndex on the key column of every non-empty row group |
 | nothing across files | key-disjoint parts, in order, committed by a manifest with exact bounds, row counts and sizes |
 | no query semantics | range, prefix and delimited-listing semantics, pagination, and named refusal codes when a dataset does not meet the profile |
@@ -137,9 +140,11 @@ format. [Workload fit](docs/background/workload-fit.md) says when to use somethi
 | | Go | Java |
 |---|---|---|
 | Module | `github.com/varveio/seekparquet/go` | `io.varve:seekparquet`, built from source |
+| Format | draft revisions 1 and 2 | draft revision 1 |
 | Requires | Go 1.26 or later | JDK 21 or later |
 | Reads, lists, plans, verifies | yes | yes |
-| Counts and folds by row position | yes | no |
+| Planned selection counts | yes | yes |
+| Counts by row position and folds | yes | no |
 | Writes and validates | yes | no |
 | Conformance | `reader` and the four validator targets | `reader` |
 
