@@ -5,12 +5,11 @@
 [Read & list](#read-list-and-count) · [Produce](#produce-a-dataset) · [Validate](#check-a-dataset-or-an-implementation) · [Spec](spec/format-1.md) · [Go](go/README.md) · [Java](java/README.md) · [Varve](https://github.com/varveio/varve)
 
 [![CI](https://github.com/varveio/seekparquet/actions/workflows/ci.yml/badge.svg)](https://github.com/varveio/seekparquet/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/varveio/seekparquet?label=release&color=143c44)](https://github.com/varveio/seekparquet/releases)
 [![Go Reference](https://pkg.go.dev/badge/github.com/varveio/seekparquet/go.svg)](https://pkg.go.dev/github.com/varveio/seekparquet/go)
 [![Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-143c44)](LICENSE)
 
-<!-- generated: status -->
-> **Pre-release.** Format 1 is a draft: draft revision 2, stored on disk as `format_version` 0 so that a draft file is never mistaken for a final one. The conformance suite is at revision `0.1.0-draft.7`. The Go module has version 0 releases ([changelog](go/CHANGELOG.md)); the Java reader has none. This documentation describes `main`, which may be ahead of the latest release. See [compatibility](docs/reference/compatibility.md) for what is stable.
-<!-- /generated -->
+![How a SeekParquet reader answers key, range and prefix queries over byte-range reads: manifest.json bounds select matching parts, Parquet ColumnIndex and OffsetIndex locate candidate pages, and targeted byte-range reads serve Get, Rows, List and Count while unsliced snapshots remain plain Parquet for DuckDB, Spark, pyarrow and Trino](docs/images/seekparquet-layout.png)
 
 A SeekParquet dataset is a snapshot of rows from ordinary Parquet files, sorted by one byte-string key column.
 Its [manifest](spec/format-1.md#snapshot-2) commits key-disjoint entries in key order with exact key bounds,
@@ -23,9 +22,19 @@ knows the profile can query byte ranges without running a query engine or catalo
 - **Plain Parquet compatibility:** Read an unsliced snapshot as a normal table in DuckDB, Spark, pyarrow or Trino (with [sliced entries](docs/concepts.md#row-range-entries), reading whole files can include unselected rows; use a manifest-aware reader or rewrite into unsliced parts).
 - **Pluggable storage:** A local directory implementation ships; an object store is an implementation you write. [Swath](https://github.com/varveio/swath) publishes one for S3, GCS and Azure Blob ([storage](docs/guides/storage-sources.md#use-a-published-object-store-source)).
 
+<!-- generated: status -->
+> **Pre-release.** Format 1 is a draft: draft revision 2, stored on disk as `format_version` 0 so that a draft file is never mistaken for a final one. The conformance suite is at revision `0.1.0-draft.7`. The Go module has version 0 releases ([changelog](go/CHANGELOG.md)); the Java reader has none. This documentation describes `main`, which may be ahead of the latest release. See [compatibility](docs/reference/compatibility.md) for what is stable.
+<!-- /generated -->
+
 ## Read, list and count
 
-The main use. Open a dataset, read the first keys under a prefix, then list its subfolders two per page. The
+Add the Go reader module:
+
+```sh
+go get github.com/varveio/seekparquet/go
+```
+
+Open a dataset, read the first keys under a prefix, then list its subfolders two per page. The
 dataset is a fixture of the conformance suite.
 
 <!-- snippet: go/example_docs_test.go#Example_readme -->
