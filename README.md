@@ -18,7 +18,7 @@ and every file carries a Parquet page index on its key column. Built at [Varve](
 for large immutable keyspaces on object storage (such as multi-million-object S3 inventories), a reader that
 knows the profile can query byte ranges without running a query engine or catalog:
 
-- **Direct key, range and delimiter reads:** Look up a key, scan a range or prefix, list a prefix with a delimiter S3 style, or resume any call from a cursor, reading only the manifest, touched footers and page indexes, and candidate pages (broad reads can still scan the dataset).
+- **Direct key, range and delimiter reads:** Look up a key, scan a range or prefix, list a prefix with a delimiter S3 style, or resume scans and listings from a cursor, reading only the manifest, touched footers and page indexes, and candidate pages (broad reads can still scan the dataset).
 - **Prefix counts and folds:** Count rows under a prefix without reading their values; the Go reader also folds matching columns with your own function.
 - **Plain Parquet compatibility:** Read an unsliced snapshot as a normal table in DuckDB, Spark, pyarrow or Trino (with [sliced entries](docs/concepts.md#row-range-entries), reading whole files can include unselected rows; use a manifest-aware reader or rewrite into unsliced parts).
 - **Pluggable storage:** A local directory implementation ships; an object store is an implementation you write. [Swath](https://github.com/varveio/swath) publishes one for S3, GCS and Azure Blob ([storage](docs/guides/storage-sources.md#use-a-published-object-store-source)).
