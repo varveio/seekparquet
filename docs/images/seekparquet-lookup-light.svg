@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 316" width="880" height="316" role="img" aria-label="SeekParquet lookup path">
+  <text x="16" y="22" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace' font-size="10.5" font-weight="600" fill="#143c44">QUERY</text>
+  <text x="68" y="22" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace' font-size="11.5" font-weight="600" fill="#0f3138">prefix "logs/2026/02/14/"</text>
+  <text x="864" y="22" text-anchor="end" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif' font-size="11" fill="#59636e">sorted byte-string key column · byte-range reads</text>
+  <line x1="16" y1="34" x2="864" y2="34" stroke="#d0d7de" stroke-width="1"/>
+
+  <text x="16" y="60" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif' font-size="12" font-weight="600" fill="#1f2328">1. Snapshot manifest</text>
+  <text x="16" y="76" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace' font-size="10.5" fill="#6e7781">CURRENT → manifest</text>
+  <text x="16" y="92" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif' font-size="11" fill="#59636e">key-disjoint parts,</text>
+  <text x="16" y="106" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif' font-size="11" fill="#59636e">exact min/max bounds</text>
+
+  <rect x="200" y="50" width="210" height="58" rx="5" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="212" y="70" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace' font-size="11" fill="#59636e">part-000.parquet</text>
+  <text x="212" y="88" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace' font-size="10.5" fill="#6e7781">logs/2026/01/01 .. 01/31</text>
+  <text x="398" y="70" text-anchor="end" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace' font-size="10.5" fill="#6e7781">skip</text>
+
+  <rect x="424" y="50" width="212" height="58" rx="5" fill="#e6f2f3" stroke="#143c44" stroke-width="1.5"/>
+  <text x="436" y="70" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace' font-size="11.5" font-weight="600" fill="#0f3138">part-001.parquet</text>
+  <text x="436" y="88" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace' font-size="11" font-weight="600" fill="#0f3138">logs/2026/02/01 .. 02/28</text>
+  <text x="624" y="70" text-anchor="end" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace' font-size="10.5" font-weight="600" fill="#143c44">match</text>
+
+  <rect x="650" y="50" width="214" height="58" rx="5" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="662" y="70" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace' font-size="11" fill="#59636e">part-002.parquet</text>
+  <text x="662" y="88" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace' font-size="10.5" fill="#6e7781">logs/2026/03/01 .. 03/31</text>
+  <text x="852" y="70" text-anchor="end" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace' font-size="10.5" fill="#6e7781">skip</text>
+
+  <line x1="424" y1="108" x2="200" y2="148" stroke="#8c959f" stroke-width="1" stroke-dasharray="4 3"/>
+  <line x1="636" y1="108" x2="864" y2="148" stroke="#8c959f" stroke-width="1" stroke-dasharray="4 3"/>
+
+  <text x="16" y="162" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif' font-size="12" font-weight="600" fill="#1f2328">2. Parquet page index</text>
+  <text x="16" y="178" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace' font-size="10.5" fill="#6e7781">ColumnIndex + OffsetIndex</text>
+  <text x="16" y="194" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif' font-size="11" fill="#59636e">page lower/upper bounds,</text>
+  <text x="16" y="208" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif' font-size="11" fill="#59636e">offset, size, first_row_index</text>
+
+  <rect x="200" y="148" width="664" height="68" rx="5" fill="none" stroke="#d0d7de" stroke-width="1"/>
+  <rect x="210" y="158" width="206" height="48" rx="4" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="222" y="176" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace' font-size="11" fill="#59636e">page 0</text>
+  <text x="404" y="176" text-anchor="end" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace' font-size="10.5" fill="#6e7781">skip</text>
+  <text x="222" y="194" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace' font-size="10.5" fill="#6e7781">02/01 .. 02/09</text>
+
+  <rect x="428" y="158" width="208" height="48" rx="4" fill="#e6f2f3" stroke="#143c44" stroke-width="1.5"/>
+  <text x="440" y="176" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace' font-size="11.5" font-weight="600" fill="#0f3138">page 1</text>
+  <text x="624" y="176" text-anchor="end" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace' font-size="10.5" font-weight="600" fill="#143c44">candidate</text>
+  <text x="440" y="194" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace' font-size="11" font-weight="600" fill="#0f3138">02/10 .. 02/17</text>
+
+  <rect x="648" y="158" width="206" height="48" rx="4" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="660" y="176" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace' font-size="11" fill="#59636e">page 2</text>
+  <text x="842" y="176" text-anchor="end" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace' font-size="10.5" fill="#6e7781">skip</text>
+  <text x="660" y="194" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace' font-size="10.5" fill="#6e7781">02/18 .. 02/28</text>
+
+  <line x1="532" y1="206" x2="532" y2="245" stroke="#143c44" stroke-width="1.5"/>
+  <path d="M527 239 L532 246 L537 239" fill="none" stroke="#143c44" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <text x="16" y="265" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif' font-size="12" font-weight="600" fill="#1f2328">3. Read candidate pages</text>
+  <text x="16" y="281" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif' font-size="11" fill="#59636e">no query engine or catalog</text>
+  <text x="16" y="295" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif' font-size="11" fill="#59636e">needed; broad reads can scan</text>
+
+  <rect x="200" y="247" width="664" height="54" rx="5" fill="#e6f2f3" stroke="#143c44" stroke-width="1.25"/>
+  <text x="216" y="269" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace' font-size="11.5" font-weight="600" fill="#0f3138">Get · Rows · List (delimiter + cursor)</text>
+  <text x="848" y="269" text-anchor="end" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace' font-size="11" fill="#59636e">byte range of page 1 (+ projected columns)</text>
+  <text x="216" y="289" font-family='ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace' font-size="11.5" font-weight="600" fill="#0f3138">Count</text>
+  <text x="262" y="289" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif' font-size="11" fill="#59636e">from row positions without decoding value columns (Go reader also folds)</text>
+</svg>
