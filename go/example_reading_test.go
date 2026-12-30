@@ -327,6 +327,32 @@ func ExampleDataset_Plan() {
 	// scanned: 30
 }
 
+// Look at the schema of every part a plan reads, and of no other.
+func ExamplePlan_Parts() {
+	ctx := context.Background()
+	d, err := seekparquet.OpenDir(ctx, "../conformance/datasets/multipart", seekparquet.OpenOptions{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer d.Close()
+	p, err := d.Plan(ctx, []seekparquet.Selection{{Span: seekparquet.PrefixSpan([]byte("logs/2026/02/"))}}, nil, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("parts:", len(d.Metadata().Parts))
+	for _, part := range p.Parts() {
+		columns, err := d.Columns(ctx, part, nil)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("part %d: %d columns\n", part, len(columns))
+	}
+	// Output:
+	// parts: 3
+	// part 0: 4 columns
+	// part 1: 4 columns
+}
+
 func ExamplePlan_Split() {
 	ctx := context.Background()
 	d, err := seekparquet.OpenDir(ctx, "../conformance/datasets/multipart", seekparquet.OpenOptions{})

@@ -184,6 +184,31 @@ func (plan *Plan) ProjectedBytes() (n int64, exact bool) { return plan.bytes, !p
 // the caller owns.
 func (plan *Plan) Columns() []string { return slices.Clone(plan.columns) }
 
+// Parts returns the parts that hold a row of the plan, as ascending indexes
+// into Metadata().Parts, each once; nil when the plan has no rows. Sliced
+// entries of one file are parts of their own. The slice belongs to the
+// caller.
+//
+// It performs no I/O and also works after Dataset.Close. The row counts of
+// the manifest place the parts, so one no read has checked is listed all the
+// same, and being listed does not mean a part is checked: Dataset.Columns
+// checks one. Planning may have checked a part that is not listed, to find
+// that a selection has no row in it.
+func (plan *Plan) Parts() []int {
+	r := plan.r
+	var out []int
+	for _, sp := range plan.spans {
+		i := r.partAt(sp.start)
+		if n := len(out); n > 0 && out[n-1] == i {
+			i++ // the span before ends in the part this one starts in
+		}
+		for ; i < len(r.parts) && r.parts[i].start < sp.end; i++ {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
 // plan plans selections; see Dataset.Plan. One scan positions at every
 // end it decodes, so that the key pages planning decodes are checked
 // against each other (CHECK-2). An end that metadata proves (cut) is not
