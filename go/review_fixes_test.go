@@ -218,9 +218,10 @@ func TestVerifyHostileIndexLength(t *testing.T) {
 	}
 }
 
-// TestVerifyPageFailure: when the key pages Verify reads ahead of a part's
-// check fail, it reports the refusal a serial check reaches first.
-func TestVerifyPageFailure(t *testing.T) {
+// TestVerifyMergedHeadFailure: when the range of a part's head merged with
+// its first key page fails but its head alone reads, Verify reports the
+// refusal a serial check reaches first, not the failed range.
+func TestVerifyMergedHeadFailure(t *testing.T) {
 	keys := fixtureKeys(2400)
 	dir := write(t, parts(testutil.Part{GroupRows: 150, PageBytes: 400}, split(keys, 4)...))
 	rewrite(t, dir, 2, func(m *format.FileMetaData) {
@@ -234,22 +235,19 @@ func TestVerifyPageFailure(t *testing.T) {
 	if RefusalCodeOf(want) == "" {
 		t.Fatalf("the broken key column: %v", want)
 	}
-	failed := make(chan struct{}) // closed when part 2's first page has failed
-	src := &readHookSource{Source: dirOf(t, dir), read: func(path string, _ int, off int64) error {
-		if off == 4 && path == testutil.PartPath(2) {
-			close(failed)
+	var merged atomic.Int64
+	src := &readHookSource{Source: dirOf(t, dir), read: func(path string, n int, off int64) error {
+		if off == 0 && n > 4 && path == testutil.PartPath(2) {
+			merged.Add(1)
 			return errBoom
-		}
-		if path == testutil.PartPath(0) {
-			<-failed
 		}
 		return nil
 	}}
 	d, err := OpenDataset(ctx, src, nearWindow(t, dir, 4))
 	must(t, err)
 	t.Cleanup(func() { _ = d.Close() })
-	if err := d.Verify(ctx, nil); refusalOf(err) != refusalOf(want) {
-		t.Fatalf("Verify: %v, want %v", err, want)
+	if err := d.Verify(ctx, nil); refusalOf(err) != refusalOf(want) || merged.Load() != 1 {
+		t.Fatalf("Verify: %v, want %v (%d merged reads failed)", err, want, merged.Load())
 	}
 }
 

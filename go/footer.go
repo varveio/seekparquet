@@ -136,7 +136,10 @@ func decodeBounded(raw []byte, v any, budget int64, nonempty ...reflect.Type) (i
 // maxWindow of 0 reads the trailer alone, then the footer: the file's head
 // and footer, nothing else (InspectFooter). Nothing is allocated from the
 // declared footer length before it is checked.
-func readFooter(ctx context.Context, name string, file io.ReaderAt, size int64, lim *Limits, st *ReadStats, maxWindow int64, concurrency int) (_ *parquet.File, tail footerTail, err error) {
+//
+// With deferHead a head outside the window is not read but taken to be PAR1
+// (footerTail.headless): the caller must check it (checkHead).
+func readFooter(ctx context.Context, name string, file io.ReaderAt, size int64, lim *Limits, st *ReadStats, maxWindow int64, concurrency int, deferHead bool) (_ *parquet.File, tail footerTail, err error) {
 	at := storageReader{r: bind(ctx, file), op: operationOf(ctx), st: st, name: name}
 	bad := func(format string, args ...any) error {
 		return refusePart(CodeInvalidFooter, name, -1, format, args...)
@@ -150,7 +153,12 @@ func readFooter(ctx context.Context, name string, file io.ReaderAt, size int64, 
 	}
 	win := make([]byte, window)
 	var head []byte
-	if window < size {
+	if window < size && deferHead {
+		tail.headless, head = true, []byte("PAR1")
+		if err := at.readFull(win, size-window); err != nil {
+			return nil, tail, footerError(ctx, name, err)
+		}
+	} else if window < size {
 		// The head magic and the window are read together; a failure of
 		// the head is reported first, as when it was read first.
 		head = make([]byte, 4)
@@ -168,11 +176,8 @@ func readFooter(ctx context.Context, name string, file io.ReaderAt, size int64, 
 		head = win[:4:4]
 	}
 	trailer := win[window-8:]
-	if string(head) == "PARE" || string(trailer[4:]) == "PARE" {
-		return nil, tail, errEncrypted()
-	}
-	if string(head) != "PAR1" || string(trailer[4:]) != "PAR1" {
-		return nil, tail, bad("the file does not begin and end with PAR1")
+	if err := checkMagic(name, head, trailer[4:]); err != nil {
+		return nil, tail, err
 	}
 	n := int64(binary.LittleEndian.Uint32(trailer[:4]))
 	if n > size-12 {
@@ -256,6 +261,35 @@ func readFooter(ctx context.Context, name string, file io.ReaderAt, size int64, 
 type footerTail struct {
 	off, footerStart int64
 	data             []byte
+	// headless is set when the part's head was not read (deferHead).
+	headless bool
+}
+
+// checkMagic checks the first and last 4 bytes of a part.
+func checkMagic(name string, head, end []byte) error {
+	switch {
+	case string(head) == "PARE" || string(end) == "PARE":
+		return errEncrypted()
+	case string(head) != "PAR1" || string(end) != "PAR1":
+		return refusePart(CodeInvalidFooter, name, -1, "the file does not begin and end with PAR1")
+	}
+	return nil
+}
+
+// checkHead checks the head of a part whose tail is headless, reading it
+// when head is nil. The end was judged with the tail, or not read at all.
+func (t *footerTail) checkHead(ctx context.Context, name string, file io.ReaderAt, head []byte, st *ReadStats) error {
+	if head == nil {
+		head = make([]byte, 4)
+		at := storageReader{r: bind(ctx, file), op: operationOf(ctx), st: st, name: name}
+		if err := at.readFull(head, 0); err != nil {
+			return footerError(ctx, name, err)
+		}
+	}
+	if t.data == nil {
+		return nil
+	}
+	return checkMagic(name, head, t.data[len(t.data)-4:])
 }
 
 // bytes returns the length bytes at off when the tail holds them, or nil.

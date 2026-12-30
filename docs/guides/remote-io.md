@@ -41,7 +41,7 @@ What the Go reader reads, by step:
 | Seek to a repeated key or a cursor | starts at the predecessor of the first row group whose first key is at or above it, so earlier rows of the key group are kept; a cursor moves to its row through the OffsetIndex row positions without decoding the rows between |
 | Projected values | the value pages of the returned rows; a projected chunk's OffsetIndex is read the first time a request needs it and kept within `Limits.OffsetIndexMemory`; a chunk without one has its page headers walked from its start |
 | Listing | resumes after each common prefix at the prefix's successor, skipping the pages wholly under it; the page it lands on and the pages around a prefix's boundaries still decode some keys under it |
-| `Verify` | checks part files concurrently, each once however many entries name it, in two rounds (its end and head together; then the key pages of each part's first row in each row group and of its last row), or three over a `SizedSource` whose first read of a file pins its version alone; a second `Verify` of the same `Dataset` reads nothing |
+| `Verify` | checks part files concurrently, each once however many entries name it, in two rounds (its end; then the key pages of each part's first row in each row group and of its last row); a second `Verify` of the same `Dataset` reads nothing |
 
 Within a request, complete key-page extents admitted to a bounded memo are reused (`RequestMemoHitBytes`).
 So a cold query costs the manifest plus one tail read per part it touches, then the index loads and pages

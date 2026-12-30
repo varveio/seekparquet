@@ -23,9 +23,7 @@ No format change and no change to the exported API.
   unless the part has been checked by then, and a later request tries again. `ReadStats` counts a shared fetch
   once. Requests that need the same key page index at once load it once too.
 
-- `Verify` and `BuildListIndex` read a part's head with its end. `BuildListIndex` takes one round fewer on a
-  Source without range batches. `Verify` makes one more request for each part, of 4 bytes, and one round more on
-  a Source that orders a file's first reads one after another.
+- `BuildListIndex` reads a part's head with its end: one round fewer on a Source without range batches.
 
 - `FoldRows` no longer looks at every part of the dataset for each of its row spans, and no request over a
   dataset without nested or repeated columns looks at every part to check its projection.

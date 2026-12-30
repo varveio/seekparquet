@@ -170,13 +170,14 @@ func TestSharedFetchReads(t *testing.T) {
 }
 
 // TestSharedFetchAlone: a request that needs a part's footer alone does not
-// wait for the key pages a Verify it shares the fetch with reads.
+// wait for the key pages a Verify it shares the fetch with reads, and checks
+// the part's head itself.
 func TestSharedFetchAlone(t *testing.T) {
 	dir := write(t, parts(testutil.Part{PageBytes: 400}, fixtureKeys(2400)))
 	verified(t, dir, OpenOptions{})
 	info, err := os.Stat(partFile(dir, 0))
 	must(t, err)
-	synctest.Test(t, func(t *testing.T) {
+	check := func(t *testing.T, code RefusalCode) {
 		const tail = 8 << 10
 		src := &trackSource{Source: dirOf(t, dir), delay: func(_ string, off int64, n int) time.Duration {
 			if n > 4 && off < info.Size()-tail { // a key page
@@ -190,8 +191,9 @@ func TestSharedFetchAlone(t *testing.T) {
 		go func() { done <- d.Verify(c, nil) }()
 		synctest.Wait()
 		began := time.Now()
-		_, err := d.Columns(ctx, 0, nil)
-		must(t, err)
+		if _, err := d.Columns(ctx, 0, nil); RefusalCodeOf(err) != code || code == "" && err != nil {
+			t.Errorf("Columns: %v, want %q", err, code)
+		}
 		if wait := time.Since(began); wait > time.Second {
 			t.Errorf("Columns waited %v", wait)
 		}
@@ -200,7 +202,10 @@ func TestSharedFetchAlone(t *testing.T) {
 			t.Errorf("Verify: %v", err)
 		}
 		src.closed(t, d)
-	})
+	}
+	synctest.Test(t, func(t *testing.T) { check(t, "") })
+	setHead(t, dir, 0, "XAR1")
+	synctest.Test(t, func(t *testing.T) { check(t, CodeInvalidFooter) })
 }
 
 // TestSharedFetchCancel: a request cancelled while others wait for a fetch

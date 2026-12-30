@@ -157,9 +157,9 @@ func (f limitFile) read(c context.Context, p []byte, off int64) (int, error) {
 }
 
 // TestVerifyConcurrency: Verify keeps at most the internal concurrency limit reads
-// in flight and checks every part in one read of its end and one of its
-// head, then one of each row group's first key page and one of its last key
-// page; a second Verify reads nothing.
+// in flight and checks every part in one read of its end, then one of each
+// row group's first key page, the first with the part's head, and one of
+// its last key page; a second Verify reads nothing.
 func TestVerifyConcurrency(t *testing.T) {
 	keys := fixtureKeys(4000)
 	dir := write(t, parts(testutil.Part{GroupRows: 150, PageBytes: 400}, split(keys, 8)...))
@@ -187,7 +187,7 @@ func TestVerifyConcurrency(t *testing.T) {
 			}
 		}
 		groups := len(d.r.parts[0].groups)
-		if want := int64(1 + 8*(2+groups+1)); src.reads.Load() != want { // the manifest, then per part
+		if want := int64(1 + 8*(1+groups+1)); src.reads.Load() != want { // the manifest, then per part
 			t.Fatalf("Concurrency %d: %d reads, want %d (%d row groups a part)", n, src.reads.Load(), want, groups)
 		}
 		before := src.reads.Load()

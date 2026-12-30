@@ -143,7 +143,7 @@ var ioBudgets = []ioBudget{
 	{"split/plan", ioMetrics{3, 2, 2097156, 0, 2}, none, current},
 	{"split/split4", ioMetrics{0, 0, 0, 0, 0}, ioTarget{0, 0}, atTarget},
 	{"split/shards-concurrent", ioMetrics{4, 1, 666598, 0, 4}, ioTarget{20, 5}, atTarget},
-	{"verify/cold", ioMetrics{32, 3, 8477103, 0, 20}, ioTarget{24, 3}, current},
+	{"verify/cold", ioMetrics{28, 3, 8477103, 0, 20}, ioTarget{24, 3}, current},
 	{"verify/warm", ioMetrics{0, 0, 0, 0, 0}, ioTarget{0, 0}, atTarget},
 	{"browse/count-prefix", ioMetrics{0, 0, 0, 0, 0}, ioTarget{0, 0}, atTarget},
 	{"browse/sum-prefix", ioMetrics{1, 1, 6153, 0, 1}, ioTarget{1, 1}, atTarget},
@@ -195,7 +195,7 @@ var ioCapableBudgets = []ioBudget{
 	{"split/plan", ioMetrics{2, 2, 2097156, 0, 1}, none, current},
 	{"split/split4", ioMetrics{0, 0, 0, 0, 0}, ioTarget{0, 0}, atTarget},
 	{"split/shards-concurrent", ioMetrics{4, 1, 666598, 0, 4}, ioTarget{20, 5}, atTarget},
-	{"verify/cold", ioMetrics{28, 3, 8477103, 0, 20}, ioTarget{24, 3}, current},
+	{"verify/cold", ioMetrics{24, 2, 8477103, 0, 20}, ioTarget{24, 3}, atTarget},
 	{"verify/warm", ioMetrics{0, 0, 0, 0, 0}, ioTarget{0, 0}, atTarget},
 	{"browse/count-prefix", ioMetrics{0, 0, 0, 0, 0}, ioTarget{0, 0}, atTarget},
 	{"browse/sum-prefix", ioMetrics{1, 1, 6153, 0, 1}, ioTarget{1, 1}, atTarget},
@@ -224,7 +224,7 @@ var ioRepeatedBudgets = []ioBudget{
 	{"list-ra0/page1-warm", ioMetrics{3, 1, 73448, 0, 3}, ioTarget{4, 2}, atTarget},
 	{"scan-part/cold", ioMetrics{6, 3, 2697866, 0, 4}, ioTarget{20, 5}, atTarget},
 	{"scan-part/warm", ioMetrics{4, 1, 600710, 0, 4}, ioTarget{20, 5}, atTarget},
-	{"verify/cold", ioMetrics{28, 3, 8456109, 0, 20}, ioTarget{24, 3}, current},
+	{"verify/cold", ioMetrics{24, 2, 8456109, 0, 20}, ioTarget{24, 3}, atTarget},
 	{"verify/warm", ioMetrics{0, 0, 0, 0, 0}, ioTarget{0, 0}, atTarget},
 }
 

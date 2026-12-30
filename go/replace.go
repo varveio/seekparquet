@@ -373,7 +373,7 @@ func (d *Dataset) readReplacement(ctx context.Context, index int, rep Replacemen
 		return nil, err
 	}
 	st.PartsOpened++
-	footer, _, err := readFooter(ctx, rep.Path, f, f.Size(), &d.r.limits, st, 0, 1)
+	footer, _, err := readFooter(ctx, rep.Path, f, f.Size(), &d.r.limits, st, 0, 1, false)
 	if err != nil {
 		_ = f.Close()
 		return nil, err

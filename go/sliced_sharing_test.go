@@ -345,7 +345,7 @@ func TestSlicedProbesUseCheckedIndex(t *testing.T) {
 	var memo pageMemo
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	d.r.fetchProbes(ctx, p, p.file, p.size, p.footer, p.groups, p.retainedBytes, &memo, new(ReadStats))
+	d.r.fetchProbes(ctx, p, p.file, p.size, p.footer, p.groups, p.retainedBytes, false, &memo, new(ReadStats))
 	runtime.ReadMemStats(&after)
 	if memo.get(p.dataFile, index.pages[index.pageAt(p.firstRow)].offset, index.pages[index.pageAt(p.firstRow)].size) == nil {
 		t.Fatal("the entry's key page was not fetched")
