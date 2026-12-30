@@ -12,6 +12,34 @@ optional, they stop at the edge of one file, and nothing guarantees that a file 
 sorted. SeekParquet requires them on the key column, defines the dataset across files, and defines what a
 reader checks.
 
+Several engines read the page index for a predicate on a sorted key, so a lookup in them decodes a few pages
+instead of a row group. We checked these versions in December 2026:
+
+| For a key predicate | Checked |
+|---|---|
+| Prune pages with the page index | DuckDB 2.0.1 (by default; 2.0.0 does not), ClickHouse 26.12, DataFusion 56.1.0, Doris 4.2.0, parquet-java 1.18.2, and Trino 484 and Spark 4.3.0 on a key annotated as a string |
+| Prune by row-group statistics only | pyarrow 27.0.0, Polars 2.2.0, Daft 0.7.26 |
+
+A reader that knows the profile adds three operations that use the key order. Over the same files, in the plain
+queries we checked:
+
+- **Stopping an ordered range at its limit.** DuckDB, ClickHouse, Trino and Doris read on past the rows that
+  `ORDER BY key LIMIT 100` returns. DataFusion plans an ordered scan without a sort, but its limit did not stop
+  page reads.
+- **Listing with a delimiter.** The grouped queries read every key under the prefix. A SeekParquet listing
+  skips the pages wholly under each common prefix.
+- **Counting a key range from row positions.** DuckDB, ClickHouse, Trino, Spark and Doris decode the keys of
+  the range. DataFusion with filter pushdown counts whole row groups from metadata and decodes the others.
+
+These describe plain queries, not what is possible. A client that picks the files itself, sends one query per
+step or reads page bounds can recover part of this in some engines. A purpose-built reader on arrow-rs or
+parquet-java can skip the same pages.
+
+An analytical engine reading the same files is often the better tool for whole-table scans and for aggregates
+with a selective filter on a value column. It prunes on value-column statistics and scans in parallel; the
+SeekParquet reader prunes by key only. One statement that looks up hundreds of keys can also beat a loop of
+single lookups, depending on the engine and the data. Compare them on your own queries.
+
 ## Profiles on Parquet
 
 [GeoParquet](https://github.com/opengeospatial/geoparquet) is the model for a profile: plain Parquet plus
@@ -44,6 +72,16 @@ existing, unsorted files and supports several lookup keys. SeekParquet needs no 
 keep in sync, because its index is standard Parquet metadata inside each file, but it requires the data to be
 sorted by one key. Prefer an external index for point lookups over data you cannot rewrite.
 
+Published projects near this approach, as of December 2026:
+
+- [Pique](https://github.com/state-vector/pique-rs) (checked at 0.1.7) builds a sorted key index in sidecar
+  files beside the Parquet files. Its API ships exact-key lookup, without ranges, listings or counts.
+- [Infino](https://infino.ai/) (checked at 1.4.4) is a search engine that embeds its indexes in valid Parquet
+  files listed by a manifest. Data is ingested into its own files.
+- [parquet_aramid](https://crates.io/crates/parquet_aramid) (checked at 0.4.1) reads existing Parquet files as a
+  key-value store, using file, row-group and page indexes. It did not prune on a byte-string key, and has no
+  ranges or listings.
+
 ## SSTables on other containers
 
 Hadoop's `MapFile` (a sorted SequenceFile plus a separate index file) and Avro's `SortedKeyValueFile` (a
@@ -55,7 +93,7 @@ row-oriented and are not read directly by today's analytics engines; Parquet sto
 
 Apache Iceberg, Delta Lake and Apache Hudi manage tables: snapshots, schema evolution, deletes, catalogs.
 Their sort orders are advisory and their metadata prunes whole files; page-level skipping, where it happens,
-is up to the engine reading the Parquet files (Trino, for example, uses Parquet page indexes). They solve a
+is up to the engine reading the [Parquet files](#parquet-itself). They solve a
 broader problem, and no table format guarantees key order across files or defines listing semantics.
 SeekParquet files are valid Parquet data files, so a table format can reference them, as long as nothing
 rewrites them outside the profile.
