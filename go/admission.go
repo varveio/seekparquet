@@ -43,20 +43,21 @@ type rowAdmission struct {
 	plan *Plan
 }
 
-// admitRows plans each span alone, without columns, to learn its count
-// and whether it is exact, and then admits the work of the spans that
+// admitRows plans the spans together, without columns, to learn the count
+// of each and whether it is exact, and then admits the work of the spans that
 // hold rows. Work with columns and a finite budget is admitted by
 // budgetValues; otherwise every candidate is admitted.
 func (d *Dataset) admitRows(ctx context.Context, spans []RowSpan, w rowWork, st *ReadStats) (*rowAdmission, error) {
 	a := &rowAdmission{status: make([]FoldStatus, len(spans)), counts: make([]int64, len(spans))}
-	for i, sp := range spans {
-		p, err := d.PlanRows(ctx, []RowSpan{sp}, nil, nil)
-		if err != nil {
-			return nil, err
-		}
-		n, exact := p.Count()
+	all, err := d.PlanRows(ctx, spans, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	for i, in := range all.inputs {
+		n := in.end - in.start
 		a.counts[i] = n
-		if !exact && !w.checkKeys {
+		// When the union is exact, so is each span.
+		if !w.checkKeys && !all.exact && !d.r.checkedRows(in.start, in.end) {
 			continue
 		}
 		a.status[i] = FoldExact

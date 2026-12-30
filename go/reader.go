@@ -63,6 +63,10 @@ type reader struct {
 	// the checked parts, and the first checked part holding it (COL-5).
 	columnsMu sync.Mutex
 	columns   map[string]column
+	// nested is set once a checked part holds a column that cannot be
+	// projected (COL-3): until then no projection need be looked up in the
+	// parts.
+	nested atomic.Bool
 
 	// fetchMu guards the parts' fetches in progress (dataFile.fetch) and
 	// who holds them. No I/O runs under it.
@@ -544,6 +548,7 @@ func (r *reader) fill(ctx context.Context, p *dataFile, in fetchedInput, st *Rea
 		rep, _ := e.se.RepetitionType.Get()
 		if e.leaf < 0 || rep == format.Repeated || dup[name] {
 			p.unsupported[name] = true
+			r.nested.Store(true)
 			continue
 		}
 		p.leaves[name] = leaf{index: e.leaf, typ: f.Type(), optional: rep == format.Optional}

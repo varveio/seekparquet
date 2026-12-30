@@ -28,6 +28,12 @@ No format change and no change to the exported API.
   request tries again. The first request to use a shared fetch once it has ended counts it in `ReadStats`.
   Requests that need the same key page index at once load it once too.
 
+- `FoldRows` no longer looks at every part of the dataset for each of its row spans, and no request over a
+  dataset without nested or repeated columns looks at every part to check its projection.
+
+- `BuildListIndex` stops comparing the keys of a page once it has more directory changes than
+  `MaxChangesPerPage`.
+
 - Planning with columns reads a part's OffsetIndexes together when the read of the part's end did not hold them.
 
 - `BuildListIndex` reads a part's head with its end: one round fewer on a Source without range batches.
