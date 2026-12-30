@@ -180,7 +180,7 @@ func TestOpLimit(t *testing.T) {
 		if f.maxSeen.Load() != 3 {
 			t.Fatalf("%d in flight, limit 3", f.maxSeen.Load())
 		}
-		l := &op.limit
+		l := op.limit
 		if err := l.acquire(context.Background(), 3); err != nil {
 			t.Fatal(err)
 		}

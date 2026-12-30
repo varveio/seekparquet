@@ -156,9 +156,10 @@ var ErrClosed = errors.New("seekparquet: closed")
 // It is an implementation or caller limit, not a refusal of the data.
 var ErrLimitExceeded = errors.New("seekparquet: limit exceeded")
 
-// detach returns a copy of a refusal or unsupported error that shares
-// nothing with err, so that a caller changing the error it was handed
-// cannot change the copy a part keeps for later reads.
+// detach returns a copy of a refusal, unsupported or limit error that
+// shares nothing with err, so that a caller changing the error it was
+// handed cannot change the copy a part keeps for later reads, or a fetch
+// for the others that wait for it.
 func detach(err error) error {
 	switch e := err.(type) {
 	case *RefusalError:
@@ -166,6 +167,9 @@ func detach(err error) error {
 		c.Key = bytes.Clone(e.Key)
 		return &c
 	case *UnsupportedError:
+		c := *e
+		return &c
+	case *LimitError:
 		c := *e
 		return &c
 	}

@@ -25,7 +25,10 @@ import "sync"
 // page index loaded by an earlier request is reused, not loaded, a
 // projected column chunk's OffsetIndex kept by an earlier request
 // (Limits.OffsetIndexMemory) is not read again, and a decoded first key is
-// reused without decoding. PlanRows without columns does no storage I/O;
+// reused without decoding. Requests that come at once to a part no read has
+// checked share one fetch of it, which only the first of them to use it
+// once it has ended counts, in PartsOpened and the source reads.
+// PlanRows without columns does no storage I/O;
 // FoldRows without CheckKeys reads projected values without implicit
 // key-index reads or key decoding. Explicitly projecting the key column
 // requests its values.
@@ -36,7 +39,7 @@ type ReadStats struct {
 	// a dense page, or a run that cannot establish an exact successor.
 	ListIndexDelimiter, ListIndexMissingGroup, ListIndexDensePage, ListIndexUnsafeRun int64
 	// PartsOpened is the number of parts the request was the first to
-	// touch and opened from the Source to check (CHECK-1), whether or not
+	// use, opened from the Source to check (CHECK-1), whether or not
 	// the check passed. The footer reads are in SourceReads.
 	PartsOpened int64
 	// KeyPagesDecoded is the number of key column data pages the request

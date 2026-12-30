@@ -13,13 +13,20 @@ No format change and no change to the exported API.
   `PlanRows` and `Plan` with columns, for every part holding a selected row, and so `FoldRows`; and `Plan`, for
   the parts its selections' ends lie in. Up to 64 parts are fetched at once, as `Verify` does, so each planning
   operation can hold that many open files and parts' ends (`ReadPolicy.MetadataPrefetchBytes` each) while it
-  runs, and concurrent operations that much each. Parts are still checked in the order planning reaches them, so
-  a fault that every read meets gives the error it did before. Under cancellation, or a read failure that comes
-  and goes, a plan can fail on another part than it would have. A plan may open parts it does not come to
-  check, more so when it fails; it closes them, and `ReadStats` counts them. Directories opened with `OpenDir`'s zero `ReadPolicy` still open one
-  part at a time, and `FoldRows` with a `ValueBudgetBytes` still opens parts as its budget admits them. On the
-  fake store of `TestReadBudgetsManyParts`, planning two columns over 16 unopened parts goes from 32 rounds to
-  4, and a fold of one column over them, checking keys, from 33 to 5, with the same requests.
+  runs, and concurrent operations over different parts that much each. Parts are still checked in the order
+  planning reaches them, so a fault that every read meets gives the error it did before. Under cancellation, or
+  a read failure that comes and goes, a plan can fail on another part than it would have. A plan may open parts
+  it does not come to check, more so when it fails; it closes them, and `ReadStats` counts them. Directories
+  opened with `OpenDir`'s zero `ReadPolicy` still open one part at a time, and `FoldRows` with a
+  `ValueBudgetBytes` still opens parts as its budget admits them. On the fake store of
+  `TestReadBudgetsManyParts`, planning two columns over 16 unopened parts goes from 32 rounds to 4, and a fold
+  of one column over them, checking keys, from 33 to 5, with the same requests.
+
+- Requests that come at once to a part no read has checked, over a remote Source, share one fetch of it, where
+  each plan or `Verify` opened it and read its end for itself. A request that is cancelled leaves the fetch to
+  the others; it stops when no request is left. A failed fetch fails every request waiting for it, and a later
+  request tries again. The first request to use a shared fetch once it has ended counts it in `ReadStats`.
+  Requests that need the same key page index at once load it once too.
 
 - Planning with columns reads a part's OffsetIndexes together when the read of the part's end did not hold them.
 

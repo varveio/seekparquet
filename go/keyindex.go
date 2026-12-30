@@ -9,6 +9,7 @@ import (
 	"errors"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 	"unsafe"
 
@@ -70,9 +71,39 @@ func (index *groupIndex) selected(g *group) (first, end int) {
 // keyIndex returns the checked key page index of a non-empty physical row
 // group, loading it on first use (RG-2 to RG-4), within the limits on page
 // indexes and on the memory the Dataset retains for them. Concurrent first
-// uses may both load it; one result is kept.
+// uses take turns: one loads it, under its own operation, and the others
+// wait and find it kept, or, when that load failed or was cut short, try
+// in turn.
 func (p *dataFile) keyIndex(ctx context.Context, physical int, st *ReadStats) (*groupIndex, error) {
-	return p.loadKeyIndex(ctx, physical, st, true)
+	r, at := p.r, &p.index[physical]
+	for {
+		if index := at.Load(); index != nil {
+			return index, nil
+		}
+		r.indexMu.Lock()
+		loading := r.indexLoads[at]
+		if loading == nil {
+			if r.indexLoads == nil {
+				r.indexLoads = map[*atomic.Pointer[groupIndex]]chan struct{}{}
+			}
+			loading = make(chan struct{})
+			r.indexLoads[at] = loading
+			r.indexMu.Unlock()
+			defer func() {
+				r.indexMu.Lock()
+				delete(r.indexLoads, at)
+				r.indexMu.Unlock()
+				close(loading)
+			}()
+			return p.loadKeyIndex(ctx, physical, st, true)
+		}
+		r.indexMu.Unlock()
+		select {
+		case <-loading:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 }
 
 // Build-only loads reuse existing entries but never charge or publish new ones.

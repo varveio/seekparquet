@@ -110,7 +110,7 @@ The estimates below come from [`Limits`](https://pkg.go.dev/github.com/varveio/s
 | Key page | Byte payload plus offsets or dictionary indexes; `PageMemory` uses the conservative scalar estimate |
 | Projected scratch | High-water capacity retained per projected column until the operation ends; allow for header and dictionary buffers too |
 | Fetched, undecoded windows | See [`ReadPolicy`](https://pkg.go.dev/github.com/varveio/seekparquet/go#ReadPolicy) for the retention bound and exclusions |
-| Parts fetched ahead by planning, `Verify` or `BuildListIndex` over a Source | Up to 64 parts' ends, `ReadPolicy.MetadataPrefetchBytes` each (128 MiB at the default 2 MiB), and as many open files, until each part is checked; for each such operation running, so concurrent operations multiply it |
+| Parts fetched ahead by planning, `Verify` or `BuildListIndex` over a Source | Up to 64 parts' ends, `ReadPolicy.MetadataPrefetchBytes` each (128 MiB at the default 2 MiB), and as many open files, until each part is checked; for each such operation running, though operations over the same unchecked parts share them |
 | Owning rows and values | Result cardinality × actual key/value sizes; use `Scan` to process borrowed batches |
 | Concurrent operations or shards | Sum their independent scratch, decoded pages, windows, and results |
 

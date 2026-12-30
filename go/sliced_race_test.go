@@ -41,16 +41,13 @@ func padFooter(t *testing.T, path string, size int64) {
 	t.Fatalf("no padding makes %s %d bytes", path, size)
 }
 
-// TestVerifyProbesItsOwnHandle: a Source's immutability holds per handle,
-// so two handles of one path may hold versions that lay the same rows, in
-// the same bytes and bounds, out in different row groups. Verify opens a
-// part with one row group and, before it has read its footer, a concurrent
-// read checks the part through its own handle, of a version with two.
-// Verify then chooses the pages to fetch from the footer of the handle it
-// fetches them from, not from the row groups the other handle published,
-// and goes on with the published handle, with unsliced and with sliced
-// entries.
-func TestVerifyProbesItsOwnHandle(t *testing.T) {
+// TestVerifySharesItsHandle: a Source's immutability holds per handle, so
+// two handles of one path may hold versions that lay the same rows, in the
+// same bytes and bounds, out in different row groups. A read that comes to
+// a part while Verify fetches it waits for that fetch and opens no handle
+// of its own, whose version would have two row groups where Verify's has
+// one, with unsliced and with sliced entries.
+func TestVerifySharesItsHandle(t *testing.T) {
 	keys := fixtureKeys(600)
 	for _, sliced := range []bool{false, true} {
 		t.Run(fmt.Sprintf("sliced=%v", sliced), func(t *testing.T) {
@@ -75,7 +72,7 @@ func TestVerifyProbesItsOwnHandle(t *testing.T) {
 
 			src := newVersionSource(t, one)
 			src.open = func(name string, nth int) (Source, string) {
-				if nth == 1 { // the read's open, after Verify's
+				if nth == 1 { // a second open
 					return other, name
 				}
 				return nil, ""
@@ -96,17 +93,17 @@ func TestVerifyProbesItsOwnHandle(t *testing.T) {
 			case err := <-verified:
 				t.Fatalf("Verify returned before it read its handle: %v", err)
 			}
-
-			// A read checks the part first, through its own handle, whose
-			// two row groups are published.
-			_, err = d.Columns(ctx, 0, nil)
-			must(t, err)
-			if n := len(d.r.parts[0].groups); n != 2 {
-				t.Fatalf("the read published %d row groups, want the 2 of its handle", n)
-			}
+			read := make(chan error, 1)
+			go func() {
+				_, err := d.Columns(ctx, 0, nil)
+				read <- err
+			}()
+			awaitHolders(d, 0, 2)
 			close(release)
-			if err := <-verified; err != nil {
-				t.Fatalf("Verify: %v", err)
+			must(t, <-read)
+			must(t, <-verified)
+			if n := len(d.r.parts[0].groups); n != 1 || src.opened.Load() != 1 {
+				t.Fatalf("%d row groups published of %d handles, want the 1 of 1", n, src.opened.Load())
 			}
 			rows, err := d.Rows(ctx, Query{Limit: int64(len(keys)) + 1}, nil)
 			must(t, err)

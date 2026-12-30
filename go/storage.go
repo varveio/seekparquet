@@ -212,7 +212,7 @@ type ReadPolicy struct {
 	// than it costs one more read of exactly the missing bytes. An
 	// operation that checks several parts (Verify, BuildListIndex, planning)
 	// can hold up to 64 parts' ends at once, outside the windows, and each
-	// of several running at once can hold as many. Default
+	// of several running at once over different parts can hold as many. Default
 	// 2 MiB; OpenDir's default is 64 KiB.
 	MetadataPrefetchBytes int64
 	// DisableSpeculation disables optional fetching, including listing

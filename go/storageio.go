@@ -242,10 +242,12 @@ func shortRead(name string, n, want int, off int64, cause error) error {
 // limit bounds concurrent scalar reads and batch admission. Scalar reads
 // take one slot; capable-source
 // batches take up to the capacity without being subdivided. Nothing holds
-// a slot while it calls code that takes one.
+// a slot while it calls code that takes one. The fetch of a part shared by
+// several operations has an operation of its own, over the limit of the one
+// that started it (reader.holdFetch).
 type operation struct {
 	context.Context // the operation's own: cancelled when it ends
-	limit           opLimit
+	limit           *opLimit
 	// win is the operation's bytes read ahead (windows), made on first use.
 	win atomic.Pointer[windows]
 	// r, stop and cancel are what end releases, r nil for an open.
@@ -259,9 +261,7 @@ type operationKey struct{}
 // newOperation returns an operation under ctx whose ranges are limited to
 // concurrency at once.
 func newOperation(ctx context.Context, concurrency int) *operation {
-	o := &operation{Context: ctx}
-	o.limit.free, o.limit.size = concurrency, concurrency
-	return o
+	return &operation{Context: ctx, limit: &opLimit{free: concurrency, size: concurrency}}
 }
 
 // operationOf returns the operation ctx runs under, nil for none.
@@ -281,7 +281,7 @@ func (o *operation) Value(key any) any {
 // limitOf returns the limit of the operation ctx runs under, nil for none.
 func limitOf(ctx context.Context) *opLimit {
 	if o := operationOf(ctx); o != nil {
-		return &o.limit
+		return o.limit
 	}
 	return nil
 }

@@ -296,21 +296,31 @@ func TestPlanAheadClose(t *testing.T) {
 }
 
 // TestPlanAheadBound: each concurrent operation holds at most its window of
-// parts fetched and unchecked, so of their ends' bytes and open files; a
-// failed plan leaves open the files of the parts it checked alone.
+// parts fetched and unchecked, so of their ends' bytes and open files, and
+// operations over the same parts hold one window between them; a failed
+// plan leaves open the files of the parts it checked alone.
 func TestPlanAheadBound(t *testing.T) {
-	const n, slots, plans, tail = 40, 4, 3, 1 << 10
-	keys := fixtureKeys(4000)
-	for _, broken := range []bool{false, true} {
+	const n, slots, plans, tail = 39, 4, 3, 1 << 10
+	keys := fixtureKeys(3900)
+	for _, tc := range []struct{ broken, apart bool }{{false, false}, {true, false}, {false, true}} {
+		broken, windows, share := tc.broken, 1, int64(0) // share is the parts between two plans' first
+		if tc.apart {
+			windows, share = plans, n/plans
+		}
 		dir := write(t, parts(testutil.Part{GroupRows: 50, PageBytes: 200}, split(keys, n)...))
 		must(t, open(t, dir, OpenOptions{}).Verify(ctx, nil))
 		if broken {
 			setHead(t, dir, 3, "XAR1")
 		}
 		synctest.Test(t, func(t *testing.T) {
-			// Part 0's reads end last: the windows fill behind it.
+			// The reads of each plan's first part end last: the windows fill
+			// behind it.
+			slow := map[string]bool{}
+			for i := range plans {
+				slow[testutil.PartPath(i*int(share))] = true
+			}
 			src := &trackSource{Source: dirOf(t, dir), delay: func(name string) time.Duration {
-				if name == testutil.PartPath(0) {
+				if slow[name] {
 					return time.Hour
 				}
 				return time.Millisecond
@@ -321,19 +331,23 @@ func TestPlanAheadBound(t *testing.T) {
 			var wg sync.WaitGroup
 			for i := range plans {
 				wg.Go(func() {
-					_, errs[i] = d.PlanRows(ctx, []RowSpan{d.r.rowSpan(0, d.r.rows)}, []string{"size"}, &sts[i])
+					rows := d.r.rowSpan(int64(i)*share*d.r.parts[0].rows, d.r.rows)
+					if tc.apart {
+						rows = d.r.rowSpan(rows.Start.ordinal, rows.Start.ordinal+share*d.r.parts[0].rows)
+					}
+					_, errs[i] = d.PlanRows(ctx, []RowSpan{rows}, []string{"size"}, &sts[i])
 				})
 			}
 			time.Sleep(time.Minute)
-			want := int64(plans * slots)
+			want := int64(windows * slots)
 			if broken {
-				want -= plans // each plan's fetch of the broken part closed it
+				want-- // the fetch of the broken part closed it
 			}
 			if held := src.held.Load(); held != want {
 				t.Errorf("broken %v: %d files open while the first part's checks wait, want %d", broken, held, want)
 			}
-			if b := src.bytes.Load(); b > plans*slots*(tail+4+4<<10) { // the end, the head, the rest of the footer
-				t.Errorf("%d bytes read ahead by %d plans of %d parts", b, plans, slots)
+			if b := src.bytes.Load(); b > int64(windows*slots*(tail+4+4<<10)) { // the end, the head, the rest of the footer
+				t.Errorf("%d bytes read ahead in %d windows of %d parts", b, windows, slots)
 			}
 			wg.Wait()
 			for _, err := range errs {

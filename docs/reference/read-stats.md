@@ -18,7 +18,7 @@ The table's meanings describe Go; Java differences follow it.
 | `ListIndexMissingGroup` | `listIndexMissingGroup` | Declines after an index was built: another delimiter, an omitted group, a dense page, or a run that cannot establish an exact successor. |
 | `ListIndexDensePage` | `listIndexDensePage` | Declines after an index was built: another delimiter, an omitted group, a dense page, or a run that cannot establish an exact successor. |
 | `ListIndexUnsafeRun` | `listIndexUnsafeRun` | Declines after an index was built: another delimiter, an omitted group, a dense page, or a run that cannot establish an exact successor. |
-| `PartsOpened` | `partsOpened` | PartsOpened is the number of parts the request was the first to touch and opened from the Source to check (CHECK-1), whether or not the check passed. The footer reads are in SourceReads. |
+| `PartsOpened` | `partsOpened` | PartsOpened is the number of parts the request was the first to use, opened from the Source to check (CHECK-1), whether or not the check passed. The footer reads are in SourceReads. |
 | `KeyPagesDecoded` | `keyPagesDecoded` | KeyPagesDecoded is the number of key column data pages the request decoded successfully (a page whose values do not decode is not counted, one that then fails a key check is): pages walked, probed for a row group's first key, or positioned on by a cursor. A page decoded twice counts twice. |
 | `ValuePagesDecoded` | `valuePagesDecoded` | ValuePagesDecoded is the number of data pages of projected columns the request decoded, whichever column they belong to. |
 | `KeysDecoded` | `keysDecoded` | KeysDecoded is the number of keys decoded from key pages: the total number of rows in KeyPagesDecoded. |

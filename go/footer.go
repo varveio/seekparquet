@@ -270,6 +270,14 @@ type footerTail struct {
 	headDeferred bool
 }
 
+// bytes returns the length bytes at off when the tail holds them, or nil.
+func (t *footerTail) bytes(off, length int64) []byte {
+	if length <= 0 || off < t.off || off-t.off > int64(len(t.data))-length {
+		return nil
+	}
+	return t.data[off-t.off : off-t.off+length]
+}
+
 // footerError classifies an error reading a footer: the environment's own
 // error, or the refusal of a part the source found missing or of another
 // size (sourceError), as is; anything else invalid_footer.

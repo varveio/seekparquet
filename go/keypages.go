@@ -74,7 +74,7 @@ func (r *reader) loadKeyPages(ctx context.Context, g groupRef, log *pageLog, st 
 	grp := p.groups[g.index]
 	var index *groupIndex
 	if build == nil {
-		index, err = p.loadKeyIndex(ctx, grp.physical, st, true)
+		index, err = p.keyIndex(ctx, grp.physical, st)
 	} else {
 		index, err = build.keyIndex(ctx, p, grp.physical, st)
 	}

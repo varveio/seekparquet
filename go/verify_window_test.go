@@ -129,10 +129,10 @@ func swapKeys(t testing.TB, name, a, b string) []byte {
 }
 
 // TestVerifyAdoptsHandle: the pages Verify fetches with a part it opens
-// are its handle's, and a Source's immutability holds per handle: when a
-// concurrent read checks the part first, with its own handle of another
-// version of the same size, bounds and page extents, Verify decodes that
-// handle's pages, never the ones it fetched from the handle it discards.
+// are its handle's, and a Source's immutability holds per handle: a
+// concurrent read of the part takes the same handle, and opens none of its
+// own, which could be of another version of the same size, bounds and page
+// extents. Verify then judges the pages of the handle the Dataset keeps.
 func TestVerifyAdoptsHandle(t *testing.T) {
 	keys := make([]string, 2400)
 	for i := range keys {
@@ -179,21 +179,39 @@ func TestVerifyAdoptsHandle(t *testing.T) {
 	verified := make(chan error, 1)
 	go func() { verified <- d.Verify(ctx, nil) }()
 	<-fetching
-	// A read checks part 1 first, through its own handle, which is
-	// published; Verify's is then discarded.
-	rows, err := d.Rows(ctx, Query{Selection: Selection{Span: KeySpan([]byte(last[0]))}, Limit: 1}, nil)
-	must(t, err)
-	if len(rows) != 1 || string(rows[0].Key) != last[0] {
-		t.Fatalf("rows %v", keysOf(rows))
-	}
+	read := make(chan error, 1)
+	go func() {
+		rows, err := d.Rows(ctx, Query{Selection: Selection{Span: KeySpan([]byte(last[0]))}, Limit: 1}, nil)
+		if err == nil && (len(rows) != 1 || string(rows[0].Key) != last[0]) {
+			err = fmt.Errorf("rows %v", keysOf(rows))
+		}
+		read <- err
+	}()
+	awaitHolders(d, 1, 2)
 	close(release)
-	if err := <-verified; err != nil {
-		t.Fatalf("Verify decoded the discarded handle's pages: %v", err)
+	must(t, <-read)
+	if err := <-verified; RefusalCodeOf(err) != CodeInvalidParquet {
+		t.Fatalf("Verify: %v, want the kept handle's page refused", err)
 	}
-	rows, err = d.Rows(ctx, Query{Selection: Selection{Span: Span{Start: []byte(last[len(last)-3])}}, Limit: 3}, nil)
-	must(t, err)
-	if got := keysOf(rows); fmt.Sprint(got) != fmt.Sprint(last[len(last)-3:]) {
-		t.Fatalf("rows %q", got)
+	if _, err := d.Rows(ctx, Query{Selection: Selection{Span: Span{Start: []byte(last[len(last)-3])}}, Limit: 3}, nil); RefusalCodeOf(err) != CodeInvalidParquet {
+		t.Fatalf("a read of the page: %v, want it refused", err)
+	}
+	if n := src.opens[testutil.PartPath(1)]; n != 1 {
+		t.Fatalf("part 1 opened %d times", n)
+	}
+}
+
+// awaitHolders waits until n requests share the fetch of part i.
+func awaitHolders(d *Dataset, i, n int) {
+	for {
+		d.r.fetchMu.Lock()
+		pre := d.r.parts[i].fetch
+		joined := pre != nil && pre.holders == n
+		d.r.fetchMu.Unlock()
+		if joined {
+			return
+		}
+		time.Sleep(time.Millisecond)
 	}
 }
 

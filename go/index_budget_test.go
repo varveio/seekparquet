@@ -42,6 +42,9 @@ func (r *indexBarrierReader) Close() error {
 	return nil
 }
 
+// TestConcurrentIndexAdmission: two loads of one index that both read it
+// before either keeps it charge it once. Requests do not load one together
+// (dataFile.keyIndex), so the test calls the load itself.
 func TestConcurrentIndexAdmission(t *testing.T) {
 	dir := write(t, parts(testutil.Part{}, []string{"a", "b"}))
 	warm := open(t, dir, OpenOptions{})
@@ -55,7 +58,7 @@ func TestConcurrentIndexAdmission(t *testing.T) {
 	p.file = &indexBarrierReader{ReaderAt: p.file, at: offset, gate: make(chan struct{})}
 	errs := make(chan error, 2)
 	for range 2 {
-		go func() { _, err := p.keyIndex(ctx, 0, new(ReadStats)); errs <- err }()
+		go func() { _, err := p.loadKeyIndex(ctx, 0, new(ReadStats), true); errs <- err }()
 	}
 	successes, failures := 0, 0
 	for range 2 {
