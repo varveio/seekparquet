@@ -115,7 +115,7 @@ See the test's `ioScenario` steps for projections, priming, and setup.
 | `list-ra8/page1-cold` | 25 / 21 | 24 / 18 | 4,257,026 / 4,262,536 |
 | `list-ra8/page2` | 8 / 6 | 8 / 6 | 31,301 / 31,301 |
 | `list-ra8/page1-warm` | 13 / 11 | 13 / 11 | 52,846 / 52,846 |
-| `build-list-index` | 28 / 4 | 24 / 3 | 10,389,655 / 10,389,655 |
+| `build-list-index` | 28 / 3 | 24 / 3 | 10,389,655 / 10,389,655 |
 | `list-indexed-ra0/page1-cold` | 7 / 2 | 7 / 2 | 364,516 / 364,516 |
 | `list-indexed-ra0/page2` | 4 / 1 | 4 / 1 | 315,430 / 315,430 |
 | `scan-part/cold` | 7 / 3 | 6 / 3 | 2,763,754 / 2,763,754 |

@@ -411,7 +411,7 @@ func (r *reader) part(ctx context.Context, i int, st *ReadStats) (*part, error) 
 	return r.partWith(ctx, i, st, nil)
 }
 
-// partWith is part completing the check from what Verify prefetched of
+// partWith is part completing the check from what partFetches prefetched of
 // the part, when pre is not nil: the outcome is the one fetching the part
 // then would have reached. A prefetched part that a check by another read
 // made unnecessary is closed.
@@ -463,7 +463,7 @@ func (r *reader) checkPart(ctx context.Context, i int, st *ReadStats, pre *fetch
 	p := r.parts[i]
 	in := fetchedInput{partInput: partInput{name: p.name, file: p.file, size: p.size, footer: p.footer}}
 	switch {
-	case pre != nil: // fetched by Verify, which counted it
+	case pre != nil: // fetched by partFetches, which counted it
 		if pre.err != nil {
 			return pre.err
 		}
@@ -715,7 +715,7 @@ func (r *reader) verify(ctx context.Context, st *ReadStats) error {
 	return nil
 }
 
-// fetchedPart is what Verify fetched of a part ahead of its check: the part
+// fetchedPart is what a request fetched of a part ahead of its check: the part
 // opened, its footer read and checked against its manifest entry and its
 // head established, or the error doing so, with the key pages read with
 // it in memo, and the counts of that work in st. Its pages join the
@@ -754,96 +754,147 @@ func (r *reader) verifyParts(ctx context.Context, memo *pageMemo, st *ReadStats,
 // verifyPartRange checks only [first, last), retaining verifyParts' bounded
 // concurrency and manifest order. Builds use it for budgeted lookahead.
 func (r *reader) verifyPartRange(ctx context.Context, memo *pageMemo, st *ReadStats, want probeSet, first, last int) error {
-	n := last - first
-	window := max(1, r.concurrency)
+	parts := make([]int, last-first)
+	for i := range parts {
+		parts[i] = first + i
+	}
+	f := r.fetchParts(ctx, memo, st, want, parts)
+	defer f.close()
+	for range parts {
+		if err := f.check(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// partFetches checks parts one at a time, in the order given, fetching
+// ahead what the checks read in a bounded window from the part being
+// checked on (verifyParts). A part's fetch is released, and what the
+// Dataset keeps of it kept, when the part is checked. One goroutine calls
+// its methods, and close when it is done with them, whether or not every
+// part was checked.
+type partFetches struct {
+	r    *reader
+	ctx  context.Context
+	memo *pageMemo
+	st   *ReadStats
+	want probeSet
+	// parts are the parts to check, next the position of the next to check
+	// and launched that of the next to fetch.
+	parts          []int
+	next, launched int
 	// The fetches in progress, at most window of them, are held in a ring:
-	// the fetch of part first+i at i%window, from its launch to its check.
-	fetched := make([]*fetchedPart, min(n, window))
-	done := make([]chan struct{}, len(fetched))
-	var wg sync.WaitGroup
-	// The fetches still running when a check fails, or ctx ends, are
-	// stopped (wctx) and waited for.
-	wctx, stop := context.WithCancel(ctx)
-	defer func() {
-		stop()
-		wg.Wait()
-		for _, pre := range fetched { // fetched, never checked
-			if pre != nil {
-				st.Add(pre.st)
-			}
-			pre.close()
-		}
-	}()
-	// fetching holds the files of several parts whose check a fetch of this
-	// call is reading for: the file is fetched once, for the first of them,
+	// the fetch of parts[i] at i%window, from its launch to its check.
+	window  int
+	fetched []*fetchedPart
+	done    []chan struct{}
+	// fetching holds the files of several parts whose check a fetch of
+	// these is reading for: the file is fetched once, for the first of them,
 	// and dropped once that part's check consumes the fetch.
-	var fetching map[*dataFile]bool
-	launch := func(i int) {
-		p := r.parts[first+i]
-		check := r.fetch != nil && !p.ready.Load() && !p.refused.Load()
-		probes := want != probeNone && !r.local && p.ready.Load() && r.wantsProbes(p)
-		if check && len(p.entries) > 1 {
-			if fetching[p.dataFile] {
-				return
-			}
-			if fetching == nil {
-				fetching = map[*dataFile]bool{}
-			}
-			fetching[p.dataFile] = true
+	fetching map[*dataFile]bool
+	// The fetches run under wctx, which stop ends.
+	wctx context.Context
+	stop context.CancelFunc
+	wg   sync.WaitGroup
+}
+
+// fetchParts returns the fetches of parts, none yet started, for checks
+// under ctx that count into st.
+func (r *reader) fetchParts(ctx context.Context, memo *pageMemo, st *ReadStats, want probeSet, parts []int) *partFetches {
+	f := &partFetches{r: r, ctx: ctx, memo: memo, st: st, want: want, parts: parts, window: max(1, r.concurrency)}
+	f.fetched = make([]*fetchedPart, min(len(parts), f.window))
+	f.done = make([]chan struct{}, len(f.fetched))
+	f.wctx, f.stop = context.WithCancel(ctx)
+	return f
+}
+
+// close stops the fetches still running when a check failed, ctx ended or
+// the caller is done, waits for them, counts them, and closes the files
+// fetched and never checked.
+func (f *partFetches) close() {
+	f.stop()
+	f.wg.Wait()
+	for _, pre := range f.fetched {
+		if pre != nil {
+			f.st.Add(pre.st)
 		}
-		if !check && !probes {
+		pre.close()
+	}
+}
+
+// launch starts the fetch of parts[i], when its check reads anything.
+func (f *partFetches) launch(i int) {
+	r, p := f.r, f.r.parts[f.parts[i]]
+	check := r.fetch != nil && !p.ready.Load() && !p.refused.Load()
+	probes := f.want != probeNone && !r.local && p.ready.Load() && r.wantsProbes(p)
+	if check && len(p.entries) > 1 {
+		if f.fetching[p.dataFile] {
 			return
 		}
-		pre, finished := new(fetchedPart), make(chan struct{})
-		fetched[i%window], done[i%window] = pre, finished
-		wg.Go(func() {
-			defer close(finished)
-			if check {
-				r.prefetchPart(wctx, first+i, pre, want)
-			} else { // a checked part's pages go to the request's memo
-				_, _ = r.fetchProbes(wctx, p, p.file, p.size, p.footer, p.groups, p.retainedBytes, false, want, memo, &pre.st)
-			}
-		})
+		if f.fetching == nil {
+			f.fetching = map[*dataFile]bool{}
+		}
+		f.fetching[p.dataFile] = true
 	}
-	next := 0
-	for i := range n {
-		for ; next < n && next < i+window && ctx.Err() == nil; next++ {
-			launch(next)
-		}
-		pre := fetched[i%window]
-		if pre != nil {
-			<-done[i%window]
-			fetched[i%window] = nil
-			st.Add(pre.st)
-			if pre.in.file == nil && pre.err == nil {
-				pre = nil // the pages of a checked part
-			}
-		}
-		if err := ctx.Err(); err != nil {
-			pre.close()
-			return err
-		}
-		_, err := r.partWith(ctx, first+i, st, pre)
-		if pre != nil && pre.adopted {
-			memo.adopt(&pre.memo)
-		}
-		if err != nil {
-			return err
-		}
-		// The file is checked: no later launch fetches it, so the map holds
-		// only the files of fetches in the window.
-		delete(fetching, r.parts[first+i].dataFile)
+	if !check && !probes {
+		return
 	}
+	pre, finished := new(fetchedPart), make(chan struct{})
+	f.fetched[i%f.window], f.done[i%f.window] = pre, finished
+	f.wg.Go(func() {
+		defer close(finished)
+		if check {
+			r.prefetchPart(f.wctx, f.parts[i], pre, f.want)
+		} else { // a checked part's pages go to the request's memo
+			_, _ = r.fetchProbes(f.wctx, p, p.file, p.size, p.footer, p.groups, p.retainedBytes, false, f.want, f.memo, &pre.st)
+		}
+	})
+}
+
+// check checks the next part, once its fetch and those of the parts after
+// it in the window are started.
+func (f *partFetches) check() error {
+	i := f.next
+	f.next++
+	for ; f.launched < len(f.parts) && f.launched < i+f.window && f.ctx.Err() == nil; f.launched++ {
+		f.launch(f.launched)
+	}
+	pre := f.fetched[i%f.window]
+	if pre != nil {
+		<-f.done[i%f.window]
+		f.fetched[i%f.window] = nil
+		f.st.Add(pre.st)
+		if pre.in.file == nil && pre.err == nil {
+			pre = nil // the pages of a checked part
+		}
+	}
+	if err := f.ctx.Err(); err != nil {
+		pre.close()
+		return err
+	}
+	_, err := f.r.partWith(f.ctx, f.parts[i], f.st, pre)
+	if pre != nil && pre.adopted {
+		f.memo.adopt(&pre.memo)
+	}
+	if err != nil {
+		return err
+	}
+	// The file is checked: no later launch fetches it, so the map holds
+	// only the files of fetches in the window.
+	delete(f.fetching, f.r.parts[f.parts[i]].dataFile)
 	return nil
 }
 
 // prefetchPart opens part i, reads its end and checks its footer against
 // its manifest entry, then reads its head with the key pages Verify will
 // decode (fetchProbes) and judges the head as readFooter would have,
-// filling pre. A local read keeps nothing of the part's end.
+// filling pre. With no pages to read with the head, it reads the head with
+// the end, as a check that fetches nothing ahead does. A local read keeps
+// nothing of the part's end.
 func (r *reader) prefetchPart(ctx context.Context, i int, pre *fetchedPart, want probeSet) {
 	p := r.parts[i]
-	in, err := r.fetch(ctx, i, &pre.st, !r.local)
+	in, err := r.fetch(ctx, i, &pre.st, !r.local && want != probeNone)
 	if err != nil {
 		pre.err = err
 		return

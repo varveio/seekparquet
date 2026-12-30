@@ -126,7 +126,7 @@ var ioBudgets = []ioBudget{
 	{"list-ra8/page1-cold", ioMetrics{22, 18, 4255090, 0, 2}, ioTarget{25, 8}, current},
 	{"list-ra8/page2", ioMetrics{6, 5, 24484, 0, 2}, ioTarget{4, 2}, current},
 	{"list-ra8/page1-warm", ioMetrics{12, 10, 52846, 0, 2}, ioTarget{4, 2}, current},
-	{"build-list-index", ioMetrics{28, 4, 10389655, 0, 16}, ioTarget{40, 10}, atTarget},
+	{"build-list-index", ioMetrics{28, 3, 10389655, 0, 16}, ioTarget{40, 10}, atTarget},
 	{"list-indexed-ra0/page1-cold", ioMetrics{7, 2, 364516, 0, 4}, ioTarget{25, 8}, atTarget},
 	{"list-indexed-ra0/page2", ioMetrics{4, 1, 315430, 0, 4}, ioTarget{4, 2}, atTarget},
 	{"list-indexed-ra0/page1-warm", ioMetrics{6, 2, 73570, 0, 3}, ioTarget{4, 2}, current},

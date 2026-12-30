@@ -5,6 +5,12 @@ versioning; while it is v0, minor versions may change the API.
 
 ## Unreleased
 
+No format change and no change to the exported API.
+
+### Changed
+
+- `BuildListIndex` reads a part's head with its end: one round fewer on a Source without range batches.
+
 ## v0.5.0 (2026-12-12)
 
 Changes since `go/v0.4.0`. No format change and no change to the exported API. It is a minor version, not a
