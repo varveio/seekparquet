@@ -14,6 +14,11 @@ No format change and no change to the exported API.
 - `BuildListIndex` stops comparing the keys of a page once it has more directory changes than
   `MaxChangesPerPage`.
 
+### Fixed
+
+- `Verify` reads a key page that holds both the first row of a part's last row group and the part's last row
+  once, not twice.
+
 ## v0.5.0 (2026-12-12)
 
 Changes since `go/v0.4.0`. No format change and no change to the exported API. It is a minor version, not a

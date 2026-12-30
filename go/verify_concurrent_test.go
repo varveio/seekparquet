@@ -227,3 +227,16 @@ func TestVerifyHostileProbes(t *testing.T) {
 		}
 	}
 }
+
+// TestVerifyReadsPageOnce: Verify reads a part whose keys are in one page
+// in two reads: its end, and its head with that page, which holds both the
+// first and the last key to check.
+func TestVerifyReadsPageOnce(t *testing.T) {
+	dir := write(t, parts(testutil.Part{PageBytes: 1 << 20}, split(fixtureKeys(2000), 2)...))
+	d := openWith(t, ctx, dirOf(t, dir), nearWindow(t, dir, 2), false)
+	var st ReadStats
+	must(t, d.Verify(ctx, &st))
+	if st.SourceReads != 4 {
+		t.Errorf("%d reads of 2 parts, want 4", st.SourceReads)
+	}
+}

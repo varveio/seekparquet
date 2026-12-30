@@ -997,7 +997,7 @@ func (r *reader) fetchProbes(ctx context.Context, p *part, file io.ReaderAt, siz
 		p.eachSelected(groups, first)
 	}
 	if want == probeVerify && p.maxKey != nil && p.flags.Load()&partLastChecked == 0 && lastGroup >= 0 {
-		if pr, ok := located(lastGroup, lastRow, lastRow == groups[lastGroup].NumRows-1); ok {
+		if pr, ok := located(lastGroup, lastRow, lastRow == groups[lastGroup].NumRows-1); ok && !slices.Contains(probes, pr) {
 			probes = append(probes, pr)
 		}
 	}
