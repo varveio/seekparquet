@@ -212,7 +212,7 @@ func TestRangeBatchesDoesNotPlan(t *testing.T) {
 	var planned ReadStats
 	_, err = open(t, dir, opt).Plan(ctx, []Selection{{Span: Span{Start: records[100].Key}}}, transitionColumns, &planned)
 	must(t, err)
-	if planned.SourceReads <= batched.SourceReads || planned.PartsOpened <= batched.PartsOpened {
+	if planned.SourceBytes <= batched.SourceBytes || planned.PartsOpened <= batched.PartsOpened {
 		t.Fatalf("planning read %+v, RangeBatches %+v: the fixture needs planning to cost more", planned, batched)
 	}
 }

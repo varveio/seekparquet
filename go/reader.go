@@ -809,10 +809,41 @@ func (r *reader) fetchParts(ctx context.Context, memo *pageMemo, st *ReadStats, 
 	return f
 }
 
+// fetchUnchecked is fetchParts for a request that checks parts, those no
+// read has checked, in that order as it reaches them (reach), and decodes
+// no page Verify would. It is nil, and the parts are checked one at a time
+// on demand, when there is nothing to fetch together: fewer than two parts,
+// or a reader that reads as suits a local file.
+func (r *reader) fetchUnchecked(ctx context.Context, st *ReadStats, parts []int) *partFetches {
+	if r.width() == 1 || len(parts) < 2 {
+		return nil
+	}
+	return r.fetchParts(ctx, new(pageMemo), st, probeNone, parts)
+}
+
+// reach checks part i, after the parts before it, when it is among those
+// left to check. Otherwise it does nothing: a part it does not know is
+// checked by the read that touches it (reader.part), as is every part when
+// f is nil.
+func (f *partFetches) reach(i int) error {
+	if f == nil {
+		return nil
+	}
+	for range slices.Index(f.parts[f.next:], i) + 1 {
+		if err := f.check(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // close stops the fetches still running when a check failed, ctx ended or
 // the caller is done, waits for them, counts them, and closes the files
 // fetched and never checked.
 func (f *partFetches) close() {
+	if f == nil {
+		return
+	}
 	f.stop()
 	f.wg.Wait()
 	for _, pre := range f.fetched {
@@ -1289,10 +1320,7 @@ func (r *reader) groupFor(ctx context.Context, from []byte, inclusive bool, log 
 	var at func(int) groupRef
 	var hi int
 	if r.bounded {
-		i := sort.Search(len(r.parts), func(i int) bool {
-			cmp := bytes.Compare(r.parts[i].maxKey, from)
-			return cmp > 0 || cmp == 0 && inclusive
-		})
+		i := r.partFor(from, inclusive)
 		if i == len(r.parts) {
 			return r.end(), nil
 		}
@@ -1329,6 +1357,17 @@ func (r *reader) groupFor(ctx context.Context, from []byte, inclusive bool, log 
 		}
 	}
 	return at(a - 1), nil
+}
+
+// partFor returns the first part whose maximum key is at or after key
+// (after it unless inclusive), so the one part that can hold the first such
+// row, or the number of parts when none can. A nil key precedes every row.
+// Every part has its bounds.
+func (r *reader) partFor(key []byte, inclusive bool) int {
+	if key == nil {
+		return 0
+	}
+	return sort.Search(len(r.parts), func(i int) bool { return reaches(r.parts[i].maxKey, key, inclusive) })
 }
 
 // above reports whether the routing search (groupFor) places a row group
