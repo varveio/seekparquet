@@ -11,6 +11,8 @@ No format change and no change to the exported API.
 
 - `FoldRows` no longer looks at every part of the dataset for each of its row spans, and no request over a
   dataset without nested or repeated columns looks at every part to check its projection.
+- `BuildListIndex` stops comparing the keys of a page once it has more directory changes than
+  `MaxChangesPerPage`.
 
 ## v0.5.0 (2026-12-12)
 

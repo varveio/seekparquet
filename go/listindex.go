@@ -489,7 +489,7 @@ func (r *reader) buildListGroup(ctx context.Context, ref groupRef, opt ListIndex
 		g.last = bytes.Clone(k.page.key(to - 1))
 		changes := 0
 		prev := previous
-		for j := from; j < to; j++ {
+		for j := from; j < to && changes <= opt.MaxChangesPerPage; j++ {
 			dir := directory(k.page.key(j))
 			if prev != nil && !bytes.Equal(prev, dir) {
 				changes++
