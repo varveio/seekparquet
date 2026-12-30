@@ -821,20 +821,25 @@ func (r *reader) fetchUnchecked(ctx context.Context, st *ReadStats, parts []int)
 	return r.fetchParts(ctx, new(pageMemo), st, probeNone, parts)
 }
 
-// reach checks part i, after the parts before it, when it is among those
-// left to check. Otherwise it does nothing: a part it does not know is
-// checked by the read that touches it (reader.part), as is every part when
-// f is nil.
+// reach checks part i, which the request is about to touch, from its fetch
+// when it is among the parts left. The parts before it that the request
+// passed over are dropped unchecked: the order given is a prediction, and a
+// part it was wrong about must not fail the request. It does nothing for a
+// part already checked, or not among those left, which the read that
+// touches it checks (reader.part), as it does every part when f is nil.
 func (f *partFetches) reach(i int) error {
-	if f == nil {
+	if f == nil || f.r.parts[i].ready.Load() {
 		return nil
 	}
-	for range slices.Index(f.parts[f.next:], i) + 1 {
-		if err := f.check(); err != nil {
-			return err
-		}
+	n := slices.Index(f.parts[f.next:], i)
+	if n < 0 {
+		return nil
 	}
-	return nil
+	for range n {
+		pre := f.take()
+		pre.close()
+	}
+	return f.check()
 }
 
 // close stops the fetches still running when a check failed, ctx ended or
@@ -883,9 +888,10 @@ func (f *partFetches) launch(i int) {
 	})
 }
 
-// check checks the next part, once its fetch and those of the parts after
-// it in the window are started.
-func (f *partFetches) check() error {
+// take returns the fetch of the next part, ended and counted, once its
+// fetch and those of the parts after it in the window are started, and
+// passes to the part after it: nil when nothing was fetched to check.
+func (f *partFetches) take() *fetchedPart {
 	i := f.next
 	f.next++
 	for ; f.launched < len(f.parts) && f.launched < i+f.window && f.ctx.Err() == nil; f.launched++ {
@@ -900,21 +906,25 @@ func (f *partFetches) check() error {
 			pre = nil // the pages of a checked part
 		}
 	}
+	// The fetch is consumed: no part after it waits on it for its file, so
+	// the map holds only the files of fetches in the window.
+	delete(f.fetching, f.r.parts[f.parts[i]].dataFile)
+	return pre
+}
+
+// check checks the next part.
+func (f *partFetches) check() error {
+	i := f.parts[f.next]
+	pre := f.take()
 	if err := f.ctx.Err(); err != nil {
 		pre.close()
 		return err
 	}
-	_, err := f.r.partWith(f.ctx, f.parts[i], f.st, pre)
+	_, err := f.r.partWith(f.ctx, i, f.st, pre)
 	if pre != nil && pre.adopted {
 		f.memo.adopt(&pre.memo)
 	}
-	if err != nil {
-		return err
-	}
-	// The file is checked: no later launch fetches it, so the map holds
-	// only the files of fetches in the window.
-	delete(f.fetching, f.r.parts[f.parts[i]].dataFile)
-	return nil
+	return err
 }
 
 // prefetchPart opens part i, reads its end and checks its footer against

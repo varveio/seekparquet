@@ -146,9 +146,11 @@ type span struct {
 //
 // Over a Source, the parts planning checks are opened, and their ends read,
 // several at once within an internal limit; OpenDir's are one at a time.
-// Each is checked where planning reaches it, so the error is the first in
-// that order, whichever read ends first. A plan that fails may have opened
-// parts after the one it failed on; it closes them.
+// Each is checked where planning reaches it, so of faults that every read
+// meets the error is the first in that order, whichever read ends first;
+// under cancellation, or read failures that come and go, it can be
+// another's. A plan may open parts it does not come to check, more so when
+// it fails; it closes them.
 //
 // Errors are those of Rows. st, when not nil, is reset and receives the
 // reads of planning, whether it succeeds or fails.
@@ -232,8 +234,8 @@ func (r *reader) plan(ctx context.Context, selections []Selection, columns []str
 		cutStart := ok
 		s.end = upper
 		if !ok {
-			if key, inclusive := sel.first(); r.bounded {
-				if err := ahead.reach(r.partFor(key, inclusive)); err != nil {
+			if i, ok := r.firstPart(&sel); ok {
+				if err := ahead.reach(i); err != nil {
 					return nil, err
 				}
 			}
@@ -308,12 +310,32 @@ func (sel *Selection) first() (key []byte, inclusive bool) {
 	return from, !exclusive
 }
 
+// firstPart returns the part planning touches first when it looks for the
+// first row of a selection that metadata does not place, by the manifest
+// bounds: the one groupFor routes first's key to, unless the key falls
+// before the part and the part begins at or after the selection's upper
+// bound (scan.open). ok is false when it touches none, or some part has no
+// bounds.
+func (r *reader) firstPart(sel *Selection) (i int, ok bool) {
+	if !r.bounded {
+		return 0, false
+	}
+	key, inclusive := sel.first()
+	if i = r.partFor(key, inclusive); i == len(r.parts) {
+		return 0, false
+	}
+	p := r.parts[i]
+	_, _, upper := sel.bounds()
+	return i, before(p.minKey, key, inclusive) || upper == nil || bytes.Compare(p.minKey, upper) < 0
+}
+
 // endParts returns the parts no read has checked that planning selections
 // checks to place their ends, in the order it reaches them, each once: the
 // part holding each end metadata does not place (cut), and the part of a
 // placed start whose selection has rows. The manifest bounds tell them, so
-// it reads nothing. A part only a cursor's equal-key group ends before is
-// left out, and checked when planning reaches it.
+// it reads nothing. It is a prediction of what to fetch (partFetches.reach):
+// a part it leaves out, as the one after a cursor whose equal-key group
+// ends its part, is opened when planning touches it.
 func (r *reader) endParts(selections []Selection) []int {
 	if r.width() == 1 || !r.bounded || r.rows == 0 {
 		return nil
@@ -337,12 +359,13 @@ func (r *reader) endParts(selections []Selection) []int {
 			start, placed = r.cut(from, !exclusive)
 		}
 		if !placed {
-			key, inclusive := sel.first()
-			first := r.partFor(key, inclusive)
-			if first == len(r.parts) || upper != nil && (bytes.Compare(key, upper) >= 0 || bytes.Compare(r.parts[first].minKey, upper) >= 0) {
-				continue // the selection has no rows
+			first, ok := r.firstPart(sel)
+			if ok {
+				add(first)
 			}
-			add(first)
+			if key, _ := sel.first(); !ok || upper != nil && bytes.Compare(key, upper) >= 0 {
+				continue // the selection has no rows, and its end is not looked for
+			}
 		}
 		end, endPlaced := r.rows, true
 		if upper != nil {
@@ -515,14 +538,19 @@ func (plan *Plan) planColumns(ctx context.Context, st *ReadStats) error {
 	return nil
 }
 
+// testNoIndexFetch, set by tests that compare the two, leaves every
+// OffsetIndex to the load that needs it.
+var testNoIndexFetch bool
+
 // fetchOffsetIndexes reads together, into the operation's windows, the
 // OffsetIndexes that planColumns loads of part p and neither the Dataset
 // nor the part's retained metadata holds, dropping those of earlier parts.
-// It judges nothing: openColumn loads each index from the windows, or from
-// storage when they had no room for it, and checks it there.
+// It judges nothing: openColumn loads each index from the windows, and
+// checks it there, or from storage when they had no room for it or its read
+// failed, so that a failure is reported where that load meets it.
 func (plan *Plan) fetchOffsetIndexes(ctx context.Context, p *part) {
 	o := operationOf(ctx)
-	if p.r.local || o == nil {
+	if p.r.local || testNoIndexFetch || o == nil {
 		return
 	}
 	var exts []extent
@@ -555,7 +583,7 @@ func (plan *Plan) fetchOffsetIndexes(ctx context.Context, p *part) {
 	sortExtents(exts)
 	w := o.windows()
 	w.release(p.start)
-	w.fetch(exts, false)
+	w.fetch(exts, true)
 }
 
 // uncheckedParts returns the parts holding a row of the plan that no read

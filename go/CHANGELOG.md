@@ -11,10 +11,12 @@ No format change and no change to the exported API.
 
 - Planning over a remote Source opens the parts it must check together, instead of one after another:
   `PlanRows` and `Plan` with columns, for every part holding a selected row, and so `FoldRows`; and `Plan`, for
-  the parts its selections' ends lie in. Up to 64 parts are fetched at once, as `Verify` does, so planning can
-  hold that many parts' ends (`ReadPolicy.MetadataPrefetchBytes` each) while it runs. Parts are still checked in
-  the order planning reaches them, so a plan returns the error it did before; one that fails may have opened
-  more parts, which `ReadStats` counts. Directories opened with `OpenDir`'s zero `ReadPolicy` still open one
+  the parts its selections' ends lie in. Up to 64 parts are fetched at once, as `Verify` does, so each planning
+  operation can hold that many open files and parts' ends (`ReadPolicy.MetadataPrefetchBytes` each) while it
+  runs, and concurrent operations that much each. Parts are still checked in the order planning reaches them, so
+  a fault that every read meets gives the error it did before. Under cancellation, or a read failure that comes
+  and goes, a plan can fail on another part than it would have. A plan may open parts it does not come to
+  check, more so when it fails; it closes them, and `ReadStats` counts them. Directories opened with `OpenDir`'s zero `ReadPolicy` still open one
   part at a time, and `FoldRows` with a `ValueBudgetBytes` still opens parts as its budget admits them. On the
   fake store of `TestReadBudgetsManyParts`, planning two columns over 16 unopened parts goes from 32 rounds to
   4, and a fold of one column over them, checking keys, from 33 to 5, with the same requests.
