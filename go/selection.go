@@ -424,12 +424,23 @@ func (plan *Plan) planColumns(ctx context.Context, st *ReadStats) error {
 // checked reports whether every part holding a row of the plan is
 // checked.
 func (plan *Plan) checked() bool {
-	r := plan.r
 	for _, sp := range plan.spans {
-		for i := r.partAt(sp.start); i < len(r.parts) && r.parts[i].start < sp.end; i++ {
-			if !r.parts[i].ready.Load() {
-				return false
-			}
+		if !plan.r.checkedRows(sp.start, sp.end) {
+			return false
+		}
+	}
+	return true
+}
+
+// checkedRows reports whether every part holding one of the rows
+// [start, end) is checked.
+func (r *reader) checkedRows(start, end int64) bool {
+	if start >= end {
+		return true
+	}
+	for i := r.partAt(start); i < len(r.parts) && r.parts[i].start < end; i++ {
+		if !r.parts[i].ready.Load() {
+			return false
 		}
 	}
 	return true
