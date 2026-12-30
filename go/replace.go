@@ -214,7 +214,8 @@ func checkReplaceSpans(spans []Span) ([]keyRange, error) {
 	ranges := make([]keyRange, len(spans))
 	for i := range spans {
 		low, high := keyInterval(&spans[i])
-		if high != nil && bytes.Compare(low, high) >= 0 {
+		rng := keyRange{low, high}
+		if !rng.selects() {
 			return nil, invalidRequest("span %d selects no keys", i)
 		}
 		if i > 0 {
@@ -223,7 +224,7 @@ func checkReplaceSpans(spans []Span) ([]keyRange, error) {
 				return nil, invalidRequest("span %d does not begin after span %d ends", i, i-1)
 			}
 		}
-		ranges[i] = keyRange{low, high}
+		ranges[i] = rng
 	}
 	return ranges, nil
 }

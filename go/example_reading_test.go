@@ -327,7 +327,7 @@ func ExampleDataset_Plan() {
 	// scanned: 30
 }
 
-// Look at the schema of every part a plan reads, and of no other.
+// Look at the schema of every part containing a selected row.
 func ExamplePlan_PartIndexes() {
 	ctx := context.Background()
 	d, err := seekparquet.OpenDir(ctx, "../conformance/datasets/multipart", seekparquet.OpenOptions{})

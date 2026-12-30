@@ -184,15 +184,10 @@ func (plan *Plan) ProjectedBytes() (n int64, exact bool) { return plan.bytes, !p
 // the caller owns.
 func (plan *Plan) Columns() []string { return slices.Clone(plan.columns) }
 
-// PartIndexes returns the parts that hold a row of the plan, as ascending indexes
-// into Metadata().Parts, each once; nil when the plan has no rows. Sliced
-// entries of one file are parts of their own. The slice belongs to the
-// caller.
-//
-// It performs no I/O and also works after Dataset.Close. Membership comes
-// from the manifest's row counts and says nothing of whether a part is
-// verified: Dataset.Columns checks one. Planning may have checked a part that is not listed, to find
-// that a selection has no row in it.
+// PartIndexes returns the parts that hold a row of the plan, as ascending
+// indexes into Metadata().Parts, each once, nil when the plan has no rows.
+// It performs no I/O and works after Dataset.Close. A part listed need not
+// have been checked.
 func (plan *Plan) PartIndexes() []int {
 	r := plan.r
 	var out []int

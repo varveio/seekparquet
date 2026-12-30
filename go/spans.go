@@ -10,47 +10,35 @@ import (
 
 // UnionSpans returns the keys that some span of spans selects, in canonical
 // form: the fewest spans that select them, in ascending key order, no two
-// overlapping or adjacent. Two sets of spans that select the same keys have
-// the same canonical form, so UnionSpans also normalizes one set. spans may
-// be in any order, overlap, and select nothing.
+// overlapping or adjacent. Sets of spans that select the same keys have the
+// same canonical form. The result shares no bytes with spans.
 //
-// The result owns its bytes: it shares none with spans, and the caller may
-// change either.
+// The result is nil when no key is selected. Do not replace it with a zero
+// Selection, which selects every key: Dataset.Plan of no selections selects
+// nothing.
 //
-// Nil or empty spans give nil, which selects no keys, as do spans that
-// select none; []Span{{}} selects every key, and is the result when spans
-// select every key. Dataset.Plan of no selections selects nothing too: do
-// not replace a nil result with a zero Selection, which selects every key.
-//
-// Each span of the result has only Start, inclusive, and End: Prefix and
-// StartExclusive are resolved into them. Start is nil, never empty or the
-// single byte 0x00, when no key is below the span, and End is nil when the
-// span is unbounded above. A result that is not empty meets what
+// Each span of the result has only Start, inclusive and nil when no key is
+// below the span, and End, nil when the span is unbounded above. An exclusive
+// Start k becomes the inclusive k+0x00, for which Dataset.Plan may decode a
+// key page that it need not for k. A result that is not empty meets what
 // Dataset.ReplaceSpans requires of its spans.
-//
-// Spans select whole groups of equal keys, so a read resumed inside a group
-// (Selection.Cursor) has no Span to pass here.
-//
-// Planning the result can cost more than planning spans: an exclusive Start
-// k is resolved to an inclusive k+0x00, which selects the same keys, but
-// Dataset.Plan can place an exclusive Start equal to a row group's first key
-// without decoding a key page, and not the resolved one.
 func UnionSpans(spans []Span) []Span { return spansOf(unionRanges(spans)) }
 
 // IntersectSpans returns the keys that some span of a and some span of b
-// both select, in the canonical form of UnionSpans: nil, which selects no
-// keys, when there are none, as when a or b is nil or empty. The result owns
-// its bytes: it shares none with a or b.
+// both select, in the canonical form of UnionSpans.
 func IntersectSpans(a, b []Span) []Span {
+	if len(a) == 0 || len(b) == 0 {
+		return nil
+	}
 	return spansOf(intersectRanges(unionRanges(a), unionRanges(b)))
 }
 
 // SubtractSpans returns the keys that some span of include selects and no
-// span of exclude does, in the canonical form of UnionSpans: nil, which
-// selects no keys, when there are none. Nil or empty include gives nil; nil
-// or empty exclude gives UnionSpans(include). The result owns its bytes: it
-// shares none with include or exclude.
+// span of exclude does, in the canonical form of UnionSpans.
 func SubtractSpans(include, exclude []Span) []Span {
+	if len(include) == 0 {
+		return nil
+	}
 	return spansOf(intersectRanges(unionRanges(include), complementRanges(unionRanges(exclude))))
 }
 
@@ -63,8 +51,8 @@ func unionRanges(spans []Span) []keyRange {
 	ranges := make([]keyRange, 0, len(spans))
 	for i := range spans {
 		low, high := keyInterval(&spans[i])
-		if (keyRange{low, high}).selects() {
-			ranges = append(ranges, keyRange{low, high})
+		if rng := (keyRange{low, high}); rng.selects() {
+			ranges = append(ranges, rng)
 		}
 	}
 	slices.SortFunc(ranges, func(a, b keyRange) int { return bytes.Compare(a.low, b.low) })
@@ -87,7 +75,7 @@ func unionRanges(spans []Span) []keyRange {
 func intersectRanges(a, b []keyRange) []keyRange {
 	var out []keyRange
 	for len(a) > 0 && len(b) > 0 {
-		both := keyRange{a[0].low, a[0].high}
+		both := a[0]
 		if bytes.Compare(b[0].low, both.low) > 0 {
 			both.low = b[0].low
 		}

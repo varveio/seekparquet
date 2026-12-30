@@ -7,12 +7,10 @@ versioning; while it is v0, minor versions may change the API.
 
 ### Added
 
-- `UnionSpans`, `IntersectSpans` and `SubtractSpans` combine sets of key spans, in any order and overlapping or
-  not, into the fewest spans that select the resulting keys, in ascending key order: a set of prefixes less
-  some keys, for example, as selections for `Dataset.Plan`. The result owns its bytes, and is nil when it
-  selects no key.
-- `Plan.PartIndexes` returns the indexes of the manifest entries holding the plan's rows, without I/O, whether or not
-  a read has checked them; `Dataset.Columns` takes each.
+- `UnionSpans`, `IntersectSpans` and `SubtractSpans` combine sets of key spans into the fewest spans that select
+  the resulting keys, in ascending key order, nil for no key.
+- `Plan.PartIndexes` returns the indexes of the manifest entries holding the plan's rows, without I/O;
+  `Dataset.Columns` takes each.
 
 ## v0.5.0 (2026-12-12)
 
