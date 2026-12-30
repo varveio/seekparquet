@@ -201,8 +201,27 @@ Export `ListIndexSkips` alongside `ListIndexDelimiter`, `ListIndexMissingGroup`,
 expansion per worker, transient page indexes, decoding buffers and part footers under the ordinary limits.
 Oversized single keys or pages can exceed that estimate. Build-only page indexes and first keys are transient
 and never consume `Limits.IndexMemory`. With an index built, `/` listings do not read ahead, including in a
-row group the index declines; other delimiters read ahead as usual. If the default `MaxChangesPerPage` marks
-every page dense, all skips may decline: check the decline counters before raising the cap or the budget.
+row group the index declines; other delimiters read ahead as usual.
+
+Whether the default `MaxChangesPerPage` helps depends on your key shapes:
+
+- **Common prefixes that span many pages:** few pages hold more boundaries than the limit, and the index answers
+  most skips.
+- **Many small common prefixes per page:** when every key page under the listed prefix is over the limit, every
+  skip declines (`ListIndexDensePage`). The listing then decodes the same key pages as without an index.
+
+Raising `MaxChangesPerPage` lets the second kind of listing skip too, down to one key page in the listings we
+checked. Two costs come with it:
+
+- **Memory grows with the number of boundaries kept.** At 2,000, the index of one inventory of 10.9 million keys
+  took 215 MiB by `ListIndexStats.Bytes`, and needed `MaxBytes` raised with it (checked with `go/v0.5.0`,
+  December 2026). Under the default budget most of its row groups stayed unindexed (`BudgetExhausted`), and the
+  listing gained nothing.
+- **Some listings get slower.** Searching the kept boundaries can cost more than decoding the pages it saves.
+  Paging through thousands of common prefixes of about two keys each was slower with the raised limit than with
+  no index, though it decoded fewer key pages.
+
+Measure with `ReadStats` and elapsed time on your own key shapes before raising the limit or the budget.
 
 Not guaranteed: an index for every row group, a decode-free listing, or reduced latency for your workload.
 Benchmark build cost and steady-state listings separately ([benchmark recipes](../dev/benchmarks.md#list-index)).

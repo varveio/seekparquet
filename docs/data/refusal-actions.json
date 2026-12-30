@@ -42,7 +42,7 @@
       "action": "Write the stamps into the part's footer key-value metadata (STAMP-1), exactly as the manifest states the version, schema id and key. See the producing guide."
     },
     "invalid_key_column": {
-      "cause": "The key column is nullable, not BYTE_ARRAY, carries an annotation other than STRING, or lacks TYPE_ORDER. DuckDB's COPY TO writes the key OPTIONAL.",
+      "cause": "The key column is nullable, not BYTE_ARRAY, carries an annotation other than STRING, or lacks TYPE_ORDER. DuckDB's COPY TO writes the key OPTIONAL when it copies from a glob of several files or computes the key.",
       "action": "Declare the key a non-nullable binary or string column (Parquet REQUIRED BYTE_ARRAY) with column_orders set (KEY-1, KEY-5)."
     },
     "inconsistent_column": {
