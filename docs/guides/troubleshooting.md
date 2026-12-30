@@ -172,7 +172,7 @@ A part's seekparquet.* footer metadata is missing, duplicated, forbidden (a draf
 
 A part has no top-level REQUIRED BYTE_ARRAY column named by manifest key.column, the key column carries an annotation other than STRING or UTF8, or column_orders does not give it TYPE_ORDER. Detected at the latest on first touch of the part ([KEY-1](../../spec/format-1.md#key-1), [KEY-5](../../spec/format-1.md#key-5)).
 
-- **Usual cause:** The key column is nullable, not BYTE_ARRAY, carries an annotation other than STRING, or lacks TYPE_ORDER. DuckDB's COPY TO writes the key OPTIONAL when it copies from a glob of several files or computes the key.
+- **Usual cause:** The key column is nullable, not BYTE_ARRAY, carries an annotation other than STRING, or lacks TYPE_ORDER. DuckDB's COPY TO writes the key OPTIONAL.
 - **What to do:** Declare the key a non-nullable binary or string column (Parquet REQUIRED BYTE_ARRAY) with column_orders set (KEY-1, KEY-5).
 
 ### `inconsistent_column`
@@ -396,9 +396,3 @@ common prefix with its prefix cursor, which skips everything under it.
 **A read succeeded on a dataset that validation fails.** Reads check only what they decode
 ([CHECK-4](../../spec/format-1.md#check-4)). [Validation](validating.md) checks the scope of the level you ask
 for.
-
-**Another tool rejects the page index of a file the Go writer wrote.** The bytes
-come from the Parquet library the writer uses, parquet-go, not from the profile. It encodes a false element of
-the ColumnIndex's `null_pages` list as `0x00`, where the Thrift compact protocol specifies 2. Most readers accept
-`0x00`. Hardwood 1.1.0 (checked December 2026) does not: it fails a filtered read with "Invalid boolean value:
-0". The values are otherwise correct, and the file passes validation. pyarrow writes 2.

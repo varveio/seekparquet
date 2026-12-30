@@ -362,17 +362,8 @@ with open(os.path.join(root, "manifest.json"), "w") as f:
 
 The recipe does not sync the part or install the manifest atomically; a producer does both (steps 4 and 5).
 
-The recipe's output also passes `validate --level full` with pyarrow 27.0.0 (checked December 2026).
-
-DuckDB's `COPY ... TO` does not write a valid part (checked with DuckDB 2.0.1, December 2026). It has no option
-for `sorting_columns`, so validation reports `missing_sorting_columns` ([RG-1](../../spec/format-1.md#rg-1)) even
-when the rest is in place:
-
-- the stamps can be added with `KV_METADATA`;
-- `WRITE_PAGE_INDEX true` writes a page index, which is off by default;
-- the key stays `REQUIRED` when copied from one Parquet file that has it so, or from a table that declares it
-  `NOT NULL`. Copied from a glob of several files, or computed by an expression, it becomes `OPTIONAL`, and
-  validation reports `invalid_key_column`.
+DuckDB's `COPY ... TO` (checked with DuckDB 1.4.5) writes the key column `OPTIONAL`, so validation reports
+`invalid_key_column` even when the stamps are added with `KV_METADATA`.
 
 ## Check the output
 

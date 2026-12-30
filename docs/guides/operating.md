@@ -200,18 +200,8 @@ Export `ListIndexSkips` alongside `ListIndexDelimiter`, `ListIndexMissingGroup`,
 expansion per worker, transient page indexes, decoding buffers and part footers under the ordinary limits.
 Oversized single keys or pages can exceed that estimate. Build-only page indexes and first keys are transient
 and never consume `Limits.IndexMemory`. With an index built, `/` listings do not read ahead, including in a
-row group the index declines; other delimiters read ahead as usual.
-
-Whether the default `MaxChangesPerPage` helps depends on your key shapes:
-
-- **Common prefixes that span many pages:** few pages hold more boundaries than the limit, and the index answers
-  most skips.
-- **Many small common prefixes per page:** when every key page under the listed prefix is over the limit, every
-  skip declines (`ListIndexDensePage`). The listing then decodes the same key pages as without an index.
-
-Raising `MaxChangesPerPage` lets the second kind of listing skip too, but the index grows with the boundaries it
-keeps (`ListIndexStats.Bytes`), and row groups past `MaxBytes` stay unindexed (`BudgetExhausted`). Measure with
-`ReadStats` and elapsed time on your own key shapes before raising the limit or the budget.
+row group the index declines; other delimiters read ahead as usual. If the default `MaxChangesPerPage` marks
+every page dense, all skips may decline: check the decline counters before raising the cap or the budget.
 
 Not guaranteed: an index for every row group, a decode-free listing, or reduced latency for your workload.
 Benchmark build cost and steady-state listings separately ([benchmark recipes](../dev/benchmarks.md#list-index)).

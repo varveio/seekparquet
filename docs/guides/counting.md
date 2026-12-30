@@ -401,10 +401,6 @@ not kept, without reading data pages. `FoldRows` reads projected pages and dicti
 OffsetIndex has its page headers walked from its start. Measure your Source and cache state with
 [read statistics](../reference/read-stats.md).
 
-A count comes from row positions, but a sum or any other fold decodes every projected value page that holds a
-selected row. The reader does not prune on value-column statistics, so a filter inside `Add` saves no reads.
-Over object storage, [measure a fold's rounds, requests and bytes](remote-io.md#measure-dependent-rounds-requests-and-bytes).
-
 The counting test store pins counting nine listed prefixes at **0 physical requests**, and folding one
 prefix's `size` at **1 physical request, 1 round, 6,153 bytes**, for both its scalar and capable stores
 ([`TestReadBudgetsGeneric`](../../go/generic_iobudget_test.go)). In the same test, a 64 KiB budget given more
