@@ -328,7 +328,7 @@ func ExampleDataset_Plan() {
 }
 
 // Look at the schema of every part a plan reads, and of no other.
-func ExamplePlan_Parts() {
+func ExamplePlan_PartIndexes() {
 	ctx := context.Background()
 	d, err := seekparquet.OpenDir(ctx, "../conformance/datasets/multipart", seekparquet.OpenOptions{})
 	if err != nil {
@@ -340,7 +340,7 @@ func ExamplePlan_Parts() {
 		log.Fatal(err)
 	}
 	fmt.Println("parts:", len(d.Metadata().Parts))
-	for _, part := range p.Parts() {
+	for _, part := range p.PartIndexes() {
 		columns, err := d.Columns(ctx, part, nil)
 		if err != nil {
 			log.Fatal(err)

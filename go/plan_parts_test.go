@@ -44,7 +44,7 @@ func partsHolding(d *Dataset, selected func(row int64) bool) []int {
 func checkParts(t *testing.T, what string, d *Dataset, plan *Plan, want []int) {
 	t.Helper()
 	before := openedParts(d)
-	got := plan.Parts()
+	got := plan.PartIndexes()
 	if !slices.Equal(got, want) || (got == nil) != (len(want) == 0) {
 		t.Fatalf("%s: parts %v, want %v", what, got, want)
 	}
@@ -54,7 +54,7 @@ func checkParts(t *testing.T, what string, d *Dataset, plan *Plan, want []int) {
 	for i := range got {
 		got[i] = -1
 	}
-	if again := plan.Parts(); !slices.Equal(again, want) {
+	if again := plan.PartIndexes(); !slices.Equal(again, want) {
 		t.Fatalf("%s: parts %v after the caller changed the first result, want %v", what, again, want)
 	}
 	shards, err := plan.Split(ctx, 3, nil)
@@ -69,7 +69,7 @@ func checkParts(t *testing.T, what string, d *Dataset, plan *Plan, want []int) {
 				return row >= start && row < end
 			})
 		})
-		got := shard.Parts()
+		got := shard.PartIndexes()
 		if !slices.Equal(got, want) {
 			t.Fatalf("%s: shard %d has parts %v, want %v", what, i, got, want)
 		}
@@ -81,10 +81,10 @@ func checkParts(t *testing.T, what string, d *Dataset, plan *Plan, want []int) {
 	}
 }
 
-// TestPlanParts: a plan lists the parts holding its rows, whatever selects
+// TestPlanPartIndexes: a plan lists the parts holding its rows, whatever selects
 // them, with and without columns, and whether or not a read has checked
 // them.
-func TestPlanParts(t *testing.T) {
+func TestPlanPartIndexes(t *testing.T) {
 	keys := fixtureKeys(300)
 	dir := write(t, parts(testutil.Part{GroupRows: 25, PageBytes: 256}, split(keys, 6)...)) // 50 rows each
 	at := func(i int) []byte { return []byte(keys[i]) }
@@ -127,22 +127,22 @@ func TestPlanParts(t *testing.T) {
 		t.Fatalf("planning checked parts %v", opened)
 	}
 	src.take()
-	if got := plan.Parts(); !slices.Equal(got, []int{1, 2, 3, 4}) {
+	if got := plan.PartIndexes(); !slices.Equal(got, []int{1, 2, 3, 4}) {
 		t.Fatalf("parts %v", got)
 	}
 	if reads := src.take(); len(reads) != 0 {
 		t.Fatalf("Parts read %+v", reads)
 	}
 	must(t, d.Close())
-	if got := plan.Parts(); !slices.Equal(got, []int{1, 2, 3, 4}) {
+	if got := plan.PartIndexes(); !slices.Equal(got, []int{1, 2, 3, 4}) {
 		t.Fatalf("parts after Close: %v", got)
 	}
 }
 
-// TestPlanPartsSliced plans random key and row spans of datasets whose
+// TestPlanPartIndexesSliced plans random key and row spans of datasets whose
 // manifests name one file in many entries: each entry is its own part, and
 // listing the parts opens no file.
-func TestPlanPartsSliced(t *testing.T) {
+func TestPlanPartIndexesSliced(t *testing.T) {
 	for _, unique := range []bool{true, false} {
 		ds := randomSliced(t, 5, unique, 300, 12)
 		store := loadSliceStore(t, ds.dir, true)
@@ -172,7 +172,7 @@ func TestPlanPartsSliced(t *testing.T) {
 			plan, err := d.Plan(ctx, selections, columns, nil)
 			must(t, err)
 			reads := store.reads.Load()
-			_ = plan.Parts()
+			_ = plan.PartIndexes()
 			if n := store.reads.Load(); n != reads {
 				t.Fatalf("Parts read storage %d times", n-reads)
 			}

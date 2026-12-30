@@ -14,33 +14,42 @@ import (
 // the same canonical form, so UnionSpans also normalizes one set. spans may
 // be in any order, overlap, and select nothing.
 //
+// The result owns its bytes: it shares none with spans, and the caller may
+// change either.
+//
+// Nil or empty spans give nil, which selects no keys, as do spans that
+// select none; []Span{{}} selects every key, and is the result when spans
+// select every key. Dataset.Plan of no selections selects nothing too: do
+// not replace a nil result with a zero Selection, which selects every key.
+//
 // Each span of the result has only Start, inclusive, and End: Prefix and
 // StartExclusive are resolved into them. Start is nil, never empty or the
 // single byte 0x00, when no key is below the span, and End is nil when the
-// span is unbounded above; every key is the one zero Span. The result owns
-// its bytes, and is nil when spans select no key.
-//
-// An empty result selects nothing, as Dataset.Plan of no selections does:
-// do not replace it with a zero Selection, which selects every key. A result
-// that is not empty meets what Dataset.ReplaceSpans requires of its spans.
-//
-// Resolving an exclusive Start k to an inclusive k+0x00 selects the same
-// keys, but Dataset.Plan can place an exclusive Start equal to a row group's
-// first key without decoding a key page, and not the resolved one.
+// span is unbounded above. A result that is not empty meets what
+// Dataset.ReplaceSpans requires of its spans.
 //
 // Spans select whole groups of equal keys, so a read resumed inside a group
 // (Selection.Cursor) has no Span to pass here.
+//
+// Planning the result can cost more than planning spans: an exclusive Start
+// k is resolved to an inclusive k+0x00, which selects the same keys, but
+// Dataset.Plan can place an exclusive Start equal to a row group's first key
+// without decoding a key page, and not the resolved one.
 func UnionSpans(spans []Span) []Span { return spansOf(unionRanges(spans)) }
 
 // IntersectSpans returns the keys that some span of a and some span of b
-// both select, in the canonical form of UnionSpans: nil when there are none.
+// both select, in the canonical form of UnionSpans: nil, which selects no
+// keys, when there are none, as when a or b is nil or empty. The result owns
+// its bytes: it shares none with a or b.
 func IntersectSpans(a, b []Span) []Span {
 	return spansOf(intersectRanges(unionRanges(a), unionRanges(b)))
 }
 
 // SubtractSpans returns the keys that some span of include selects and no
-// span of exclude does, in the canonical form of UnionSpans: nil when there
-// are none, which selects nothing, not every key.
+// span of exclude does, in the canonical form of UnionSpans: nil, which
+// selects no keys, when there are none. Nil or empty include gives nil; nil
+// or empty exclude gives UnionSpans(include). The result owns its bytes: it
+// shares none with include or exclude.
 func SubtractSpans(include, exclude []Span) []Span {
 	return spansOf(intersectRanges(unionRanges(include), complementRanges(unionRanges(exclude))))
 }

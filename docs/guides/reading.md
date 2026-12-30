@@ -611,8 +611,8 @@ Check both exactness flags. A count without sufficient checked-part evidence is 
 they exclude footer, page index, and implicit key-page reads ([`Plan.ProjectedBytes`](https://pkg.go.dev/github.com/varveio/seekparquet/go#Plan.ProjectedBytes)).
 Planning itself can perform I/O and decode boundary key pages ([`Dataset.Plan`](https://pkg.go.dev/github.com/varveio/seekparquet/go#Dataset.Plan)).
 
-`Plan.Parts` lists the parts holding the plan's rows, as indexes `Dataset.Columns` takes, without I/O
-([`Plan.Parts`](https://pkg.go.dev/github.com/varveio/seekparquet/go#Plan.Parts)).
+`Plan.PartIndexes` lists the parts holding the plan's rows, as indexes `Dataset.Columns` takes, without I/O
+([`Plan.PartIndexes`](https://pkg.go.dev/github.com/varveio/seekparquet/go#Plan.PartIndexes)).
 
 Not guaranteed: total wire bytes, decoded heap usage, or exact counts for unchecked parts.
 These estimates do not replace resource limits.
