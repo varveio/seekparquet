@@ -5,6 +5,13 @@ versioning; while it is v0, minor versions may change the API.
 
 ## Unreleased
 
+### Added
+
+- `UnionSpans`, `IntersectSpans` and `SubtractSpans` combine sets of key spans, in any order and overlapping or
+  not, into the fewest spans that select the resulting keys, in ascending key order: a set of prefixes less
+  some keys, for example, as selections for `Dataset.Plan`. The result owns its bytes, and is nil when it
+  selects no key.
+
 ## v0.5.0 (2026-12-12)
 
 Changes since `go/v0.4.0`. No format change and no change to the exported API. It is a minor version, not a

@@ -34,6 +34,9 @@ A dash means the language has no counterpart. Names are checked against the code
 | Keys to read | `Span` | `Span` |  |
 | Exactly one key's group | `KeySpan` | `Span.key` |  |
 | Keys under a prefix | `PrefixSpan` | `Span.prefix` |  |
+| Keys in any of several spans | `UnionSpans` | — | Go only. |
+| Keys in both of two sets of spans | `IntersectSpans` | — | Go only. |
+| Keys in one set of spans and not another | `SubtractSpans` | — | Go only. |
 | A span with an optional row cursor | `Selection` | `Selection` |  |
 | A read request | `Query` | `Query` |  |
 | Read owning rows | `Dataset.Rows` | `Dataset.rows` |  |
