@@ -209,11 +209,14 @@ type ReadPolicy struct {
 	// (Limits.PageIndexCacheMemory) and serve later loads of the part's
 	// ColumnIndexes and OffsetIndexes, decoded and checked only when a
 	// request needs them. It is clipped to the part's size; a footer larger
-	// than it costs one more read of exactly the missing bytes. An
-	// operation that checks several parts (Verify, BuildListIndex, planning)
-	// can hold up to 64 parts' ends at once, outside the windows, and each
-	// of several running at once over different parts can hold as many. Default
-	// 2 MiB; OpenDir's default is 64 KiB.
+	// than it costs one more read of exactly the missing bytes.
+	//
+	// It sets the memory that checking many parts takes: one operation
+	// (Verify, BuildListIndex, planning) can hold up to 64 parts' ends at
+	// once, outside the windows, 128 MiB at the default, and operations
+	// running at once can each hold as many.
+	//
+	// Default 2 MiB; OpenDir's default is 64 KiB.
 	MetadataPrefetchBytes int64
 	// DisableSpeculation disables optional fetching, including listing
 	// read-ahead, windows beyond the pages a planned scan needs, and value

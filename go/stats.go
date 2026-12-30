@@ -26,9 +26,10 @@ import "sync"
 // projected column chunk's OffsetIndex kept by an earlier request
 // (Limits.OffsetIndexMemory) is not read again, and a decoded first key is
 // reused without decoding. Requests that come at once to a part no read has
-// checked share one fetch of it, which only the first of them to use it
-// once it has ended counts, in PartsOpened and the source reads.
-// PlanRows without columns does no storage I/O;
+// checked share one fetch of it. The first request to use the finished
+// fetch counts its open and its source reads, whichever request started it,
+// and the others count neither; when every request gives up on a fetch, the
+// last to do so counts it. PlanRows without columns does no storage I/O;
 // FoldRows without CheckKeys reads projected values without implicit
 // key-index reads or key decoding. Explicitly projecting the key column
 // requests its values.
@@ -38,9 +39,12 @@ type ReadStats struct {
 	// Declines after an index was built: another delimiter, an omitted group,
 	// a dense page, or a run that cannot establish an exact successor.
 	ListIndexDelimiter, ListIndexMissingGroup, ListIndexDensePage, ListIndexUnsafeRun int64
-	// PartsOpened is the number of parts the request was the first to
-	// use, opened from the Source to check (CHECK-1), whether or not
-	// the check passed. The footer reads are in SourceReads.
+	// PartsOpened is the number of times a part was opened from the Source
+	// to check it (CHECK-1). Of requests that share the fetch of a part,
+	// the first to use it once finished counts the open and its source
+	// reads. An open counts even when the check fails or never completes,
+	// as for a part fetched ahead and not reached. The footer reads are in
+	// SourceReads.
 	PartsOpened int64
 	// KeyPagesDecoded is the number of key column data pages the request
 	// decoded successfully (a page whose values do not decode is not
