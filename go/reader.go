@@ -63,10 +63,10 @@ type reader struct {
 	// the checked parts, and the first checked part holding it (COL-5).
 	columnsMu sync.Mutex
 	columns   map[string]column
-	// nested is set once a checked part holds a column that cannot be
-	// projected (COL-3): until then no projection need be looked up in the
-	// parts.
-	nested atomic.Bool
+	// hasUnsupported is set once a checked part holds a column that cannot
+	// be projected (part.checkProjection): until then no projection need be
+	// looked up in the parts.
+	hasUnsupported atomic.Bool
 
 	listIndex atomic.Pointer[listIndex]
 	// listBuild is held, by a send, while BuildListIndex builds or reuses
@@ -530,7 +530,6 @@ func (r *reader) fill(ctx context.Context, p *dataFile, in fetchedInput, st *Rea
 		rep, _ := e.se.RepetitionType.Get()
 		if e.leaf < 0 || rep == format.Repeated || dup[name] {
 			p.unsupported[name] = true
-			r.nested.Store(true)
 			continue
 		}
 		p.leaves[name] = leaf{index: e.leaf, typ: f.Type(), optional: rep == format.Optional}
@@ -598,6 +597,9 @@ func (r *reader) fill(ctx context.Context, p *dataFile, in fetchedInput, st *Rea
 	}
 	p.file, p.size, p.starts, p.physicals = in.file, in.size, starts, physicals
 	r.retainTail(p, in.tail)
+	if len(p.unsupported) != 0 {
+		r.hasUnsupported.Store(true)
+	}
 	return nil
 }
 

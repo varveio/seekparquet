@@ -9,15 +9,17 @@ No format change and no change to the exported API.
 
 ### Changed
 
-- `FoldRows` no longer looks at every part of the dataset for each of its row spans, and no request over a
-  dataset without nested or repeated columns looks at every part to check its projection.
+- `FoldRows` counts its row spans in one plan, without looking at every part of the dataset for each span. With
+  a `ValueBudgetBytes`, pricing the spans can still do so, once a checked part holds a nested or repeated column;
+  until then, no request looks at every part to check its projection. The error for an invalid row span names it
+  by its own index, where it always said `row span 0`.
 - `BuildListIndex` stops comparing the keys of a page once it has more directory changes than
   `MaxChangesPerPage`.
 
 ### Fixed
 
-- `Verify` reads a key page that holds both the first row of a part's last row group and the part's last row
-  once, not twice.
+- `Verify` no longer reads ahead the same key page twice, when a part's last row group has its first and last
+  row in one page. A directory opened with `OpenDir`'s zero `ReadPolicy` reads no pages ahead.
 
 ## v0.5.0 (2026-12-12)
 

@@ -6,20 +6,20 @@ package seekparquet
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/varveio/seekparquet/go/internal/testutil"
 )
 
-// BenchmarkAdmitRows admits a fold of one span in each of many checked
-// parts, one of which has a column that cannot be projected: the time a
-// span takes must not grow with the parts.
-func BenchmarkAdmitRows(b *testing.B) {
+// BenchmarkAdmitRowsCountOnly admits a fold without columns of one span in
+// each of many checked parts: the time a span takes must not grow with the
+// parts.
+func BenchmarkAdmitRowsCountOnly(b *testing.B) {
 	for _, n := range []int{1_000, 4_000, 16_000} {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {
 			r := &reader{id: 1, rows: 10 * int64(n), concurrency: readConcurrency}
 			r.closing, r.closeNow = context.WithCancelCause(ctx)
-			r.nested.Store(true)
 			spans := make([]RowSpan, n)
 			for i := range n {
 				p := &part{dataFile: &dataFile{r: r}, start: 10 * int64(i), rows: 10}
@@ -41,8 +41,9 @@ func BenchmarkAdmitRows(b *testing.B) {
 	}
 }
 
-// TestAdmitRows: spans admitted together, overlapping, empty and over
-// parts checked or not, get the counts and statuses each gets alone.
+// TestAdmitRows: spans admitted together, out of order, overlapping, empty
+// and over parts checked or not, get the count that a plan of each alone
+// gives, and are admitted when it is exact or the keys are checked.
 func TestAdmitRows(t *testing.T) {
 	keys := fixtureKeys(300)
 	d := open(t, write(t, parts(testutil.Part{GroupRows: 25}, split(keys, 6)...)), OpenOptions{}) // 50 rows each
@@ -56,18 +57,24 @@ func TestAdmitRows(t *testing.T) {
 			spans = append(spans, d.r.rowSpan(start, min(start+rows, 300)))
 		}
 	}
+	slices.Reverse(spans)
 	exact := 0
 	for _, w := range []rowWork{{}, {checkKeys: true}} {
 		all, err := d.admitRows(ctx, spans, w, new(ReadStats))
 		must(t, err)
 		for i, sp := range spans {
-			one, err := d.admitRows(ctx, []RowSpan{sp}, w, new(ReadStats))
+			plan, err := d.PlanRows(ctx, []RowSpan{sp}, nil, nil)
 			must(t, err)
-			if all.status[i] != one.status[0] || all.counts[i] != one.counts[0] {
-				t.Errorf("rows [%d, %d), keys %v: status %v of %d rows, alone %v of %d", sp.Start.ordinal, sp.End.ordinal, w.checkKeys,
-					all.status[i], all.counts[i], one.status[0], one.counts[0])
+			n, sure := plan.Count()
+			want := FoldUnknown
+			if sure || w.checkKeys {
+				want = FoldExact
 			}
-			if !w.checkKeys && all.status[i] == FoldExact {
+			if all.status[i] != want || all.counts[i] != n {
+				t.Errorf("rows [%d, %d), keys %v: status %v of %d rows, want %v of %d", sp.Start.ordinal, sp.End.ordinal, w.checkKeys,
+					all.status[i], all.counts[i], want, n)
+			}
+			if sure && !w.checkKeys {
 				exact++
 			}
 		}
