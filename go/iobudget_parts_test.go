@@ -11,13 +11,13 @@ import (
 	seekparquet "github.com/varveio/seekparquet/go"
 )
 
-// TestReadBudgetsManyParts: the budgets of a request over a prefix that spans many parts no read has
-// checked: planning it with columns, and placing it and folding a column
-// with its keys checked; and, once a plan has checked the parts, folding
-// the values alone. The same rows are written in 8 and in 16 parts,
-// so that a round spent per part shows as a difference in rounds: the
-// parts are opened together (reader.fetchUnchecked), so rounds stay the
-// same while requests follow the parts.
+// TestReadBudgetsManyParts: the budgets of a request over a prefix that
+// spans many parts no read has checked: planning it with columns, and
+// placing it and folding a column with its keys checked; and, once a plan
+// has checked the parts, folding the values alone. The same rows are
+// written in 8 and in 16 parts, so that a round spent per part shows as a
+// difference in rounds: the parts are opened together
+// (reader.planWindow), so rounds stay the same while requests follow the parts.
 //
 // The parts' ends are read in 32 KiB windows, which hold their page
 // indexes but not their data; in the tail8 rows the window is the trailer

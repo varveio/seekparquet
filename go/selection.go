@@ -144,13 +144,12 @@ type span struct {
 // each projected column chunk the rows span, unless an earlier request
 // kept its page locations (Limits.OffsetIndexMemory), but no data page.
 //
-// Over a Source, the parts planning checks are opened, and their ends read,
-// several at once within an internal limit; OpenDir's are one at a time.
-// Each is checked where planning reaches it, so of faults that every read
-// meets the error is the first in that order, whichever read ends first;
-// under cancellation, or read failures that come and go, it can be
-// another's. A plan may open parts it does not come to check, more so when
-// it fails; it closes them.
+// Over a Source, unless ReadPolicy.DisableSpeculation is set, the parts
+// planning checks are opened several at once within an internal limit, and
+// each is checked where planning reaches it: the error is the first in that
+// order, whichever read ends first, except under cancellation or read
+// failures that come and go. A plan may open, and close again, parts it
+// does not come to check.
 //
 // Errors are those of Rows. st, when not nil, is reset and receives the
 // reads of planning, whether it succeeds or fails.
@@ -193,11 +192,7 @@ func (plan *Plan) ProjectedBytes() (n int64, exact bool) { return plan.bytes, !p
 // the caller owns.
 func (plan *Plan) Columns() []string { return slices.Clone(plan.columns) }
 
-// plan plans selections; see Dataset.Plan. One scan positions at every
-// end it decodes, so that the key pages planning decodes are checked
-// against each other (CHECK-2). An end that metadata proves (cut) is not
-// decoded; the part holding a selection's first row is checked all the
-// same.
+// plan plans selections; see Dataset.Plan.
 func (r *reader) plan(ctx context.Context, selections []Selection, columns []string, st *ReadStats) (_ *Plan, err error) {
 	st, spare := takeStats(st)
 	defer dropStats(spare)
@@ -215,10 +210,29 @@ func (r *reader) plan(ctx context.Context, selections []Selection, columns []str
 	}
 	defer rctx.done(ctx, &err, st)
 	plan := &Plan{r: r, columns: slices.Clone(columns), inputs: make([]rowRange, 0, len(selections))}
-	s := r.newScan(rctx, nil, st)
-	// The parts the ends lie in are fetched together, and each is checked
-	// when its end is reached, so that errors keep the order of the ends.
-	ahead := r.fetchUnchecked(rctx, st, r.endParts(selections))
+	if err := plan.place(rctx, selections, st); err != nil {
+		return nil, err
+	}
+	if len(columns) > 0 {
+		if err := plan.planColumns(rctx, st); err != nil {
+			return nil, err
+		}
+	}
+	plan.exact = plan.checked()
+	return plan, nil
+}
+
+// place sets the plan's inputs and spans to the rows of selections. One
+// scan positions at every end it decodes, so that the key pages planning
+// decodes are checked against each other (CHECK-2). An end that metadata
+// proves (cut) is not decoded; the part holding a selection's first row is
+// checked all the same. The parts the ends lie in are fetched together, and
+// each is checked when its end is reached, so that errors keep the order of
+// the ends.
+func (plan *Plan) place(ctx context.Context, selections []Selection, st *ReadStats) error {
+	r := plan.r
+	s := r.newScan(ctx, nil, st)
+	ahead := r.planWindow(ctx, st, r.endParts(selections))
 	defer ahead.close()
 	var spans []span
 	for _, sel := range selections {
@@ -236,11 +250,11 @@ func (r *reader) plan(ctx context.Context, selections []Selection, columns []str
 		if !ok {
 			if i, ok := r.firstPart(&sel); ok {
 				if err := ahead.reach(i); err != nil {
-					return nil, err
+					return err
 				}
 			}
 			if err := s.start(from, exclusive, sel.Cursor); err != nil {
-				return nil, err
+				return err
 			}
 			if s.key == nil {
 				plan.inputs = append(plan.inputs, rowRange{s.bound, s.bound})
@@ -253,13 +267,13 @@ func (r *reader) plan(ctx context.Context, selections []Selection, columns []str
 			if end, ok = r.cut(upper, true); !ok {
 				if r.bounded {
 					if err := ahead.reach(r.partFor(upper, true)); err != nil {
-						return nil, err
+						return err
 					}
 				}
 				// The scan continues to the first row at or after upper,
 				// which exhausts it there.
 				if err := s.seek(upper, true); err != nil {
-					return nil, err
+					return err
 				}
 				end = s.bound
 			}
@@ -275,10 +289,10 @@ func (r *reader) plan(ctx context.Context, selections []Selection, columns []str
 		if cutStart {
 			i := r.partAt(start)
 			if err := ahead.reach(i); err != nil {
-				return nil, err
+				return err
 			}
-			if _, err := r.part(rctx, i, st); err != nil {
-				return nil, err
+			if _, err := r.part(ctx, i, st); err != nil {
+				return err
 			}
 		}
 		sp := span{from: bytes.Clone(from), exclusive: exclusive, start: start, end: end}
@@ -288,24 +302,15 @@ func (r *reader) plan(ctx context.Context, selections []Selection, columns []str
 		spans = append(spans, sp)
 	}
 	plan.union(spans)
-	if len(columns) > 0 {
-		if err := plan.planColumns(rctx, st); err != nil {
-			return nil, err
-		}
-	}
-	plan.exact = plan.checked()
-	return plan, nil
+	return nil
 }
 
-// first returns the key planning looks for the selection's first row at:
-// the first at or after key (after it unless inclusive), key being the
-// cursor's when the cursor is later than the span's start (scan.start).
+// first returns the key the selection's first row is looked for at: the
+// first at or after key, or after it unless inclusive.
 func (sel *Selection) first() (key []byte, inclusive bool) {
 	from, exclusive, _ := sel.bounds()
-	if c := sel.Cursor; c != nil && c.Key != nil {
-		if cmp := bytes.Compare(c.Key, from); from == nil || cmp > 0 || cmp == 0 && !exclusive {
-			return c.Key, true
-		}
+	if sel.Cursor.after(from, exclusive) {
+		return sel.Cursor.Key, true
 	}
 	return from, !exclusive
 }
@@ -333,11 +338,11 @@ func (r *reader) firstPart(sel *Selection) (i int, ok bool) {
 // checks to place their ends, in the order it reaches them, each once: the
 // part holding each end metadata does not place (cut), and the part of a
 // placed start whose selection has rows. The manifest bounds tell them, so
-// it reads nothing. It is a prediction of what to fetch (partFetches.reach):
+// it reads nothing. It is a prediction of what to fetch (partWindow.reach):
 // a part it leaves out, as the one after a cursor whose equal-key group
 // ends its part, is opened when planning touches it.
 func (r *reader) endParts(selections []Selection) []int {
-	if r.width() == 1 || !r.bounded || r.rows == 0 {
+	if !r.bounded || r.rows == 0 {
 		return nil
 	}
 	var parts []int
@@ -474,7 +479,7 @@ func (plan *Plan) planColumns(ctx context.Context, st *ReadStats) error {
 	r := plan.r
 	plan.bytes, plan.partial = 0, false
 	current, indexed := groupRef{-1, 0}, -1
-	ahead := r.fetchUnchecked(ctx, st, plan.uncheckedParts())
+	ahead := r.planWindow(ctx, st, plan.uncheckedParts())
 	defer ahead.close()
 	for _, sp := range plan.spans {
 		for i := r.partAt(sp.start); i < len(r.parts) && r.parts[i].start < sp.end; i++ {
@@ -538,43 +543,21 @@ func (plan *Plan) planColumns(ctx context.Context, st *ReadStats) error {
 	return nil
 }
 
-// testNoIndexFetch, set by tests that compare the two, leaves every
-// OffsetIndex to the load that needs it.
-var testNoIndexFetch bool
-
 // fetchOffsetIndexes reads together, into the operation's windows, the
-// OffsetIndexes that planColumns loads of part p and neither the Dataset
-// nor the part's retained metadata holds, dropping those of earlier parts.
-// It judges nothing: openColumn loads each index from the windows, and
-// checks it there, or from storage when they had no room for it or its read
-// failed, so that a failure is reported where that load meets it.
+// OffsetIndexes that planColumns loads of part p and the reader does not
+// hold, dropping those of earlier parts. It judges nothing: openColumn loads
+// each index from the windows, or from storage when they had no room for it
+// or its read failed, and checks it there.
 func (plan *Plan) fetchOffsetIndexes(ctx context.Context, p *part) {
 	o := operationOf(ctx)
-	if p.r.local || testNoIndexFetch || o == nil {
+	if p.r.local || o == nil {
 		return
 	}
 	var exts []extent
-	last := -1
-	k := sort.Search(len(plan.spans), func(k int) bool { return plan.spans[k].end > p.start })
-	for ; k < len(plan.spans) && plan.spans[k].start < p.start+p.rows; k++ {
-		sp := plan.spans[k]
-		j := sort.Search(len(p.groups), func(j int) bool { return p.groups[j].end() > sp.start })
-		for j = max(j, last+1); j < len(p.groups) && p.groups[j].start < sp.end; j++ {
-			last = j
-			grp := p.groups[j]
-			for _, name := range plan.columns {
-				col, ok := p.leaves[name]
-				if !ok || p.locs[grp.physical][col.index].Load() != nil {
-					continue
-				}
-				meta := &p.footer.Metadata().RowGroups[grp.physical].Columns[col.index]
-				off, size := meta.OffsetIndexOffset, int64(meta.OffsetIndexLength)
-				if off == 0 || p.checkIndexExtent(grp.physical, off, meta.OffsetIndexLength) != nil || p.retainedBytes(off, size) != nil {
-					continue
-				}
-				n, _ := p.retainedSuffix(off, size)
-				exts = append(exts, extent{p.dataFile, off, size - n, grp.end()})
-			}
+	for _, grp := range p.groups {
+		k := sort.Search(len(plan.spans), func(k int) bool { return plan.spans[k].end > grp.start })
+		if k < len(plan.spans) && plan.spans[k].start < grp.end() {
+			exts = p.missingOffsetIndexes(exts, grp, plan.columns)
 		}
 	}
 	if len(exts) < 2 {
@@ -584,6 +567,23 @@ func (plan *Plan) fetchOffsetIndexes(ctx context.Context, p *part) {
 	w := o.windows()
 	w.release(p.start)
 	w.fetch(exts, true)
+}
+
+// missingOffsetIndexes appends to exts the OffsetIndexes of columns in row
+// group grp that neither the Dataset nor the part's retained metadata holds.
+func (p *part) missingOffsetIndexes(exts []extent, grp *group, columns []string) []extent {
+	for _, name := range columns {
+		col, ok := p.leaves[name]
+		if !ok || p.locs[grp.physical][col.index].Load() != nil {
+			continue
+		}
+		meta := &p.footer.Metadata().RowGroups[grp.physical].Columns[col.index]
+		if p.checkIndexExtent(grp.physical, meta.OffsetIndexOffset, meta.OffsetIndexLength) == nil &&
+			p.retainedBytes(meta.OffsetIndexOffset, int64(meta.OffsetIndexLength)) == nil {
+			exts = append(exts, extent{p.dataFile, meta.OffsetIndexOffset, int64(meta.OffsetIndexLength), grp.end()})
+		}
+	}
+	return exts
 }
 
 // uncheckedParts returns the parts holding a row of the plan that no read

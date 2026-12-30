@@ -168,9 +168,8 @@ func TestVerifyAdoptsHandle(t *testing.T) {
 	}
 	fetching, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
-	src.read = func(name string, nth int, p []byte, off int64) {
-		// Verify's reads of its handle after the part's end: its pages.
-		if name == testutil.PartPath(1) && nth == 0 && off > 0 && len(p) < 4096 {
+	src.read = func(name string, nth int, _ []byte, off int64) {
+		if name == testutil.PartPath(1) && nth == 0 && off == 0 { // Verify's fetch of the part
 			once.Do(func() { close(fetching) })
 			<-release
 		}
@@ -257,7 +256,7 @@ func slowSource(t testing.TB, dir string) *limitSource {
 
 // TestOperationLimit: the internal concurrency limit bounds the ranges an
 // operation has in flight wherever they come from: a list-index build's
-// workers, and a listing's read-ahead beside its own reads: a listing
+// workers, the parts a plan opens, and a listing's read-ahead beside its own reads: a listing
 // that skips common prefixes leaves pages read ahead in flight as it
 // reads the next row group's key index as a pair of ranges.
 func TestOperationLimit(t *testing.T) {
@@ -272,6 +271,16 @@ func TestOperationLimit(t *testing.T) {
 		must(t, err)
 		if got := src.most.Load(); got != 1 {
 			t.Errorf("list index: %d reads at once, Concurrency 1", got)
+		}
+	})
+	synctest.Test(t, func(t *testing.T) {
+		src := slowSource(t, dir)
+		d := openWith(t, ctx, src, OpenOptions{}, false)
+		d.r.concurrency = 3
+		_, err := d.Plan(ctx, []Selection{{}}, []string{"size", "name"}, nil)
+		must(t, err)
+		if got := src.most.Load(); got > 3 {
+			t.Errorf("plan: %d reads at once, Concurrency 3", got)
 		}
 	})
 	synctest.Test(t, func(t *testing.T) {

@@ -40,11 +40,8 @@ type ReadStats struct {
 	// a dense page, or a run that cannot establish an exact successor.
 	ListIndexDelimiter, ListIndexMissingGroup, ListIndexDensePage, ListIndexUnsafeRun int64
 	// PartsOpened is the number of times a part was opened from the Source
-	// to check it (CHECK-1). Of requests that share the fetch of a part,
-	// the first to use it once finished counts the open and its source
-	// reads. An open counts even when the check fails or never completes,
-	// as for a part fetched ahead and not reached. The footer reads are in
-	// SourceReads.
+	// to check it (CHECK-1), whether or not the check passed or was
+	// reached. The footer reads are in SourceReads.
 	PartsOpened int64
 	// KeyPagesDecoded is the number of key column data pages the request
 	// decoded successfully (a page whose values do not decode is not

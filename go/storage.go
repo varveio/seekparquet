@@ -219,11 +219,12 @@ type ReadPolicy struct {
 	// Default 2 MiB; OpenDir's default is 64 KiB.
 	MetadataPrefetchBytes int64
 	// DisableSpeculation disables optional fetching, including listing
-	// read-ahead, windows beyond the pages a planned scan needs, and value
-	// routing probes. It does not disable batching of demanded ranges or
-	// reuse of already available bytes. A part's end is then still read
-	// in one window of up to 64 KiB, the footer read strategy that
-	// precedes these capabilities, and only the footer is kept.
+	// read-ahead, windows beyond the pages a planned scan needs, value
+	// routing probes, and opening the parts of a plan ahead of its checks.
+	// It does not disable batching of demanded ranges or reuse of already
+	// available bytes. A part's end is then still read in one window of up
+	// to 64 KiB, the footer read strategy that precedes these
+	// capabilities, and only the footer is kept.
 	DisableSpeculation bool
 }
 

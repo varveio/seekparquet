@@ -136,7 +136,7 @@ func decodeBounded(raw []byte, v any, budget int64, nonempty ...reflect.Type) (i
 // maxWindow of 0 reads the trailer alone, then the footer: the file's head
 // and footer, nothing else (InspectFooter). Nothing is allocated from the
 // declared footer length before it is checked.
-func readFooter(ctx context.Context, name string, file io.ReaderAt, size int64, lim *Limits, st *ReadStats, maxWindow int64, concurrency int, deferHead bool) (_ *parquet.File, tail footerTail, err error) {
+func readFooter(ctx context.Context, name string, file io.ReaderAt, size int64, lim *Limits, st *ReadStats, maxWindow int64, concurrency int) (_ *parquet.File, tail footerTail, err error) {
 	at := storageReader{r: bind(ctx, file), op: operationOf(ctx), st: st, name: name}
 	bad := func(format string, args ...any) error {
 		return refusePart(CodeInvalidFooter, name, -1, format, args...)
@@ -150,17 +150,7 @@ func readFooter(ctx context.Context, name string, file io.ReaderAt, size int64, 
 	}
 	win := make([]byte, window)
 	var head []byte
-	if window < size && deferHead {
-		// The caller establishes the head later (checkPart): the window
-		// alone is read now, the head taken to be PAR1 until then, and
-		// every verdict reached before then judged again with the real
-		// head (magicFirst).
-		tail.headDeferred = true
-		if err := at.readFull(win, size-window); err != nil {
-			return nil, tail, footerError(ctx, name, err)
-		}
-		head = []byte("PAR1")
-	} else if window < size {
+	if window < size {
 		// The head magic and the window are read together; a failure of
 		// the head is reported first, as when it was read first.
 		head = make([]byte, 4)
@@ -207,7 +197,7 @@ func readFooter(ctx context.Context, name string, file io.ReaderAt, size int64, 
 	meta, normalized := wire.metadata()
 	switch {
 	case errors.Is(err, ErrLimitExceeded):
-		return nil, tail, fmt.Errorf("part %s: footer: %w", name, err)
+		return nil, tail, exceeded(LimitMetadataMemory, -1, lim.MetadataMemory, "part %s: decoding the footer", name)
 	case err != nil:
 		return nil, tail, bad("decode the footer: %v", err)
 	case int64(used) == n-28 && (meta.EncryptionAlgorithm.Value != nil || meta.FooterSigningKeyMetadata != nil):
@@ -266,8 +256,6 @@ func readFooter(ctx context.Context, name string, file io.ReaderAt, size int64, 
 type footerTail struct {
 	off, footerStart int64
 	data             []byte
-	// headDeferred is set when the head was not read (deferHead).
-	headDeferred bool
 }
 
 // bytes returns the length bytes at off when the tail holds them, or nil.
@@ -821,44 +809,4 @@ func leafCount(schema []format.SchemaElement) int {
 		}
 	}
 	return n
-}
-
-// magicFirst judges again, with the part's real head, an error reached
-// while its head was deferred (readFooter's deferHead): every verdict on
-// the data, and every limit, came after the head magic was checked when
-// the head was read first, so the head's verdict comes first. The error
-// of the environment or the context is kept as is.
-func magicFirst(ctx context.Context, name string, file io.ReaderAt, size int64, tail footerTail, st *ReadStats, err error) error {
-	var se *storageError
-	if ctx.Err() != nil || errors.As(err, &se) || errors.Is(err, ErrClosed) {
-		return err
-	}
-	at := storageReader{r: bind(ctx, file), op: operationOf(ctx), st: st, name: name}
-	head := make([]byte, 4)
-	if e := at.readFull(head, 0); e != nil {
-		return footerError(ctx, name, e)
-	}
-	return headVerdict(ctx, name, at, size, head, tail, err)
-}
-
-// headVerdict returns readFooter's verdict on a part's magic given its
-// head, or err when the head is PAR1. The end's magic is taken from tail,
-// or read when tail lacks it.
-func headVerdict(ctx context.Context, name string, at storageReader, size int64, head []byte, tail footerTail, err error) error {
-	if string(head) == "PAR1" {
-		return err
-	}
-	end := []byte(nil)
-	if len(tail.data) >= 4 && tail.off+int64(len(tail.data)) == size {
-		end = tail.data[len(tail.data)-4:]
-	} else {
-		end = make([]byte, 4)
-		if e := at.readFull(end, size-4); e != nil {
-			return footerError(ctx, name, e)
-		}
-	}
-	if string(head) == "PARE" || string(end) == "PARE" {
-		return errEncrypted()
-	}
-	return refusePart(CodeInvalidFooter, name, -1, "the file does not begin and end with PAR1")
 }

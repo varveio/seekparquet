@@ -9,34 +9,26 @@ No format change and no change to the exported API.
 
 ### Changed
 
-- Planning over a remote Source opens the parts it must check together, instead of one after another:
-  `PlanRows` and `Plan` with columns, for every part holding a selected row, and so `FoldRows`; and `Plan`, for
-  the parts its selections' ends lie in. Up to 64 parts are fetched at once, as `Verify` does, so each planning
-  operation can hold that many open files and parts' ends (`ReadPolicy.MetadataPrefetchBytes` each) while it
-  runs, and concurrent operations over different parts that much each. Parts are still checked in the order
-  planning reaches them, so a fault that every read meets gives the error it did before. Under cancellation, or
-  a read failure that comes and goes, a plan can fail on another part than it would have. A plan may open parts
-  it does not come to check, more so when it fails; it closes them, and `ReadStats` counts them. Directories
-  opened with `OpenDir`'s zero `ReadPolicy` still open one part at a time, and `FoldRows` with a
-  `ValueBudgetBytes` still opens parts as its budget admits them. On the fake store of
-  `TestReadBudgetsManyParts`, planning two columns over 16 unopened parts goes from 32 rounds to 4, and a fold
-  of one column over them, checking keys, from 33 to 5, with the same requests.
+- Planning over a remote Source opens the parts it must check together, up to 64 at once, instead of one after
+  another: `PlanRows` and `Plan` with columns, so `FoldRows` without a `ValueBudgetBytes`, and `Plan` for the
+  parts its selections' ends lie in. It then reads each part's missing OffsetIndexes together. On the fake store
+  of `TestReadBudgetsManyParts`, planning two columns over 16 unopened parts goes from 32 rounds to 4, and a fold
+  of one column over them, checking keys, from 33 to 5, with the same requests. Each planning operation can hold
+  64 open files and parts' ends (`ReadPolicy.MetadataPrefetchBytes` each) while it runs. Errors keep their
+  order, except under cancellation or read failures that come and go. `ReadPolicy.DisableSpeculation` and
+  `OpenDir`'s zero `ReadPolicy` keep opening one part at a time.
 
-- Requests that come at once to a part no read has checked, over a remote Source, share one fetch of it, where
-  each plan or `Verify` opened it and read its end for itself. A request that is cancelled leaves the fetch to
-  the others; it stops when no request is left. A failed fetch fails every request waiting for it, and a later
-  request tries again. The first request to use a shared fetch once it has ended counts it in `ReadStats`.
-  Requests that need the same key page index at once load it once too.
+- Requests that come at once to a part no read has checked, over a remote Source, share one fetch of it. A
+  request that is cancelled leaves the fetch to the others. A failed fetch fails the requests that wait for it,
+  unless the part has been checked by then, and a later request tries again. `ReadStats` counts a shared fetch
+  once. Requests that need the same key page index at once load it once too.
+
+- `Verify` and `BuildListIndex` read a part's head with its end. `BuildListIndex` takes one round fewer on a
+  Source without range batches. `Verify` makes one more request for each part, of 4 bytes, and one round more on
+  a Source that orders a file's first reads one after another.
 
 - `FoldRows` no longer looks at every part of the dataset for each of its row spans, and no request over a
   dataset without nested or repeated columns looks at every part to check its projection.
-
-- `BuildListIndex` stops comparing the keys of a page once it has more directory changes than
-  `MaxChangesPerPage`.
-
-- Planning with columns reads a part's OffsetIndexes together when the read of the part's end did not hold them.
-
-- `BuildListIndex` reads a part's head with its end: one round fewer on a Source without range batches.
 
 ## v0.5.0 (2026-12-12)
 

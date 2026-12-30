@@ -55,7 +55,7 @@ type reader struct {
 	// fetch opens part i, checks it against its manifest entry and reads
 	// its footer, the first time a read touches it; nil when the parts were
 	// given open.
-	fetch func(ctx context.Context, i int, st *ReadStats, deferHead bool) (fetchedInput, error)
+	fetch func(ctx context.Context, i int, st *ReadStats) (fetchedInput, error)
 	// root, when set, is the directory OpenDir opened, closed with the
 	// reader.
 	root *os.Root
@@ -85,10 +85,9 @@ type reader struct {
 	// indexMu serializes retained-index admission and publication, including
 	// first keys. No file I/O or page decoding runs under this lock.
 	indexMu sync.Mutex
-	// indexLoads holds, for each key page index a request is loading, a
-	// channel closed when it has ended (dataFile.keyIndex), guarded by
-	// indexMu.
-	indexLoads map[*atomic.Pointer[groupIndex]]chan struct{}
+	// indexLoads holds, for each key page index a request is loading (its
+	// place in dataFile.index), a channel closed when it has ended.
+	indexLoads sync.Map
 	// locsMemory is the memory charged to Limits.OffsetIndexMemory by the
 	// parts' published page locations (part.locs), plus the reservations
 	// of first loads still publishing, which a load that loses the race to
@@ -415,36 +414,39 @@ func (r *reader) checkBounds(i int) error {
 // (CHECK-1): its file opens with the manifest's size, its footer is
 // readable, self-contained (FILE-1) and not encrypted (FILE-2), with
 // row-group row counts that sum to its own and the manifest's row count,
-// its stamps agree with the manifest (STAMP-2), its key column meets KEY-1
-// and KEY-5, every non-empty row group meets RG-1, and its columns agree
-// with those of every part checked before it (COL-5). Concurrent reads
-// share one fetch of the file (holdFetch) and wait for one check. A refusal reached with a live context is kept: the
-// part stays refused for the reader's lifetime. Other failures (the source,
-// a limit), and any failure once ctx is done, are not kept, so a later read
-// checks the part again.
+// its stamps agree with the manifest (STAMP-2), its key column meets
+// KEY-1 and KEY-5, every non-empty row group meets RG-1, and its columns
+// agree with those of every part checked before it (COL-5). Concurrent
+// reads share one fetch of the file (holdFetch) and wait for one check.
+// A refusal reached with a live context is kept: the part stays refused
+// for the reader's lifetime. Other failures (the source, a limit), and
+// any failure once ctx is done, are not kept, so a later read checks the
+// part again.
 func (r *reader) part(ctx context.Context, i int, st *ReadStats) (*part, error) {
-	p := r.parts[i]
-	if p.ready.Load() {
+	if p := r.parts[i]; p.ready.Load() {
 		return p, nil
 	}
-	if r.local {
-		return r.partWith(ctx, i, st, nil)
-	}
-	pre := r.holdFetch(ctx, i, probeNone)
-	defer r.releaseFetch(p.dataFile, pre, st)
-	if err := r.awaitFetch(ctx, pre, st); err != nil {
-		return nil, err
-	}
+	pre := r.holdFetch(ctx, i)
+	defer pre.release(st)
 	return r.partWith(ctx, i, st, pre)
 }
 
-// partWith is part completing the check from what was fetched of the part,
-// when pre is not nil, which the caller holds and which has ended: the
-// outcome is the one fetching the part then would have reached.
+// partWith is part with the fetch of the part's file that the caller holds,
+// nil when the file was given open.
 func (r *reader) partWith(ctx context.Context, i int, st *ReadStats, pre *fetchedPart) (*part, error) {
 	p := r.parts[i]
 	if p.ready.Load() {
 		return p, nil
+	}
+	if pre != nil {
+		select {
+		case <-pre.done:
+			pre.count(st)
+		case <-ctx.Done():
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 	}
 	select {
 	case p.check <- struct{}{}:
@@ -478,34 +480,22 @@ func (r *reader) partWith(ctx context.Context, i int, st *ReadStats, pre *fetche
 	return p, nil
 }
 
-// checkPart opens the file of part i when the reader fetches its parts,
-// checks it and fills it in, with every part that names it. The caller
-// holds the file's check.
+// checkPart checks the file of part i, fetched or given open, and fills it
+// in, with every part that names it. The caller holds the file's check.
 func (r *reader) checkPart(ctx context.Context, i int, st *ReadStats, pre *fetchedPart) error {
-	p := r.parts[i]
-	in := fetchedInput{partInput: partInput{name: p.name, file: p.file, size: p.size, footer: p.footer}}
-	switch {
-	case pre != nil: // its holders count it, and close its file unless adopted
-		if pre.err != nil {
-			return detach(pre.err)
-		}
-		in = pre.in
-	case r.fetch != nil: // counts the part opened once the Source opens it
-		var err error
-		if in, err = r.fetch(ctx, i, st, false); err != nil {
-			return err
-		}
-	default:
+	p := r.parts[i].dataFile
+	if pre == nil {
 		st.PartsOpened++
+		return r.fill(ctx, p, fetchedInput{partInput: partInput{name: p.name, file: p.file, size: p.size, footer: p.footer}}, st)
 	}
-	err := r.fill(ctx, p.dataFile, in, st)
-	if err != nil && r.fetch != nil && pre == nil {
-		closeFile(in.file)
+	if pre.err != nil {
+		return detach(pre.err)
 	}
-	if err == nil && pre != nil {
-		pre.adopted = true
+	if err := r.fill(ctx, p, pre.in, st); err != nil {
+		return err
 	}
-	return err
+	pre.adopted = true
+	return nil
 }
 
 // fill checks the footer of a part file and fills in the file, and the row
@@ -514,7 +504,7 @@ func (r *reader) fill(ctx context.Context, p *dataFile, in fetchedInput, st *Rea
 	footer := in.footer
 	if footer == nil {
 		var err error
-		if footer, in.tail, err = readFooter(ctx, in.name, in.file, in.size, &r.limits, st, r.policy.tailWindow(), r.width(), false); err != nil {
+		if footer, in.tail, err = readFooter(ctx, in.name, in.file, in.size, &r.limits, st, r.policy.tailWindow(), r.width()); err != nil {
 			return err
 		}
 	}
@@ -696,19 +686,20 @@ func (r *reader) checkParts(ctx context.Context, st *ReadStats) error {
 }
 
 // verify checks every part, then decodes the key page holding the first
-// row each part selects of every row group and the one holding each bounded
-// part's last row, in dataset order, as one request (CHECK-3), counting
-// into st; where a sliced part begins or ends between two key pages, it
-// also checks the row on the other side (checkCuts, PART-8). Parts are fetched, and the pages it needs
-// read, within the internal part limit (verifyParts); the
-// checks that depend on other parts, the verdicts kept, and the decodes run
-// in manifest order, the pages taken from the request's memo, so that
-// Verify reports the first failure in the same part and check order as
-// serial verification, independently of I/O completion order. A part whose
-// last page it checked once is not checked again.
+// row each part selects of every row group and the one holding each
+// bounded part's last row, in dataset order, as one request (CHECK-3),
+// counting into st; where a sliced part begins or ends between two key
+// pages, it also checks the row on the other side (checkCuts, PART-8).
+// Parts are fetched, and the pages it needs read, within the internal
+// part limit (verifyParts); the checks that depend on other parts, the
+// verdicts kept, and the decodes run in manifest order, the pages taken
+// from the request's memo, so that Verify reports the first failure in
+// the same part and check order as serial verification, independently of
+// I/O completion order. A part whose last page it checked once is not
+// checked again.
 func (r *reader) verify(ctx context.Context, st *ReadStats) error {
 	log := pageLog{unique: r.key.Unique}
-	if err := r.verifyParts(ctx, log.pageMemo(), st, probeVerify); err != nil {
+	if err := r.verifyParts(ctx, log.pageMemo(), st, 0, len(r.parts)); err != nil {
 		return err
 	}
 	for i, p := range r.parts {
@@ -738,55 +729,50 @@ func (r *reader) verify(ctx context.Context, st *ReadStats) error {
 	return nil
 }
 
-// fetchedPart is what was fetched of a part ahead of its check: the part
-// opened, its footer read and checked against its manifest entry and its
-// head established, or the error doing so, with the key pages read with it
-// in memo, and the counts of that work in st. A Dataset has at most one of
-// a file at a time (dataFile.fetch): every request that comes to need it
-// before the file is checked holds the same one, waits for it (awaitFetch),
-// and releases it (releaseFetch). The first to check the part keeps its
-// file (adopted). Its pages join a request's memo only then: a Source's
-// immutability holds per handle.
+// fetchedPart is one fetch of a part's file: the file opened, its head and
+// end read, its footer checked against the manifest entry (openDatasetPart),
+// or the error doing so. A Dataset has at most one of a file at a time
+// (dataFile.fetch): every request that comes to need the file before it is
+// checked holds the same one (reader.holdFetch) and releases it. The check
+// that passes keeps the file (adopted).
 type fetchedPart struct {
-	want   probeSet
+	p      *dataFile
 	cancel context.CancelFunc // ends the fetch
 	done   chan struct{}      // closed when it has ended
 
-	// Set by the fetch, before done is closed.
-	in   fetchedInput
-	err  error
-	memo pageMemo
-	st   ReadStats
+	// Set by the fetch, before done is closed; st is what it read.
+	in  fetchedInput
+	err error
+	st  ReadStats
 
+	// counted is done once a request took st.
+	counted sync.Once
 	// adopted is set by the check that keeps the file, before the part is
 	// ready.
 	adopted bool
-	// holders counts the requests' holds, and counted is set once a request
-	// took st, both guarded by reader.fetchMu.
+	// holders counts the requests' holds, guarded by reader.fetchMu.
 	holders int
-	counted bool
 }
 
 // holdFetch returns the fetch of part i's file, held for the caller, who
-// must release it, starting it with the pages of want when there is none:
-// nil when the file is checked or refused, or was given open. The fetch
-// belongs to all who hold it. It ends early only when no one does, so one
-// request's end does not fail another; its reads count against the limit of
-// the operation that started it, also after that has ended. One that fails
-// reports to its holders and is not kept for a later request, which tries
-// again.
-func (r *reader) holdFetch(ctx context.Context, i int, want probeSet) *fetchedPart {
+// must release it, starting it when there is none: nil when the file is
+// checked or refused, or was given open. It ends early only when no request
+// holds it, so one request's end does not fail another; its reads count
+// against the limit of the operation that started it, also after that has
+// ended. One that fails reports to its holders and is not kept for a later
+// request, which tries again.
+func (r *reader) holdFetch(ctx context.Context, i int) *fetchedPart {
 	p := r.parts[i].dataFile
 	r.fetchMu.Lock()
 	defer r.fetchMu.Unlock()
 	if r.fetch == nil || p.ready.Load() || p.refused.Load() {
 		return nil
 	}
-	if pre := p.fetch; pre != nil {
-		pre.holders++
-		return pre
+	if p.fetch != nil {
+		p.fetch.holders++
+		return p.fetch
 	}
-	pre := &fetchedPart{want: want, done: make(chan struct{}), holders: 1}
+	pre := &fetchedPart{p: p, done: make(chan struct{}), holders: 1}
 	limit := limitOf(ctx)
 	ctx, pre.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	op := &operation{Context: ctx, limit: limit}
@@ -794,7 +780,7 @@ func (r *reader) holdFetch(ctx context.Context, i int, want probeSet) *fetchedPa
 	go func() {
 		defer close(pre.done)
 		defer pre.cancel()
-		if r.prefetchPart(op, i, pre, want); pre.err != nil {
+		if pre.in, pre.err = r.fetch(op, i, &pre.st); pre.err != nil {
 			r.fetchMu.Lock()
 			defer r.fetchMu.Unlock()
 			if p.fetch == pre {
@@ -805,306 +791,211 @@ func (r *reader) holdFetch(ctx context.Context, i int, want probeSet) *fetchedPa
 	return pre
 }
 
-// awaitFetch waits for pre, which may be nil, to end, and counts its reads
-// into st unless another request has: a fetch is counted once, by the first
-// request to come to it once it has ended.
-func (r *reader) awaitFetch(ctx context.Context, pre *fetchedPart, st *ReadStats) error {
-	if pre == nil {
-		return ctx.Err()
-	}
-	select {
-	case <-pre.done:
-		r.countFetch(pre, st)
-	case <-ctx.Done():
-	}
-	return ctx.Err()
-}
+// count adds the fetch's reads to st unless a request has them: a fetch is
+// counted once, by the first request to come to it once it has ended.
+func (pre *fetchedPart) count(st *ReadStats) { pre.counted.Do(func() { st.Add(pre.st) }) }
 
-func (r *reader) countFetch(pre *fetchedPart, st *ReadStats) {
-	r.fetchMu.Lock()
-	defer r.fetchMu.Unlock()
-	if !pre.counted {
-		pre.counted = true
-		st.Add(pre.st)
+// release gives up a hold of pre, which may be nil. The last holder ends
+// the fetch, waits for it, and closes its file unless a check kept it.
+func (pre *fetchedPart) release(st *ReadStats) {
+	if pre.drop() {
+		pre.end(st)
 	}
 }
 
-// releaseFetch gives up holds of fetches of p, each of which may be nil.
-// The last holder of one ends it, waits for it, counts it when no one has,
-// and closes its file unless a check kept it.
-func (r *reader) releaseFetch(p *dataFile, pre *fetchedPart, st *ReadStats) {
-	if r.dropFetch(p, pre) {
-		r.endFetch(pre, st)
-	}
-}
-
-// dropFetch gives up a hold of pre, and reports whether it was the last,
-// whose holder must then call endFetch: the fetch is told to stop, and no
-// later request finds it.
-func (r *reader) dropFetch(p *dataFile, pre *fetchedPart) (last bool) {
+// drop gives up a hold of pre, and reports whether it was the last, whose
+// holder must then call end: the fetch is told to stop, and no later
+// request finds it.
+func (pre *fetchedPart) drop() (last bool) {
 	if pre == nil {
 		return false
 	}
+	r := pre.p.r
 	r.fetchMu.Lock()
 	defer r.fetchMu.Unlock()
 	if pre.holders--; pre.holders > 0 {
 		return false
 	}
-	if p.fetch == pre {
-		p.fetch = nil
+	if pre.p.fetch == pre {
+		pre.p.fetch = nil
 	}
 	pre.cancel()
 	return true
 }
 
-func (r *reader) endFetch(pre *fetchedPart, st *ReadStats) {
+func (pre *fetchedPart) end(st *ReadStats) {
 	<-pre.done
-	r.countFetch(pre, st)
+	pre.count(st)
 	if pre.err == nil && !pre.adopted {
 		closeFile(pre.in.file)
 	}
 }
 
-// verifyParts checks every part no read has checked, in manifest order,
-// fetching ahead what each check reads, and fetches into memo the key
-// pages Verify will decode of the parts already checked. The fetches run
-// in a bounded window from the part being checked on: opening a part, reading its end, head and key pages (prefetchPart,
-// fetchProbes), work that depends on no other part. Every range they read
-// is charged to the operation's limit as it is read. The rest of a check
-// (key column, row groups, the consistency of columns with the parts
-// before it), and keeping its verdict, runs in manifest order as its fetch
-// completes, and the fetch is released then: the window bounds the tails
-// and pages held. The first failure stops it.
-func (r *reader) verifyParts(ctx context.Context, memo *pageMemo, st *ReadStats, want probeSet) error {
-	return r.verifyPartRange(ctx, memo, st, want, 0, len(r.parts))
-}
-
-// verifyPartRange checks only [first, last), retaining verifyParts' bounded
-// concurrency and manifest order. Builds use it for budgeted lookahead.
-func (r *reader) verifyPartRange(ctx context.Context, memo *pageMemo, st *ReadStats, want probeSet, first, last int) error {
-	parts := make([]int, last-first)
-	for i := range parts {
-		parts[i] = first + i
-	}
-	f := r.fetchParts(ctx, memo, st, want, parts)
-	defer f.close()
-	for range parts {
-		if err := f.check(); err != nil {
+// verifyParts checks parts [first, last) in manifest order, so that the
+// first failure is the serial one, through a partWindow. With memo, it also
+// reads into it the key pages Verify will decode of them.
+func (r *reader) verifyParts(ctx context.Context, memo *pageMemo, st *ReadStats, first, last int) error {
+	w := r.partWindow(ctx, st, last-first, func(k int) int { return first + k })
+	w.memo = memo
+	defer w.close()
+	for k := range last - first {
+		if err := w.check(k); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// partFetches checks parts one at a time, in the order given, fetching
-// ahead what the checks read in a bounded window from the part being
-// checked on (verifyParts). A part's fetch is released, and what the
-// Dataset keeps of it kept, when the part is checked. One goroutine calls
-// its methods, and close when it is done with them, whether or not every
-// part was checked.
-type partFetches struct {
-	r    *reader
-	ctx  context.Context
-	memo *pageMemo
-	st   *ReadStats
-	want probeSet
-	// parts are the parts to check, next the position of the next to check
-	// and launched that of the next to fetch.
-	parts          []int
+// partWindow checks the parts a request needs, in order, holding the
+// fetches of the next of them: at most as many as it is wide, from the part
+// checked last on. The fetches depend on no other part; the rest of a check
+// (the key column, the row groups, the consistency of columns with the
+// parts before it) runs when the part is checked. One goroutine calls its
+// methods, and close when it is done with them.
+type partWindow struct {
+	r   *reader
+	ctx context.Context
+	st  *ReadStats
+	// part gives the k-th of the n parts. Those from next to launched are
+	// held: the fetch of the k-th at k%len(held), nil when it needs none.
+	n              int
+	part           func(k int) int
 	next, launched int
-	// The parts fetched, at most window of them, are held in rings: of
-	// parts[i] at i%window, from its launch to its check, the fetch of its
-	// file (holdFetch), nil when it needs none, and the pages the request
-	// reads of it for itself.
-	window  int
-	fetched []*fetchedPart
-	pages   []*aheadPages
-	// The page reads run under wctx, which stop ends.
-	wctx context.Context
-	stop context.CancelFunc
-	wg   sync.WaitGroup
+	held           []*fetchedPart
+	// memo, when set, receives key pages (launch): pages holds the reads
+	// in progress as held does the fetches, and stop ends them.
+	memo  *pageMemo
+	pages []*pageReads
+	pctx  context.Context
+	stop  context.CancelFunc
 }
 
-// aheadPages are key pages a request reads ahead of a file checked, or
-// fetched by a request that did not want them, in memo.
-type aheadPages struct {
+// pageReads are the reads of one part's key pages, counted in st.
+type pageReads struct {
 	done chan struct{}
-	memo pageMemo
 	st   ReadStats
 }
 
-// fetchParts returns the fetches of parts, none yet started, for checks
-// under ctx that count into st.
-func (r *reader) fetchParts(ctx context.Context, memo *pageMemo, st *ReadStats, want probeSet, parts []int) *partFetches {
-	f := &partFetches{r: r, ctx: ctx, memo: memo, st: st, want: want, parts: parts, window: max(1, r.concurrency)}
-	f.fetched = make([]*fetchedPart, min(len(parts), f.window))
-	f.pages = make([]*aheadPages, len(f.fetched))
-	f.wctx, f.stop = context.WithCancel(ctx)
-	return f
+func (r *reader) partWindow(ctx context.Context, st *ReadStats, n int, part func(k int) int) *partWindow {
+	width := max(1, min(n, r.concurrency))
+	w := &partWindow{r: r, ctx: ctx, st: st, n: n, part: part, held: make([]*fetchedPart, width), pages: make([]*pageReads, width)}
+	w.pctx, w.stop = context.WithCancel(ctx)
+	return w
 }
 
-// fetchUnchecked is fetchParts for a request that checks parts, those no
-// read has checked, in that order as it reaches them (reach), and decodes
-// no page Verify would. It is nil, and the parts are checked one at a time
-// on demand, when there is nothing to fetch together: fewer than two parts,
-// or a reader that reads as suits a local file.
-func (r *reader) fetchUnchecked(ctx context.Context, st *ReadStats, parts []int) *partFetches {
-	if r.width() == 1 || len(parts) < 2 {
+// planWindow is partWindow for a plan that comes to parts, those no read
+// has checked, in that order (reach). It is nil, and they are fetched one
+// at a time on demand, for a reader that reads as suits a local file or
+// without speculation.
+func (r *reader) planWindow(ctx context.Context, st *ReadStats, parts []int) *partWindow {
+	if r.width() == 1 || r.policy.DisableSpeculation {
 		return nil
 	}
-	return r.fetchParts(ctx, new(pageMemo), st, probeNone, parts)
+	return r.partWindow(ctx, st, len(parts), func(k int) int { return parts[k] })
 }
 
-// reach checks part i, which the request is about to touch, from its fetch
-// when it is among the parts left. The parts before it that the request
-// passed over are dropped unchecked: the order given is a prediction, and a
-// part it was wrong about must not fail the request. It does nothing for a
-// part already checked, or not among those left, which the read that
-// touches it checks (reader.part), as it does every part when f is nil.
-func (f *partFetches) reach(i int) error {
-	if f == nil || f.r.parts[i].ready.Load() {
+// reach checks part i, which the plan is about to touch, when it is among
+// the parts left. Those before it are released unchecked: their order is a
+// prediction, and a part it was wrong about must not fail the plan. The
+// read that touches the part (reader.part) checks any other.
+func (w *partWindow) reach(i int) error {
+	if w == nil || w.r.parts[i].ready.Load() {
 		return nil
 	}
-	n := slices.Index(f.parts[f.next:], i)
-	if n < 0 {
-		return nil
-	}
-	for range n {
-		p := f.r.parts[f.parts[f.next]].dataFile
-		pre, _ := f.take()
-		f.r.releaseFetch(p, pre, f.st)
-	}
-	return f.check()
-}
-
-// close releases the fetches left when a check failed, ctx ended or the
-// caller is done: those no other request holds stop, are waited for and
-// counted, and their files closed.
-func (f *partFetches) close() {
-	if f == nil {
-		return
-	}
-	f.stop()
-	f.wg.Wait()
-	for _, own := range f.pages {
-		if own != nil {
-			f.st.Add(own.st)
+	for k := w.next; k < w.n; k++ {
+		if w.part(k) == i {
+			return w.check(k)
 		}
-	}
-	// All are told to stop before any is waited for.
-	var last []*fetchedPart
-	for i := f.next; i < f.launched; i++ {
-		if pre := f.fetched[i%f.window]; f.r.dropFetch(f.r.parts[f.parts[i]].dataFile, pre) {
-			last = append(last, pre)
-		}
-	}
-	for _, pre := range last {
-		f.r.endFetch(pre, f.st)
-	}
-}
-
-// launch starts, or joins, the fetch of parts[i], when its check reads
-// anything, and the reads of the pages wanted that it does not make.
-func (f *partFetches) launch(i int) {
-	r, p := f.r, f.r.parts[f.parts[i]]
-	pre := r.holdFetch(f.ctx, f.parts[i], f.want)
-	f.fetched[i%f.window] = pre
-	if f.want == probeNone || r.local || pre != nil && pre.want == f.want || pre == nil && !(p.ready.Load() && r.wantsProbes(p)) {
-		return
-	}
-	own := &aheadPages{done: make(chan struct{})}
-	f.pages[i%f.window] = own
-	f.wg.Go(func() {
-		defer close(own.done)
-		if pre == nil { // a checked part's pages
-			_, _ = r.fetchProbes(f.wctx, p, p.file, p.size, p.footer, p.groups, p.retainedBytes, false, f.want, &own.memo, &own.st)
-			return
-		}
-		select {
-		case <-pre.done:
-		case <-f.wctx.Done():
-			return
-		}
-		if in := pre.in; pre.err == nil {
-			_, _ = r.fetchProbes(f.wctx, p, in.file, in.size, in.footer, nil, in.tail.bytes, false, f.want, &own.memo, &own.st)
-		}
-	})
-}
-
-// take returns what was fetched for the next part, each nil for nothing,
-// ended, or cut short by ctx, and counted, once the fetches of it and of
-// the parts after it in the window are started, and passes to the part
-// after it. The caller releases pre.
-func (f *partFetches) take() (pre *fetchedPart, own *aheadPages) {
-	i := f.next
-	for ; f.launched < len(f.parts) && f.launched < i+f.window && f.ctx.Err() == nil; f.launched++ {
-		f.launch(f.launched)
-	}
-	f.next++
-	at := i % f.window
-	pre, own = f.fetched[at], f.pages[at]
-	f.fetched[at], f.pages[at] = nil, nil
-	if own != nil {
-		<-own.done
-		f.st.Add(own.st)
-	}
-	_ = f.r.awaitFetch(f.ctx, pre, f.st) // the caller looks at ctx
-	return pre, own
-}
-
-// check checks the next part.
-func (f *partFetches) check() error {
-	i := f.parts[f.next]
-	pre, own := f.take()
-	defer f.r.releaseFetch(f.r.parts[i].dataFile, pre, f.st)
-	if err := f.ctx.Err(); err != nil {
-		return err
-	}
-	if _, err := f.r.partWith(f.ctx, i, f.st, pre); err != nil {
-		return err
-	}
-	if f.want == probeNone || pre != nil && !pre.adopted {
-		return nil // the pages of a handle that is not the part's
-	}
-	if pre != nil {
-		f.memo.adopt(&pre.memo)
-	}
-	if own != nil {
-		f.memo.adopt(&own.memo)
 	}
 	return nil
 }
 
-// prefetchPart opens part i, reads its end and checks its footer against
-// its manifest entry, then reads its head with the key pages Verify will
-// decode (fetchProbes) and judges the head as readFooter would have,
-// filling pre. With no pages to read with the head, it reads the head with
-// the end, as a check that fetches nothing ahead does. A local read keeps
-// nothing of the part's end.
-func (r *reader) prefetchPart(ctx context.Context, i int, pre *fetchedPart, want probeSet) {
-	p := r.parts[i]
-	in, err := r.fetch(ctx, i, &pre.st, !r.local && want != probeNone)
-	if err != nil {
-		pre.err = err
+// check checks the k-th part, which becomes the first of the window, and
+// waits for the reads of its pages.
+func (w *partWindow) check(k int) error {
+	size := len(w.held)
+	for ; w.next < min(k, w.launched); w.next++ {
+		w.held[w.next%size].release(w.st)
+		w.held[w.next%size] = nil
+	}
+	w.next, w.launched = k, max(k, w.launched)
+	for ; w.launched < min(w.n, k+size) && w.ctx.Err() == nil; w.launched++ {
+		w.launch(w.launched)
+	}
+	if err := w.ctx.Err(); err != nil {
+		return err
+	}
+	if _, err := w.r.partWith(w.ctx, w.part(k), w.st, w.held[k%size]); err != nil {
+		return err
+	}
+	w.awaitPages(k % size)
+	return nil
+}
+
+// launch holds the fetch of the k-th part and starts the reads of its key
+// pages: once the fetch has ended, from the file fetched, or at once when
+// the file is checked. Of a fetched file that several entries name, only
+// the first entry's are read, so that each does not decode the file's
+// OffsetIndexes.
+func (w *partWindow) launch(k int) {
+	r, p := w.r, w.r.parts[w.part(k)]
+	pre := r.holdFetch(w.ctx, w.part(k))
+	w.held[k%len(w.held)] = pre
+	switch {
+	case w.memo == nil || r.local:
+		return
+	case pre != nil && p != p.entries[0]:
+		return
+	case pre == nil && !(p.ready.Load() && r.wantsProbes(p)):
 		return
 	}
-	if r.local {
-		in.tail = footerTail{}
-		pre.in = in
+	pr := &pageReads{done: make(chan struct{})}
+	w.pages[k%len(w.pages)] = pr
+	go func() {
+		defer close(pr.done)
+		if pre == nil {
+			r.fetchProbes(w.pctx, p, p.file, p.size, p.footer, p.groups, p.retainedBytes, w.memo, &pr.st)
+			return
+		}
+		select {
+		case <-pre.done:
+		case <-w.pctx.Done():
+			return
+		}
+		if in := pre.in; pre.err == nil {
+			r.fetchProbes(w.pctx, p, in.file, in.size, in.footer, nil, in.tail.bytes, w.memo, &pr.st)
+		}
+	}()
+}
+
+func (w *partWindow) awaitPages(at int) {
+	if pr := w.pages[at]; pr != nil {
+		<-pr.done
+		w.st.Add(pr.st)
+		w.pages[at] = nil
+	}
+}
+
+// close ends the reads still running, waits for them and counts them, and
+// releases the fetches held.
+func (w *partWindow) close() {
+	if w == nil {
 		return
 	}
-	tail := in.tail
-	head, headErr := r.fetchProbes(ctx, p, in.file, in.size, in.footer, nil, tail.bytes, tail.headDeferred, want, &pre.memo, &pre.st)
-	if tail.headDeferred && headErr == nil {
-		at := storageReader{r: bind(ctx, in.file), op: operationOf(ctx), st: &pre.st, name: in.name}
-		headErr = headVerdict(ctx, in.name, at, in.size, head, tail, nil)
+	w.stop()
+	for at := range w.pages {
+		w.awaitPages(at)
 	}
-	if headErr != nil {
-		closeFile(in.file)
-		pre.err = footerError(ctx, in.name, headErr)
-		return
+	// Every fetch is told to stop before one is waited for.
+	var last []*fetchedPart
+	for _, pre := range w.held {
+		if pre.drop() {
+			last = append(last, pre)
+		}
 	}
-	pre.in = in
+	for _, pre := range last {
+		pre.end(w.st)
+	}
 }
 
 // wantsProbes reports whether Verify would read a page of checked part p:
@@ -1122,43 +1013,22 @@ func (r *reader) wantsProbes(p *part) bool {
 	return false
 }
 
-// probeSet is the key pages fetchProbes reads with a part's head.
-type probeSet uint8
-
-const (
-	// probeNone reads the head alone.
-	probeNone probeSet = iota
-	// probeVerify reads the pages Verify decodes: every row group's first
-	// key page not yet known and, when the part has bounds not yet checked,
-	// its last.
-	probeVerify
-)
-
-// headMergeGap is how far into a part its first key page may begin for
-// Verify to read the head with it in one range.
-const headMergeGap = 64 << 10
-
 // fetchProbes reads together, into memo, the key pages Verify will decode
 // in part p whose footer is footer: the page holding the first row p
 // selects of each row group whose first key is not known and, when p has
-// bounds and they were not checked, the page holding its last row; and,
-// with wantHead, the part's 4-byte head, merged into the first group's
-// page when it begins within headMergeGap. The file is either the handle
-// the part was checked with, given with the part's row groups as checked
-// (published), or the handle fetched, before any check: the rows to probe
-// are then taken from its own footer alone, since another handle of the
-// path can lay the same rows out in other row groups. Page
+// bounds and they were not checked, the page holding its last row. The file
+// is either the handle the part was checked with, given with the part's row
+// groups as checked (published), or the handle fetched, before any check:
+// the rows to probe are then taken from its own footer alone. Page
 // locations come from the key OffsetIndexes that lookup finds in retained
 // bytes, decoded but not checked, or, for a published file that several
 // entries name, only from the checked key page indexes the Dataset keeps
 // (indexedProbe): a page whose location cannot be found this way, or lies
 // outside the file or the page limits, is not fetched, and Verify reads it
-// itself, checking its index first. Only the pages
-// within the part's share of requestMemoBytes are fetched; each is kept in
-// an allocation of its own. A page that fails is not kept, and fails when
-// Verify reads it; a failed merged range is followed by an exact 4-byte
-// head read, so that only a failure of the head itself is returned.
-func (r *reader) fetchProbes(ctx context.Context, p *part, file io.ReaderAt, size int64, footer *parquet.File, published []*group, lookup func(off, length int64) []byte, wantHead bool, want probeSet, memo *pageMemo, st *ReadStats) (head []byte, err error) {
+// itself, checking its index first. Only the pages within the part's share
+// of requestMemoBytes are fetched; each is kept in an allocation of its
+// own. A page that fails is not kept, and fails when Verify reads it.
+func (r *reader) fetchProbes(ctx context.Context, p *part, file io.ReaderAt, size int64, footer *parquet.File, published []*group, lookup func(off, length int64) []byte, memo *pageMemo, st *ReadStats) {
 	type probe struct{ off, size int64 }
 	var probes []probe
 	leaf, ok := footer.Schema().Lookup(r.key.Column)
@@ -1213,83 +1083,36 @@ func (r *reader) fetchProbes(ctx context.Context, p *part, file io.ReaderAt, siz
 		}
 		lastGroup, lastRow = physical, hi-1
 	}
-	switch {
-	case want == probeNone:
-	case published != nil:
+	if published != nil {
 		for _, grp := range published {
 			if lastGroup, lastRow = grp.physical, grp.hi-1; grp.first.Load() == nil {
 				first(grp.physical, grp.lo, grp.hi)
 			}
 		}
-	default:
+	} else {
 		p.eachSelected(groups, first)
 	}
-	if want == probeVerify && p.maxKey != nil && p.flags.Load()&partLastChecked == 0 && lastGroup >= 0 {
-		if pr, ok := located(lastGroup, lastRow, lastRow == groups[lastGroup].NumRows-1); ok {
+	if p.maxKey != nil && p.flags.Load()&partLastChecked == 0 && lastGroup >= 0 {
+		if pr, ok := located(lastGroup, lastRow, lastRow == groups[lastGroup].NumRows-1); ok && !slices.Contains(probes, pr) {
 			probes = append(probes, pr)
 		}
 	}
 	budget := requestMemoBytes / max(1, int64(len(r.parts)))
 	var ranges []ReadRange
-	// kept are the probes fetched, and keptRange the range read for each.
-	var kept []probe
-	var keptRange []int
-	if wantHead {
-		head = make([]byte, 4)
-		ranges = append(ranges, ReadRange{Off: 0, Buf: head})
-	}
-	merged := false
 	total := int64(0)
-	for i, pr := range probes {
+	for _, pr := range probes {
 		if total+pr.size > budget || memo.get(p.dataFile, pr.off, pr.size) != nil {
 			continue
 		}
 		total += pr.size
-		if i == 0 && wantHead && pr.off >= 4 && pr.off+pr.size <= headMergeGap {
-			ranges[0].Buf, merged = make([]byte, pr.off+pr.size), true
-			keptRange = append(keptRange, 0)
-		} else {
-			ranges = append(ranges, ReadRange{Off: pr.off, Buf: make([]byte, pr.size)})
-			keptRange = append(keptRange, len(ranges)-1)
-		}
-		kept = append(kept, pr)
-	}
-	if len(ranges) == 0 {
-		return head, nil
+		ranges = append(ranges, ReadRange{Off: pr.off, Buf: make([]byte, pr.size)})
 	}
 	errs := readRanges(ctx, rangeFile{file: file, name: p.name, concurrency: r.width()}, ranges, st)
-	for k, pr := range kept {
-		// The range read for the probe. One that failed, with the source
-		// or the context, is not looked for elsewhere: the probe is
-		// speculation, and Verify reads its page on demand.
-		j := keptRange[k]
-		if errs != nil && errs[j] != nil {
-			continue
+	for i, rg := range ranges {
+		if errs == nil || errs[i] == nil {
+			memo.put(p.dataFile, rg.Off, rg.Buf, false)
 		}
-		rg := ranges[j]
-		page := rg.Buf[pr.off-rg.Off : pr.off-rg.Off+pr.size]
-		if int64(len(rg.Buf)) != pr.size {
-			page = ownCopy(page) // keep the page, not the head before it
-		}
-		memo.put(p.dataFile, pr.off, page, false)
 	}
-	if !wantHead {
-		return nil, nil
-	}
-	if errs == nil || errs[0] == nil {
-		copy(head, ranges[0].Buf[:4])
-		return head, nil
-	}
-	if !merged {
-		return nil, errs[0]
-	}
-	// The page merged with the head failed: the head alone decides.
-	at := storageReader{r: bind(ctx, file), op: operationOf(ctx), st: st, name: p.name}
-	head = make([]byte, 4)
-	if err := at.readFull(head, 0); err != nil {
-		return nil, err
-	}
-	return head, nil
 }
 
 // indexedProbe locates, for fetchProbes, the key page of physical row

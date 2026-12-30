@@ -679,23 +679,10 @@ func (r *reader) project(ctx context.Context, rows []*Row, at []position, column
 // each column in projection order. Missing indexes are fetched together first
 // when their locations are not already resident.
 func (r *reader) projectWindows(w *windows, p *part, at []position, columns []string) {
-	phys := p.groups[at[0].g.index].physical
-	endRow := p.groups[at[0].g.index].end()
-	var indexes []extent
-	for _, name := range columns {
-		col, ok := p.leaves[name]
-		if !ok || p.locs[phys][col.index].Load() != nil {
-			continue
-		}
-		meta := &p.footer.Metadata().RowGroups[phys].Columns[col.index]
-		if p.checkIndexExtent(phys, meta.OffsetIndexOffset, meta.OffsetIndexLength) == nil &&
-			p.retainedBytes(meta.OffsetIndexOffset, int64(meta.OffsetIndexLength)) == nil {
-			indexes = append(indexes, extent{p.dataFile, meta.OffsetIndexOffset, int64(meta.OffsetIndexLength), endRow})
-			if len(indexes) == MaxReadRanges {
-				break
-			}
-		}
-	}
+	grp := p.groups[at[0].g.index]
+	phys, endRow := grp.physical, grp.end()
+	indexes := p.missingOffsetIndexes(nil, grp, columns)
+	indexes = indexes[:min(len(indexes), MaxReadRanges)]
 	sortExtents(indexes)
 	w.fetch(indexes, false)
 	var exts []extent

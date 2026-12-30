@@ -161,7 +161,7 @@ outer:
 		lookahead := max(1, min(int64(r.width()), (opt.MaxBytes-stats.Bytes)/256))
 		if win != nil && pi >= checkedThrough {
 			checkedThrough = pi + int(min(lookahead, int64(len(r.parts)-pi)))
-			_ = r.verifyPartRange(rctx, new(pageMemo), &readStats, probeNone, pi, checkedThrough)
+			_ = r.verifyParts(rctx, nil, &readStats, pi, checkedThrough)
 			// A failed part is met again below, with the usual build policy.
 		}
 		var p *part
@@ -405,8 +405,8 @@ type builtIndex struct {
 // later part of the file begins in the row group.
 func (b *listBuild) keyIndex(ctx context.Context, p *part, physical int, st *ReadStats) (*groupIndex, error) {
 	f := p.dataFile
-	if len(f.entries) < 2 || f.index[physical].Load() != nil {
-		return f.loadKeyIndex(ctx, physical, st, false)
+	if index := f.index[physical].Load(); index != nil {
+		return index, nil
 	}
 	later := p.usedAfter(physical, f.footer.Metadata().RowGroups[physical].NumRows)
 
@@ -423,9 +423,13 @@ func (b *listBuild) keyIndex(ctx context.Context, p *part, physical int, st *Rea
 		return index, nil
 	}
 
-	index, err := f.loadKeyIndex(ctx, physical, st, false)
-	if err != nil || !later {
-		return index, err
+	index, err := f.loadKeyIndex(ctx, physical, st)
+	if err != nil {
+		return nil, err
+	}
+	st.IndexLoads++
+	if !later {
+		return index, nil
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()

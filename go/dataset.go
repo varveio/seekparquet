@@ -345,8 +345,8 @@ func openDataset(ctx context.Context, src Source, opt OpenOptions, local bool) (
 		return nil, err
 	}
 	r.local = local
-	r.fetch = func(ctx context.Context, i int, st *ReadStats, deferHead bool) (fetchedInput, error) {
-		return openDatasetPart(ctx, src, m, m.Parts[i], r, st, deferHead)
+	r.fetch = func(ctx context.Context, i int, st *ReadStats) (fetchedInput, error) {
+		return openDatasetPart(ctx, src, m, m.Parts[i], r, st)
 	}
 	return &Dataset{meta: meta, r: r, src: src}, nil
 }
@@ -428,12 +428,9 @@ func openPartFile(ctx context.Context, src Source, entry manifest.Part) (SourceF
 
 // openDatasetPart opens one part, checks its size, footer, stamps and row
 // count against its manifest entry (the file's row count, file_rows, for a
-// sliced entry), and returns it with its footer. It
-// closes the file when it fails. With deferHead the part's head is not
-// read with its end when the window does not reach it (readFooter): the
-// caller establishes it (fetchedInput.tail.headDeferred), and a verdict
-// reached before is judged again with the real head (magicFirst).
-func openDatasetPart(ctx context.Context, src Source, m *manifest.Manifest, entry manifest.Part, r *reader, st *ReadStats, deferHead bool) (_ fetchedInput, err error) {
+// sliced entry), and returns it with its footer. It closes the file when it
+// fails.
+func openDatasetPart(ctx context.Context, src Source, m *manifest.Manifest, entry manifest.Part, r *reader, st *ReadStats) (_ fetchedInput, err error) {
 	f, err := openPartFile(ctx, src, entry)
 	if err != nil {
 		return fetchedInput{}, err
@@ -442,16 +439,13 @@ func openDatasetPart(ctx context.Context, src Source, m *manifest.Manifest, entr
 	in := fetchedInput{partInput: partInput{name: entry.File.Path, file: f, size: f.Size(), minKey: entry.MinKey, maxKey: entry.MaxKey, rows: entry.Rows}}
 	defer func() {
 		if err != nil {
-			if in.tail.headDeferred {
-				err = magicFirst(ctx, entry.File.Path, f, in.size, in.tail, st, err)
-			}
 			_ = f.Close()
 		}
 	}()
 	if in.size != entry.File.Bytes {
 		return fetchedInput{}, refusePart(CodePartMismatch, entry.File.Path, -1, "the file is %d bytes, its manifest entry %d", in.size, entry.File.Bytes)
 	}
-	footer, tail, err := readFooter(ctx, entry.File.Path, f, in.size, &r.limits, st, r.policy.tailWindow(), r.width(), deferHead)
+	footer, tail, err := readFooter(ctx, entry.File.Path, f, in.size, &r.limits, st, r.policy.tailWindow(), r.width())
 	in.tail = tail
 	if err != nil {
 		return fetchedInput{}, err

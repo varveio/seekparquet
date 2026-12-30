@@ -94,7 +94,7 @@ func oracle(t *testing.T, dir string, meta Metadata, column string) ([]oracleRow
 		// permits valueless metadata that parquet-go's decoder rejects.
 		// Pages are still decoded independently through parquet-go below.
 		lim := Limits{}.withDefaults()
-		f, _, err := readFooter(ctx, part.File.Path, bytes.NewReader(raw), int64(len(raw)), &lim, nil, 0, 1, false)
+		f, _, err := readFooter(ctx, part.File.Path, bytes.NewReader(raw), int64(len(raw)), &lim, nil, 0, 1)
 		must(t, err)
 		keyLeaf, ok := f.Schema().Lookup(meta.Key.Column)
 		if !ok {

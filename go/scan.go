@@ -72,13 +72,22 @@ type position struct {
 	row int64
 }
 
+// after reports whether a row cursor, nil for none, is later than the first
+// key at or after from (after it when exclusive), so that a read resumes
+// after its row.
+func (c *Cursor) after(from []byte, exclusive bool) bool {
+	if c == nil || c.Key == nil {
+		return false
+	}
+	cmp := bytes.Compare(c.Key, from)
+	return from == nil || cmp > 0 || cmp == 0 && !exclusive
+}
+
 // start positions the scan at the first row at or after from (after it
 // when exclusive), or after cur when that is later.
 func (s *scan) start(from []byte, exclusive bool, cur *Cursor) error {
-	if cur != nil && cur.Key != nil {
-		if cmp := bytes.Compare(cur.Key, from); from == nil || cmp > 0 || cmp == 0 && !exclusive {
-			return s.resume(cur.Key, cur.Offset)
-		}
+	if cur.after(from, exclusive) {
+		return s.resume(cur.Key, cur.Offset)
 	}
 	return s.seek(from, !exclusive)
 }

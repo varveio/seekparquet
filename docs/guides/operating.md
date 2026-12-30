@@ -210,18 +210,9 @@ Whether the default `MaxChangesPerPage` helps depends on your key shapes:
 - **Many small common prefixes per page:** when every key page under the listed prefix is over the limit, every
   skip declines (`ListIndexDensePage`). The listing then decodes the same key pages as without an index.
 
-Raising `MaxChangesPerPage` lets the second kind of listing skip too, down to one key page in the listings we
-checked. Two costs come with it:
-
-- **Memory grows with the number of boundaries kept.** At 2,000, the index of one inventory of 10.9 million keys
-  took 215 MiB by `ListIndexStats.Bytes`, and needed `MaxBytes` raised with it (checked with `go/v0.5.0`,
-  December 2026). Under the default budget most of its row groups stayed unindexed (`BudgetExhausted`), and the
-  listing gained nothing.
-- **Some listings get slower.** Searching the kept boundaries can cost more than decoding the pages it saves.
-  Paging through thousands of common prefixes of about two keys each was slower with the raised limit than with
-  no index, though it decoded fewer key pages.
-
-Measure with `ReadStats` and elapsed time on your own key shapes before raising the limit or the budget.
+Raising `MaxChangesPerPage` lets the second kind of listing skip too, but the index grows with the boundaries it
+keeps (`ListIndexStats.Bytes`), and row groups past `MaxBytes` stay unindexed (`BudgetExhausted`). Measure with
+`ReadStats` and elapsed time on your own key shapes before raising the limit or the budget.
 
 Not guaranteed: an index for every row group, a decode-free listing, or reduced latency for your workload.
 Benchmark build cost and steady-state listings separately ([benchmark recipes](../dev/benchmarks.md#list-index)).

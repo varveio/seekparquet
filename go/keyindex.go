@@ -9,7 +9,6 @@ import (
 	"errors"
 	"sort"
 	"sync"
-	"sync/atomic"
 	"unicode/utf8"
 	"unsafe"
 
@@ -80,37 +79,40 @@ func (p *dataFile) keyIndex(ctx context.Context, physical int, st *ReadStats) (*
 		if index := at.Load(); index != nil {
 			return index, nil
 		}
-		r.indexMu.Lock()
-		loading := r.indexLoads[at]
-		if loading == nil {
-			if r.indexLoads == nil {
-				r.indexLoads = map[*atomic.Pointer[groupIndex]]chan struct{}{}
+		ended := make(chan struct{})
+		if other, busy := r.indexLoads.LoadOrStore(at, ended); busy {
+			select {
+			case <-other.(chan struct{}):
+				continue
+			case <-ctx.Done():
+				return nil, ctx.Err()
 			}
-			loading = make(chan struct{})
-			r.indexLoads[at] = loading
-			r.indexMu.Unlock()
-			defer func() {
-				r.indexMu.Lock()
-				delete(r.indexLoads, at)
-				r.indexMu.Unlock()
-				close(loading)
-			}()
-			return p.loadKeyIndex(ctx, physical, st, true)
 		}
-		r.indexMu.Unlock()
-		select {
-		case <-loading:
-		case <-ctx.Done():
-			return nil, ctx.Err()
+		defer func() {
+			r.indexLoads.Delete(at)
+			close(ended)
+		}()
+		if index := at.Load(); index != nil { // kept since it was looked for
+			return index, nil
 		}
+		index, err := p.loadKeyIndex(ctx, physical, st)
+		if err != nil {
+			return nil, err
+		}
+		r.indexMu.Lock()
+		defer r.indexMu.Unlock()
+		if err := r.reserveIndex(index.size); err != nil {
+			return nil, err
+		}
+		st.IndexLoads++
+		at.Store(index)
+		return index, nil
 	}
 }
 
-// Build-only loads reuse existing entries but never charge or publish new ones.
-func (p *dataFile) loadKeyIndex(ctx context.Context, physical int, st *ReadStats, retain bool) (*groupIndex, error) {
-	if index := p.index[physical].Load(); index != nil {
-		return index, nil
-	}
+// loadKeyIndex loads and checks a key page index, which it neither keeps
+// nor counts in IndexLoads.
+func (p *dataFile) loadKeyIndex(ctx context.Context, physical int, st *ReadStats) (*groupIndex, error) {
 	meta := &p.footer.Metadata().RowGroups[physical].Columns[p.key.index]
 	if meta.ColumnIndexOffset == 0 || meta.ColumnIndexLength == 0 || meta.OffsetIndexOffset == 0 || meta.OffsetIndexLength == 0 {
 		return nil, refusePart(CodeMissingPageIndex, p.name, physical, "the key column lacks a ColumnIndex or an OffsetIndex")
@@ -138,22 +140,6 @@ func (p *dataFile) loadKeyIndex(ctx context.Context, physical int, st *ReadStats
 	if err != nil {
 		return nil, refusePart(CodeInvalidPageIndex, p.name, physical, "the key page index: %v", err)
 	}
-	if !retain {
-		st.IndexLoads++
-		return index, nil
-	}
-	// Recheck, charge and publish as one operation. Competing cold loads
-	// must not charge the same retained entry, even temporarily.
-	p.r.indexMu.Lock()
-	defer p.r.indexMu.Unlock()
-	if cached := p.index[physical].Load(); cached != nil {
-		return cached, nil
-	}
-	if err := p.r.reserveIndex(index.size); err != nil {
-		return nil, err
-	}
-	st.IndexLoads++
-	p.index[physical].Store(index)
 	return index, nil
 }
 
@@ -398,16 +384,6 @@ func (m *pageMemo) put(p *dataFile, off int64, raw []byte, walk bool) {
 		m.pages[key] = raw
 	}
 	m.used += int64(len(raw))
-}
-
-// adopt puts into m, within its room, the pages that from holds.
-func (m *pageMemo) adopt(from *pageMemo) {
-	if from.first.raw != nil {
-		m.put(from.first.p, from.first.off, from.first.raw, false)
-	}
-	for k, raw := range from.pages {
-		m.put(k.p, k.off, raw, false)
-	}
 }
 
 // ordered reports whether page before may precede page after: after begins
