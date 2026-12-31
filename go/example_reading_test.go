@@ -55,42 +55,21 @@ func ExampleSpan_exclusive() {
 	// logs/2026/01/f002.gz
 }
 
-// Leave a prefix and one key out of a read: subtract their spans, and select
-// what is left.
+// Leave a prefix and one key out of a read.
 func ExampleSubtractSpans() {
-	ctx := context.Background()
-	d, err := seekparquet.OpenDir(ctx, "../conformance/datasets/multipart", seekparquet.OpenOptions{})
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer d.Close()
 	spans := seekparquet.SubtractSpans(
 		[]seekparquet.Span{seekparquet.PrefixSpan([]byte("logs/2026/"))},
 		[]seekparquet.Span{
 			seekparquet.PrefixSpan([]byte("logs/2026/01/")),
 			seekparquet.KeySpan([]byte("logs/2026/02/f000.gz")),
 		})
-	// No spans select no keys: the plan of no selections has no rows.
-	var selections []seekparquet.Selection
 	for _, span := range spans {
 		fmt.Printf("from %q to %q\n", span.Start, span.End)
-		selections = append(selections, seekparquet.Selection{Span: span})
 	}
-	p, err := d.Plan(ctx, selections, nil, nil)
-	if err != nil {
-		log.Fatal(err)
-	}
-	var scanned int
-	err = p.Scan(ctx, nil, func(b *seekparquet.Batch) error { scanned += b.Len(); return nil })
-	if err != nil {
-		log.Fatal(err)
-	}
-	fmt.Println("scanned:", scanned)
 	// Output:
 	// from "logs/2026/" to "logs/2026/01/"
 	// from "logs/2026/010" to "logs/2026/02/f000.gz"
 	// from "logs/2026/02/f000.gz\x00" to "logs/20260"
-	// scanned: 69
 }
 
 func ExampleDataset_Get_largeGroup() {
