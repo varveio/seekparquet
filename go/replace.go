@@ -213,14 +213,13 @@ func checkReplaceSpans(spans []Span) ([]keyRange, error) {
 	}
 	ranges := make([]keyRange, len(spans))
 	for i := range spans {
-		low, high := keyInterval(&spans[i])
-		rng := keyRange{low, high}
+		rng := keyInterval(&spans[i])
 		if !rng.selects() {
 			return nil, invalidRequest("span %d selects no keys", i)
 		}
 		if i > 0 {
 			previous := ranges[i-1].high
-			if previous == nil || bytes.Compare(previous, low) > 0 {
+			if previous == nil || bytes.Compare(previous, rng.low) > 0 {
 				return nil, invalidRequest("span %d does not begin after span %d ends", i, i-1)
 			}
 		}
@@ -229,20 +228,17 @@ func checkReplaceSpans(spans []Span) ([]keyRange, error) {
 	return ranges, nil
 }
 
-// keyInterval returns the span's keys as the interval [low, high): its
-// smallest possible key and its exclusive upper bound, nil for none. Every
-// key is non-empty, so the smallest key above a bound b is b+0x00.
-func keyInterval(sp *Span) (low, high []byte) {
-	start, exclusive, end := sp.bounds()
+// keyInterval returns the span's keyRange. Every key is non-empty, so the
+// smallest key above a bound b is b+0x00.
+func keyInterval(sp *Span) keyRange {
+	low, exclusive, high := sp.bounds()
 	switch {
 	case exclusive:
-		low = append(bytes.Clone(start), 0)
-	case len(start) == 0:
+		low = append(bytes.Clone(low), 0)
+	case len(low) == 0:
 		low = []byte{0}
-	default:
-		low = start
 	}
-	return low, end
+	return keyRange{low, high}
 }
 
 // checkReplacements requires each Replacement to name a valid part path,
