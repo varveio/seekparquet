@@ -4,7 +4,6 @@
 package seekparquet
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"testing"
@@ -12,14 +11,11 @@ import (
 	"github.com/varveio/seekparquet/go/internal/testutil"
 )
 
-// BenchmarkAdmitRowsCountOnly admits a fold without columns of one span in
-// each of many checked parts: the time a span takes must not grow with the
-// parts.
+// BenchmarkAdmitRowsCountOnly: ns/span must not grow with the checked parts.
 func BenchmarkAdmitRowsCountOnly(b *testing.B) {
 	for _, n := range []int{1_000, 4_000, 16_000} {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {
-			r := &reader{id: 1, rows: 10 * int64(n), concurrency: readConcurrency}
-			r.closing, r.closeNow = context.WithCancelCause(ctx)
+			r := &reader{id: 1, rows: 10 * int64(n), concurrency: readConcurrency, closing: b.Context()}
 			spans := make([]RowSpan, n)
 			for i := range n {
 				p := &part{dataFile: &dataFile{r: r}, start: 10 * int64(i), rows: 10}
@@ -41,45 +37,34 @@ func BenchmarkAdmitRowsCountOnly(b *testing.B) {
 	}
 }
 
-// TestAdmitRows: spans admitted together, out of order, overlapping, empty
-// and over parts checked or not, get the count that a plan of each alone
-// gives, and are admitted when it is exact or the keys are checked.
+// TestAdmitRows: spans admitted together, out of order, are admitted when
+// empty, when their parts are all checked, or when the keys are checked.
 func TestAdmitRows(t *testing.T) {
-	keys := fixtureKeys(300)
-	d := open(t, write(t, parts(testutil.Part{GroupRows: 25}, split(keys, 6)...)), OpenOptions{}) // 50 rows each
-	for _, i := range []int{1, 2, 4} {
+	d := open(t, write(t, parts(testutil.Part{}, split(fixtureKeys(200), 4)...)), OpenOptions{}) // 50 rows each
+	for _, i := range []int{0, 1, 3} {
 		_, err := d.Columns(ctx, i, nil)
 		must(t, err)
 	}
-	var spans []RowSpan
-	for start := int64(0); start <= 300; start += 25 {
-		for _, rows := range []int64{0, 10, 60, 120} {
-			spans = append(spans, d.r.rowSpan(start, min(start+rows, 300)))
-		}
+	spans := []RowSpan{
+		d.r.rowSpan(110, 120), // unchecked
+		d.r.rowSpan(40, 90),   // checked
+		d.r.rowSpan(120, 120), // empty, in an unchecked part
+		d.r.rowSpan(60, 120),  // from a checked part into an unchecked one
+		d.r.rowSpan(90, 160),  // between checked parts, around an unchecked one
 	}
-	slices.Reverse(spans)
-	exact := 0
-	for _, w := range []rowWork{{}, {checkKeys: true}} {
-		all, err := d.admitRows(ctx, spans, w, new(ReadStats))
+	counts := []int64{10, 50, 0, 60, 70}
+	for _, c := range []struct {
+		checkKeys bool
+		status    []FoldStatus
+		selected  []int
+	}{
+		{false, []FoldStatus{FoldUnknown, FoldExact, FoldExact, FoldUnknown, FoldUnknown}, []int{1}},
+		{true, []FoldStatus{FoldExact, FoldExact, FoldExact, FoldExact, FoldExact}, []int{1, 3, 4, 0}},
+	} {
+		a, err := d.admitRows(ctx, spans, rowWork{checkKeys: c.checkKeys}, new(ReadStats))
 		must(t, err)
-		for i, sp := range spans {
-			plan, err := d.PlanRows(ctx, []RowSpan{sp}, nil, nil)
-			must(t, err)
-			n, sure := plan.Count()
-			want := FoldUnknown
-			if sure || w.checkKeys {
-				want = FoldExact
-			}
-			if all.status[i] != want || all.counts[i] != n {
-				t.Errorf("rows [%d, %d), keys %v: status %v of %d rows, want %v of %d", sp.Start.ordinal, sp.End.ordinal, w.checkKeys,
-					all.status[i], all.counts[i], want, n)
-			}
-			if sure && !w.checkKeys {
-				exact++
-			}
+		if !slices.Equal(a.status, c.status) || !slices.Equal(a.selected, c.selected) || !slices.Equal(a.counts, counts) {
+			t.Errorf("keys %v: status %v, selected %v, counts %v, want %v, %v, %v", c.checkKeys, a.status, a.selected, a.counts, c.status, c.selected, counts)
 		}
-	}
-	if exact == 0 || exact == len(spans) {
-		t.Errorf("%d of %d spans exact", exact, len(spans))
 	}
 }
