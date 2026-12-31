@@ -555,6 +555,14 @@ func TestPlanRequests(t *testing.T) {
 	if n, exact := plan.Count(); n != 30 || !exact {
 		t.Fatalf("count after a cursor: %d %v", n, exact)
 	}
+	none, err := d.Plan(ctx, nil, nil, nil)
+	must(t, err)
+	if n, exact := none.Count(); n != 0 || !exact {
+		t.Fatalf("no selections: %d rows, exact %v", n, exact)
+	}
+	if shards, err := none.Split(ctx, 4, nil); err != nil || len(shards) != 0 {
+		t.Fatalf("no selections: %d shards, %v", len(shards), err)
+	}
 	must(t, d.Close())
 	if err := scanRows(ctx, plan, nil, func(Row) error { return nil }); !errors.Is(err, ErrClosed) {
 		t.Fatalf("scan after close: %v", err)
