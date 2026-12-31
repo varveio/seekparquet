@@ -247,6 +247,12 @@ func TestSpanAlgebraOwnsBytes(t *testing.T) {
 	if string(hole) != "cd" {
 		t.Errorf("difference shares bytes with what it excludes: %q", hole)
 	}
+	other := []byte("cd")
+	got = IntersectSpans([]Span{{}}, []Span{{Start: other[:1], End: other[1:]}})
+	got[0].Start[0], got[0].End[0] = 'x', 'y'
+	if string(other) != "cd" {
+		t.Errorf("intersection shares bytes with its second operand: %q", other)
+	}
 }
 
 // TestPlanSubtractedSpans scans what a subtraction leaves, on both sides of

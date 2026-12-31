@@ -15,7 +15,8 @@ No format change.
 ### Changed
 
 - `FoldRows` counts its row spans in one plan, and the error for an invalid row span names it by its own index.
-  With a `ValueBudgetBytes` it can still look at every part per span, once a checked part holds a nested column.
+  With a `ValueBudgetBytes` it can still look at every part per span, once a checked part holds a nested or repeated
+  column.
 - `BuildListIndex` stops comparing a page's keys once it has more than `MaxChangesPerPage` directory changes.
 
 ### Fixed
