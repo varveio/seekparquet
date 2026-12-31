@@ -126,7 +126,8 @@ type span struct {
 // Plan plans reading the rows of selections, with the values of columns
 // (as Query.Columns). Each selection's Cursor, a row cursor, starts it
 // after that row, inside a group of equal keys too. Rows that several
-// selections select are one row of the plan.
+// selections select are one row of the plan. No selections select no row:
+// the plan is empty, and only a zero Selection selects every row.
 //
 // Planning first resolves each end from metadata already available: an
 // unbounded start is the first row; the manifest bounds place an end that
