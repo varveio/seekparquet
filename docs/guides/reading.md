@@ -147,6 +147,56 @@ for page := 1; ; page++ {
 
 A prefix intersects any `Start` and `End` bounds you also supply ([`Span`](https://pkg.go.dev/github.com/varveio/seekparquet/go#Span)).
 
+## Combine spans
+
+Use `UnionSpans`, `IntersectSpans` and `SubtractSpans` to work out which keys to read, then select each span of the
+result.
+
+**Go**
+
+<!-- snippet: go/example_reading_test.go#ExampleSubtractSpans -->
+```go
+ctx := context.Background()
+d, err := seekparquet.OpenDir(ctx, "../conformance/datasets/multipart", seekparquet.OpenOptions{})
+if err != nil {
+	log.Fatal(err)
+}
+defer d.Close()
+spans := seekparquet.SubtractSpans(
+	[]seekparquet.Span{seekparquet.PrefixSpan([]byte("logs/2026/"))},
+	[]seekparquet.Span{
+		seekparquet.PrefixSpan([]byte("logs/2026/01/")),
+		seekparquet.KeySpan([]byte("logs/2026/02/f000.gz")),
+	})
+// No spans select no keys: the plan of no selections has no rows.
+var selections []seekparquet.Selection
+for _, span := range spans {
+	fmt.Printf("from %q to %q\n", span.Start, span.End)
+	selections = append(selections, seekparquet.Selection{Span: span})
+}
+p, err := d.Plan(ctx, selections, nil, nil)
+if err != nil {
+	log.Fatal(err)
+}
+var scanned int
+err = p.Scan(ctx, nil, func(b *seekparquet.Batch) error { scanned += b.Len(); return nil })
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println("scanned:", scanned)
+// Output:
+// from "logs/2026/" to "logs/2026/01/"
+// from "logs/2026/010" to "logs/2026/02/f000.gz"
+// from "logs/2026/02/f000.gz\x00" to "logs/20260"
+// scanned: 69
+```
+<!-- /snippet -->
+
+The result is in ascending key order, and no two of its spans overlap or adjoin ([`UnionSpans`](https://pkg.go.dev/github.com/varveio/seekparquet/go#UnionSpans)).
+It is nil when no key is left. Do not replace it with a zero `Selection`, which selects every key.
+
+**Java:** not available.
+
 ## Look up a key
 
 Use [`Dataset.Get`](https://pkg.go.dev/github.com/varveio/seekparquet/go#Dataset.Get) for a key group that fits `Limits.GetRows`.
@@ -560,6 +610,9 @@ Check both exactness flags. A count without sufficient checked-part evidence is 
 ([`Plan.Count`](https://pkg.go.dev/github.com/varveio/seekparquet/go#Plan.Count)). Projected bytes omit chunks without usable OffsetIndexes;
 they exclude footer, page index, and implicit key-page reads ([`Plan.ProjectedBytes`](https://pkg.go.dev/github.com/varveio/seekparquet/go#Plan.ProjectedBytes)).
 Planning itself can perform I/O and decode boundary key pages ([`Dataset.Plan`](https://pkg.go.dev/github.com/varveio/seekparquet/go#Dataset.Plan)).
+
+`Plan.PartIndexes` lists the parts holding the plan's rows, as indexes `Dataset.Columns` takes, without I/O
+([`Plan.PartIndexes`](https://pkg.go.dev/github.com/varveio/seekparquet/go#Plan.PartIndexes)).
 
 Not guaranteed: total wire bytes, decoded heap usage, or exact counts for unchecked parts.
 These estimates do not replace resource limits.

@@ -5,7 +5,14 @@ versioning; while it is v0, minor versions may change the API.
 
 ## Unreleased
 
-No format change and no change to the exported API.
+No format change.
+
+### Added
+
+- `UnionSpans`, `IntersectSpans` and `SubtractSpans` combine sets of key spans into the fewest spans that select
+  the resulting keys, in ascending key order, nil for no key.
+- `Plan.PartIndexes` returns the indexes of the manifest entries holding the plan's rows, without I/O;
+  `Dataset.Columns` takes each.
 
 ### Changed
 

@@ -184,6 +184,25 @@ func (plan *Plan) ProjectedBytes() (n int64, exact bool) { return plan.bytes, !p
 // the caller owns.
 func (plan *Plan) Columns() []string { return slices.Clone(plan.columns) }
 
+// PartIndexes returns the parts that hold a row of the plan, as ascending
+// indexes into Metadata().Parts, each once, nil when the plan has no rows.
+// It performs no I/O and works after Dataset.Close. A part listed need not
+// have been checked.
+func (plan *Plan) PartIndexes() []int {
+	r := plan.r
+	var out []int
+	for _, sp := range plan.spans {
+		i := r.partAt(sp.start)
+		if n := len(out); n > 0 && out[n-1] == i {
+			i++ // the span before ends in the part this one starts in
+		}
+		for ; i < len(r.parts) && r.parts[i].start < sp.end; i++ {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
 // plan plans selections; see Dataset.Plan. One scan positions at every
 // end it decodes, so that the key pages planning decodes are checked
 // against each other (CHECK-2). An end that metadata proves (cut) is not

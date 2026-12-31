@@ -34,6 +34,9 @@ A dash means the language has no counterpart. Names are checked against the code
 | Keys to read | `Span` | `Span` |  |
 | Exactly one key's group | `KeySpan` | `Span.key` |  |
 | Keys under a prefix | `PrefixSpan` | `Span.prefix` |  |
+| Keys in any of several spans | `UnionSpans` | — | Go only. |
+| Keys in both of two sets of spans | `IntersectSpans` | — | Go only. |
+| Keys in one set of spans and not another | `SubtractSpans` | — | Go only. |
 | A span with an optional row cursor | `Selection` | `Selection` |  |
 | A read request | `Query` | `Query` |  |
 | Read owning rows | `Dataset.Rows` | `Dataset.rows` |  |
@@ -77,6 +80,7 @@ A dash means the language has no counterpart. Names are checked against the code
 | A plan | `Plan` | `Plan` |  |
 | Rows a plan selects | `Plan.Count` | `Plan.count` | Java returns an Estimate(value, exact); Go returns the two values. |
 | Accounted compressed bytes of projected columns | `Plan.ProjectedBytes` | `Plan.projectedBytes` | Excludes footers, page indexes and the key pages a scan reads for its keys. Go counts a projected key column; Java does not, since it takes the key's values from those pages. Chunks without OffsetIndexes are omitted and make the estimate inexact; it is not total scan I/O or an upper bound. |
+| Parts holding a plan's rows | `Plan.PartIndexes` | — | Go only. |
 | Split a plan into shards | `Plan.Split` | `Plan.split` |  |
 | Scan a plan | `Plan.Scan` | `Plan.scan` |  |
 | Plan a union of row intervals | `Dataset.PlanRows` | — | Go only. |
