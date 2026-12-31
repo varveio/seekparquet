@@ -199,16 +199,15 @@ Export `ListIndexSkips` alongside `ListIndexDelimiter`, `ListIndexMissingGroup`,
 `Workers` × 2 × `MaxBytes` for candidate buffers and compaction, plus the retained index, one page's boundary
 expansion per worker, transient page indexes, decoding buffers and part footers under the ordinary limits.
 Oversized single keys or pages can exceed that estimate. Build-only page indexes and first keys are transient
-and never consume `Limits.IndexMemory`. After a skip that the index answers, a listing predicts no pages
-until it decodes keys again. When it lands on a page of an indexed row group that it has not read ahead, it reads
-that page and the ones after it, in file order ([listing read-ahead](remote-io.md#listing-read-ahead-and-forward-routing)).
+and never consume `Limits.IndexMemory`. An index also changes which pages a listing
+[reads ahead](remote-io.md#listing-read-ahead-and-forward-routing).
 
 `MaxChangesPerPage` limits how often the full directory of a key, everything up to its last `/`, may change
-within one key page. A page over the limit is dense: the index keeps none of its boundaries, and a skip that
+within one key page. A page over the limit is dense: the index omits its internal directory changes, and a skip that
 meets it can decline (`ListIndexDensePage`). Deeper directories count, not only the
 listed common prefixes: one prefix `a/` can span many dense pages when its keys lie in many directories under it.
 Check the decline counters before raising the limit. A higher limit keeps more boundaries, so the index grows
-(`ListIndexStats.Bytes`), and row groups past `MaxBytes` stay unindexed (`BudgetExhausted`).
+(`ListIndexStats.Bytes`).
 
 Not guaranteed: an index for every row group, a decode-free listing, or reduced latency for your workload.
 Benchmark build cost and steady-state listings separately ([benchmark recipes](../dev/benchmarks.md#list-index)).

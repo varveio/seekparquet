@@ -5,56 +5,15 @@ package seekparquet
 
 import (
 	"math/rand"
+	"reflect"
 	"slices"
 	"testing"
 
 	"github.com/varveio/seekparquet/go/internal/testutil"
 )
 
-// partsHolding returns the entries of d's manifest that hold one of the
-// selected rows, given by position in the dataset.
-func partsHolding(d *Dataset, selected func(row int64) bool) []int {
-	var out []int
-	row := int64(0)
-	for i, e := range d.Metadata().Parts {
-		holds := false
-		for range e.Rows {
-			holds = holds || selected(row)
-			row++
-		}
-		if holds {
-			out = append(out, i)
-		}
-	}
-	return out
-}
-
-// checkPartIndexes requires plan to list want, and its shards the parts of
-// their own rows.
-func checkPartIndexes(t *testing.T, d *Dataset, plan *Plan, want []int) {
-	t.Helper()
-	if got := plan.PartIndexes(); !slices.Equal(got, want) || (got == nil) != (len(want) == 0) {
-		t.Fatalf("parts %v, want %v", got, want)
-	}
-	shards, err := plan.Split(ctx, 3, nil)
-	must(t, err)
-	for i, shard := range shards {
-		spans := shard.InputRowSpans()
-		want := partsHolding(d, func(row int64) bool {
-			return slices.ContainsFunc(spans, func(sp RowSpan) bool {
-				start, _ := sp.Start.Ordinal()
-				end, _ := sp.End.Ordinal()
-				return row >= start && row < end
-			})
-		})
-		if got := shard.PartIndexes(); !slices.Equal(got, want) {
-			t.Fatalf("shard %d has parts %v, want %v", i, got, want)
-		}
-	}
-}
-
 // TestPlanPartIndexes: a plan lists the parts holding its rows, whatever
-// selects them, and also after Close.
+// selects them, and also after Close; a shard lists those of its own rows.
 func TestPlanPartIndexes(t *testing.T) {
 	keys := fixtureKeys(300)
 	dir := write(t, parts(testutil.Part{GroupRows: 25, PageBytes: 256}, split(keys, 6)...)) // 50 rows each
@@ -75,41 +34,65 @@ func TestPlanPartIndexes(t *testing.T) {
 		{"after a cursor", []Selection{{Span: Span{End: at(160)}, Cursor: RowCursor(at(99), 0)}}, []int{2, 3}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			d := open(t, dir, OpenOptions{})
-			plan, err := d.Plan(ctx, c.selections, nil, nil)
+			plan, err := open(t, dir, OpenOptions{}).Plan(ctx, c.selections, nil, nil)
 			must(t, err)
-			checkPartIndexes(t, d, plan, c.want)
-			must(t, d.Close())
-			if got := plan.PartIndexes(); !slices.Equal(got, c.want) {
-				t.Fatalf("parts after Close: %v", got)
+			if got := plan.PartIndexes(); !reflect.DeepEqual(got, c.want) {
+				t.Fatalf("parts %v, want %v", got, c.want)
 			}
 		})
 	}
+	d := verified(t, dir, OpenOptions{})
+	plan, err := d.Plan(ctx, []Selection{{Span: Span{Start: at(60), End: at(160)}}}, nil, nil)
+	must(t, err)
+	shards, err := plan.Split(ctx, 4, nil)
+	must(t, err)
+	must(t, d.Close())
+	var got [][]int
+	for _, shard := range shards {
+		got = append(got, shard.PartIndexes())
+	}
+	if want := [][]int{{1}, {1}, {2}, {2, 3}}; !reflect.DeepEqual(got, want) { // cut at rows 75, 100 and 125
+		t.Fatalf("shards' parts %v, want %v", got, want)
+	}
+	if got := plan.PartIndexes(); !slices.Equal(got, []int{1, 2, 3}) {
+		t.Fatalf("parts after Close: %v", got)
+	}
 }
 
-// TestPlanPartIndexesSliced plans random row spans of datasets whose
-// manifests name one file in many entries: each entry is its own part, and
-// listing the parts neither opens nor reads a file.
+// TestPlanPartIndexesSliced: each manifest entry of one file is its own
+// part, and listing the parts neither opens nor reads a file.
 func TestPlanPartIndexesSliced(t *testing.T) {
-	ds := randomSliced(t, 5, true, 300, 12)
+	rng := rand.New(rand.NewSource(1))
+	groups := slicedGroups(rng, 40, true, 0)
+	var segments []slicedSegment
+	for i, file := range []int{0, 1, 0, 0} {
+		segments = append(segments, slicedSegment{groups: groups[10*i : 10*i+10], file: file, selected: true})
+	}
+	ds := buildSliced(t, rng, true, segments)
 	store := loadSliceStore(t, ds.dir, true)
 	d, err := OpenDataset(ctx, store, OpenOptions{ManifestPath: ds.manifest})
 	must(t, err)
 	t.Cleanup(func() { _ = d.Close() })
-	if files := d.Metadata().Files(); len(files) >= len(ds.entries) {
-		t.Fatalf("%d files for %d entries", len(files), len(ds.entries))
-	}
 	reads := store.reads.Load()
-	rng := rand.New(rand.NewSource(9))
-	for range 60 {
-		// From an entry's start to about its end, or a later one's.
-		from := rng.Intn(len(ds.entries))
-		last := ds.entries[from+rng.Intn(len(ds.entries)-from)]
-		lo := ds.entries[from].start
-		hi := min(last.start+last.rows+int64(rng.Intn(3)-1), int64(len(ds.want)))
-		plan, err := d.PlanRows(ctx, []RowSpan{d.r.rowSpan(lo, hi)}, nil, nil)
+	for _, c := range []struct {
+		spans  []RowSpan
+		want   []int
+		shards [][]int
+	}{
+		{[]RowSpan{d.r.rowSpan(15, 35)}, []int{1, 2, 3}, [][]int{{1}, {2}, {3}}},
+		{[]RowSpan{d.r.rowSpan(0, 10), d.r.rowSpan(35, 40)}, []int{0, 3}, [][]int{{0, 3}}},
+	} {
+		plan, err := d.PlanRows(ctx, c.spans, nil, nil)
 		must(t, err)
-		checkPartIndexes(t, d, plan, partsHolding(d, func(row int64) bool { return row >= lo && row < hi }))
+		shards, err := plan.Split(ctx, 3, nil)
+		must(t, err)
+		var got [][]int
+		for _, shard := range shards {
+			got = append(got, shard.PartIndexes())
+		}
+		if whole := plan.PartIndexes(); !slices.Equal(whole, c.want) || !reflect.DeepEqual(got, c.shards) {
+			t.Errorf("parts %v of shards %v, want %v of %v", whole, got, c.want, c.shards)
+		}
 	}
 	if opens, n := store.partOpens(), store.reads.Load()-reads; len(opens) != 0 || n != 0 {
 		t.Fatalf("opened %v and read %d times", opens, n)

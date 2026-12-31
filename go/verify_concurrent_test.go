@@ -5,7 +5,6 @@ package seekparquet
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"io"
 	"os"
@@ -230,23 +229,14 @@ func TestVerifyHostileProbes(t *testing.T) {
 }
 
 // TestVerifyReadsPageOnce: Verify reads a part whose keys are in one page
-// in two reads: its end, and its head with that page, which holds both the
-// first and the last key to check: a wrong bound on either is refused.
+// in two reads.
 func TestVerifyReadsPageOnce(t *testing.T) {
 	dir := write(t, parts(testutil.Part{PageBytes: 1 << 20}, split(fixtureKeys(2000), 2)...))
-	d := openWith(t, ctx, dirOf(t, dir), nearWindow(t, dir, 2), false)
+	d := open(t, dir, nearWindow(t, dir, 2))
 	var st ReadStats
 	must(t, d.Verify(ctx, &st))
+	// A part's end, then its head with the page of its first and last key.
 	if st.SourceReads != 4 {
 		t.Errorf("%d reads of 2 parts, want 4", st.SourceReads)
-	}
-	for _, bound := range []string{"min_key_base64", "max_key_base64"} {
-		wrong := write(t, parts(testutil.Part{PageBytes: 1 << 20}, []string{"b", "d", "f"}))
-		editManifest(t, wrong, func(m map[string]any) {
-			m["parts"].([]any)[0].(map[string]any)[bound] = base64.StdEncoding.EncodeToString([]byte("c"))
-		})
-		if err := openWith(t, ctx, dirOf(t, wrong), nearWindow(t, wrong, 1), false).Verify(ctx, nil); RefusalCodeOf(err) != CodeBoundsMismatch {
-			t.Errorf("a wrong %s: %v", bound, err)
-		}
 	}
 }

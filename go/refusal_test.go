@@ -174,6 +174,9 @@ func TestVerify(t *testing.T) {
 		{"first key differs from the manifest", CodeBoundsMismatch, twoParts(), func(t *testing.T, dir string) {
 			editManifest(t, dir, func(m map[string]any) { testutil.ManifestPart(m, 0)["min_key_base64"] = b64("\x00") })
 		}},
+		{"first key of a one-page part differs from the manifest", CodeBoundsMismatch, testutil.Dataset{Parts: []testutil.Part{{Rows: testutil.Rows("b", "c")}}}, func(t *testing.T, dir string) {
+			editManifest(t, dir, func(m map[string]any) { testutil.ManifestPart(m, 0)["min_key_base64"] = b64("a") })
+		}},
 		{"last key differs from the manifest", CodeBoundsMismatch, twoParts(), func(t *testing.T, dir string) {
 			editManifest(t, dir, func(m map[string]any) { testutil.ManifestPart(m, 1)["max_key_base64"] = b64("q") })
 		}},
@@ -189,8 +192,10 @@ func TestVerify(t *testing.T) {
 			if c.mutate != nil {
 				c.mutate(t, dir)
 			}
-			if err := verifyErr(dir, OpenOptions{}); RefusalCodeOf(err) != c.code {
-				t.Fatalf("Verify: %v, want %s", err, c.code)
+			for _, opt := range []OpenOptions{{}, nearWindow(t, dir, len(c.dataset.Parts))} { // without and with read-ahead
+				if err := verifyErr(dir, opt); RefusalCodeOf(err) != c.code {
+					t.Fatalf("%+v: Verify: %v, want %s", opt.Read, err, c.code)
+				}
 			}
 			d := open(t, dir, OpenOptions{})
 			if _, err := d.Rows(ctx, Query{Limit: 100}, nil); RefusalCodeOf(err) != c.code {

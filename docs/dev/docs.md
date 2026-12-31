@@ -176,7 +176,7 @@ Run Example functions and the documentation checks for snippet changes.
 | Close joins operations; callback restrictions (`go/dataset.go`) | `TestCloseWhileReading`, `TestRequestInsideScanWhileClosing` |
 | Independent scalar contexts (`go/dataset.go`: ContextBinder) | `TestContextBinding` |
 | Plan exactness and projected extents (`go/selection.go`) | `TestPlanCountsUseOnlyCheckedParts`, `TestPlanSharedDictionary`, `ExampleDataset_Plan` |
-| Span union, intersection and difference (`go/spans.go`) | `TestSpanAlgebraEdges`, `TestSpanAlgebraRandom`, `TestSpanAlgebraForms`, `TestSpanAlgebraOwnsBytes`, `ExampleSubtractSpans` |
+| Span union, intersection and difference (`go/spans.go`) | `TestSpanAlgebraEdges`, `TestSpanAlgebraRandom`, `TestSpanAlgebraForms`, `TestSpanAlgebraOwnsBytes`, `TestPlanSubtractedSpans`, `ExampleSubtractSpans` |
 | Parts holding a plan's rows, without I/O (`go/selection.go`: Plan.PartIndexes) | `TestPlanPartIndexes`, `TestPlanPartIndexesSliced`, `ExamplePlan_PartIndexes` |
 | Split union, key-group boundaries, independent scans (`go/split.go`) | `TestSplitConformanceOracle`, `TestSplitGeometries`, `TestSplitConcurrentScans`, `ExamplePlan_Split` |
 | Known positions and counts without I/O (`go/rows.go`); clipped listing spans (`go/query.go`: ListEntry.Rows) | `TestBrowseRowsOracle`, `TestListPageClippedPrefixes`, `TestFoldRowsBudgetsAndCounts`, examples in the counting and pagination guides |

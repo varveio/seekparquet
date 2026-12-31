@@ -63,9 +63,7 @@ type reader struct {
 	// the checked parts, and the first checked part holding it (COL-5).
 	columnsMu sync.Mutex
 	columns   map[string]column
-	// hasUnsupported is set once a checked part holds a column that cannot
-	// be projected (part.checkProjection): until then no projection need be
-	// looked up in the parts.
+	// Once set, a checked part has an unsupported projection.
 	hasUnsupported atomic.Bool
 
 	listIndex atomic.Pointer[listIndex]

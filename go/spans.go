@@ -10,12 +10,9 @@ import (
 
 // UnionSpans returns the keys that some span of spans selects, in canonical
 // form: the fewest spans that select them, in ascending key order, no two
-// overlapping or adjacent. Sets of spans that select the same keys have the
-// same canonical form. The result shares no bytes with spans.
-//
-// The result is nil when no key is selected. Do not replace it with a zero
-// Selection, which selects every key: Dataset.Plan of no selections selects
-// nothing.
+// overlapping or adjacent. The result is nil when no key is selected, and
+// shares no bytes with spans. Do not replace a nil result with a zero
+// Selection, which selects every key.
 //
 // Each span of the result has only Start, inclusive and nil when no key is
 // below the span, and End, nil when the span is unbounded above. An exclusive
@@ -42,16 +39,14 @@ func SubtractSpans(include, exclude []Span) []Span {
 	return spansOf(intersectRanges(unionRanges(include), complementRanges(unionRanges(exclude))))
 }
 
-// The functions below work on canonical ranges: each selects some key, and
-// each ends below the next one's low, so the key there lies between them.
-// Their bytes may alias the spans they came from.
+// The functions below work on ranges in that canonical form, whose bytes may
+// alias the spans they came from.
 
 // unionRanges returns the canonical ranges of the keys spans select.
 func unionRanges(spans []Span) []keyRange {
 	ranges := make([]keyRange, 0, len(spans))
 	for i := range spans {
-		low, high := keyInterval(&spans[i])
-		if rng := (keyRange{low, high}); rng.selects() {
+		if rng := keyInterval(&spans[i]); rng.selects() {
 			ranges = append(ranges, rng)
 		}
 	}
@@ -59,7 +54,7 @@ func unionRanges(spans []Span) []keyRange {
 	out := ranges[:0]
 	for _, rng := range ranges {
 		if n := len(out); n > 0 && (out[n-1].high == nil || bytes.Compare(rng.low, out[n-1].high) <= 0) {
-			if compareHigh(rng.high, out[n-1].high) > 0 {
+			if endsBefore(out[n-1].high, rng.high) {
 				out[n-1].high = rng.high
 			}
 			continue
@@ -70,8 +65,7 @@ func unionRanges(spans []Span) []keyRange {
 }
 
 // intersectRanges returns the canonical ranges of the keys in both a and b,
-// which are canonical. An edge of a result is an edge of a or b with a key
-// outside that one beside it, so no two results are adjacent.
+// which must be canonical.
 func intersectRanges(a, b []keyRange) []keyRange {
 	var out []keyRange
 	for len(a) > 0 && len(b) > 0 {
@@ -79,29 +73,28 @@ func intersectRanges(a, b []keyRange) []keyRange {
 		if bytes.Compare(b[0].low, both.low) > 0 {
 			both.low = b[0].low
 		}
-		if compareHigh(b[0].high, both.high) < 0 {
+		// The range that ends first meets nothing more of the other.
+		if endsBefore(a[0].high, b[0].high) {
+			a = a[1:]
+		} else {
 			both.high = b[0].high
+			b = b[1:]
 		}
 		if both.selects() {
 			out = append(out, both)
-		}
-		// The range that ends first meets nothing more of the other.
-		if compareHigh(a[0].high, b[0].high) <= 0 {
-			a = a[1:]
-		} else {
-			b = b[1:]
 		}
 	}
 	return out
 }
 
 // complementRanges returns the canonical ranges of the keys outside ranges,
-// which are canonical.
+// which must be canonical.
 func complementRanges(ranges []keyRange) []keyRange {
 	var out []keyRange
 	low := []byte{0} // the least key
 	for _, rng := range ranges {
-		if gap := (keyRange{low, rng.low}); gap.selects() {
+		gap := keyRange{low, rng.low}
+		if gap.selects() {
 			out = append(out, gap)
 		}
 		if rng.high == nil {
@@ -135,15 +128,8 @@ func (rng keyRange) selects() bool {
 	return rng.high == nil || bytes.Compare(rng.low, rng.high) < 0
 }
 
-// compareHigh compares two exclusive upper bounds, nil being above all.
-func compareHigh(a, b []byte) int {
-	switch {
-	case a == nil && b == nil:
-		return 0
-	case a == nil:
-		return 1
-	case b == nil:
-		return -1
-	}
-	return bytes.Compare(a, b)
+// endsBefore reports whether the exclusive upper bound a is below b, nil
+// being above all.
+func endsBefore(a, b []byte) bool {
+	return a != nil && (b == nil || bytes.Compare(a, b) < 0)
 }

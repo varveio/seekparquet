@@ -9,19 +9,15 @@ No format change.
 
 ### Added
 
-- `UnionSpans`, `IntersectSpans` and `SubtractSpans` combine sets of key spans into the fewest spans that select
-  the resulting keys, in ascending key order, nil for no key.
-- `Plan.PartIndexes` returns the indexes of the manifest entries holding the plan's rows, without I/O;
-  `Dataset.Columns` takes each.
+- `UnionSpans`, `IntersectSpans` and `SubtractSpans` combine sets of key spans into the fewest that select the result.
+- `Plan.PartIndexes` returns the manifest indexes of the parts holding the plan's rows, without I/O.
 
 ### Changed
 
-- `FoldRows` counts its row spans in one plan, without looking at every part of the dataset for each span. With
-  a `ValueBudgetBytes`, pricing the spans can still do so, once a checked part holds a nested or repeated column;
-  until then, no request looks at every part to check its projection. The error for an invalid row span names it
-  by its own index, where it always said `row span 0`.
-- `BuildListIndex` stops comparing the keys of a page once it has more directory changes than
-  `MaxChangesPerPage`.
+- `FoldRows` counts its row spans in one plan, and the error for an invalid row span names it by its own index.
+  With a `ValueBudgetBytes` it can still look at every part per span, once a checked part holds a nested or repeated
+  column.
+- `BuildListIndex` stops comparing a page's keys once it has more than `MaxChangesPerPage` directory changes.
 
 ### Fixed
 

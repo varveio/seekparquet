@@ -129,6 +129,47 @@ func TestProjection(t *testing.T) {
 	}
 }
 
+// TestProjectionAfterUnsupportedPart: a nested or repeated column is refused
+// everywhere once a part holding it is checked, and is absent from other
+// parts until then; scalar projections read every part before and after.
+func TestProjectionAfterUnsupportedPart(t *testing.T) {
+	d := open(t, write(t, testutil.Dataset{Parts: []testutil.Part{
+		{Rows: []older{{Key: []byte("a"), Flag: ptr(true)}}},
+		{Rows: []typed{{Key: []byte("c"), Flag: ptr(true)}}},
+		{Rows: []older{{Key: []byte("e"), Flag: ptr(true)}}},
+	}}), OpenOptions{})
+	for _, checked := range []bool{false, true} {
+		if checked {
+			_, err := d.Columns(ctx, 1, nil)
+			must(t, err)
+		}
+		if got := d.r.hasUnsupported.Load(); got != checked {
+			t.Fatalf("checked %v: hasUnsupported %v", checked, got)
+		}
+		for _, key := range []string{"a", "e"} {
+			for _, column := range []string{"tags", "meta"} {
+				rows, err := d.Get(ctx, []byte(key), nil, column)
+				var u *UnsupportedError
+				if checked && (!errors.As(err, &u) || u.Code != UnsupportedProjection) {
+					t.Errorf("%s of %s: %v, want %s", column, key, err, UnsupportedProjection)
+				}
+				if !checked && (err != nil || len(rows) != 1 || !rows[0].Values[0].Absent()) {
+					t.Errorf("%s of %s before the check: %v, %v", column, key, rows, err)
+				}
+			}
+			rows, err := d.Get(ctx, []byte(key), nil, "flag")
+			if err != nil || len(rows) != 1 || !rows[0].Values[0].Boolean() {
+				t.Errorf("checked %v: flag of %s: %v, %v", checked, key, rows, err)
+			}
+		}
+	}
+	rows, err := d.Rows(ctx, Query{Limit: 10, Columns: []string{"flag"}}, nil)
+	must(t, err)
+	if got := keysOf(rows); !slices.Equal(got, []string{"a", "c", "e"}) || !rows[1].Values[0].Boolean() {
+		t.Errorf("flag of every row: %v, %v", got, rows)
+	}
+}
+
 func sameValue(a, b Value) bool {
 	return a.Absent() == b.Absent() && a.IsNull() == b.IsNull() && equalValue(a, b)
 }
