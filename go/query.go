@@ -259,6 +259,9 @@ func (r *reader) request(ctx context.Context, cur *Cursor, prefixes bool, limit 
 // holds as a nested or repeated column (COL-3). A part checked later is
 // held to the same rule when a projection reaches it (project).
 func (r *reader) checkProjection(columns []string) error {
+	if len(columns) == 0 || !r.hasUnsupported.Load() {
+		return nil
+	}
 	for _, p := range r.parts {
 		if p.ready.Load() {
 			if err := p.checkProjection(columns); err != nil {

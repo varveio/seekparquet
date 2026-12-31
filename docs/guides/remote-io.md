@@ -61,8 +61,9 @@ the seek lands no later than routing would; otherwise routing decides.
 
 Pages read ahead are checked exactly as pages read on demand, so results are the same with or without
 read-ahead. Unused reads count in `ReadAheadUnused` and `ReadAheadUnusedBytes`. A zero-policy `OpenDir` reads
-on demand unless `ReadAhead` is positive; `ReadPolicy.DisableSpeculation` turns read-ahead off; `/` listings
-on a dataset with a [list index](operating.md#build-a-list-index-for-wide-listings) do not read ahead.
+on demand unless `ReadAhead` is positive; `ReadPolicy.DisableSpeculation` turns read-ahead off. In a row
+group with a [list index](operating.md#build-a-list-index-for-wide-listings), a `/` listing reads ahead pages in
+file order from one it lands on, and predicts none after a skip that the index answers until it decodes keys again.
 
 ### The Java reader's access path
 
