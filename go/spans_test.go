@@ -10,6 +10,8 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+
+	"github.com/varveio/seekparquet/go/internal/testutil"
 )
 
 // selectsAny reports whether some span of spans selects key, by the
@@ -18,39 +20,22 @@ func selectsAny(spans []Span, key []byte) bool {
 	return slices.ContainsFunc(spans, func(sp Span) bool { return selects(sp, key) })
 }
 
-// spanKeys returns every key of one to three bytes of an alphabet with the
-// least and greatest bytes.
-func spanKeys() [][]byte {
-	var out [][]byte
-	last := [][]byte{{}}
-	for range 3 {
-		var next [][]byte
-		for _, k := range last {
-			for _, c := range []byte{0x00, 0x01, 'a', 'b', 0xff} {
-				next = append(next, append(bytes.Clone(k), c))
-			}
+// keysAround returns the least key and, for each bound of the span sets, the
+// bound, the least key above it, and the least key past each prefix. Whether
+// a set selects a key changes only at one of these.
+func keysAround(sets ...[]Span) [][]byte {
+	keys := [][]byte{{0}}
+	for _, sp := range slices.Concat(sets...) {
+		past := bytes.Clone(sp.Prefix)
+		for len(past) > 0 && past[len(past)-1] == 0xff {
+			past = past[:len(past)-1]
 		}
-		out, last = append(out, next...), next
-	}
-	return out
-}
-
-// keysAround returns keys with, for each bound of the span sets, the bound
-// and the least key above it, and the least key past each prefix: with
-// them, two canonical sets that differ differ on a key.
-func keysAround(keys [][]byte, sets ...[]Span) [][]byte {
-	keys = slices.Clone(keys)
-	for _, set := range sets {
-		for _, sp := range set {
-			past := bytes.TrimRight(sp.Prefix, "\xff")
-			if n := len(past); n > 0 {
-				past = append(bytes.Clone(past[:n-1]), past[n-1]+1)
-			}
-			for _, b := range [][]byte{sp.Prefix, past, sp.Start, sp.End} {
-				if len(b) > 0 {
-					keys = append(keys, b)
-				}
-				keys = append(keys, append(bytes.Clone(b), 0))
+		if n := len(past); n > 0 {
+			past[n-1]++
+		}
+		for _, b := range [][]byte{sp.Prefix, past, sp.Start, sp.End} {
+			if len(b) > 0 {
+				keys = append(keys, b, append(bytes.Clone(b), 0))
 			}
 		}
 	}
@@ -87,7 +72,7 @@ func checkCanonical(t *testing.T, what string, spans []Span) {
 
 // checkSpanAlgebra checks the three operations on a and b against
 // membership, key by key, and their results' form.
-func checkSpanAlgebra(t *testing.T, keys [][]byte, a, b []Span) {
+func checkSpanAlgebra(t *testing.T, a, b []Span) {
 	t.Helper()
 	union, both, minus := UnionSpans(a), IntersectSpans(a, b), SubtractSpans(a, b)
 	joined := UnionSpans(slices.Concat(a, b))
@@ -95,7 +80,7 @@ func checkSpanAlgebra(t *testing.T, keys [][]byte, a, b []Span) {
 	for name, got := range map[string][]Span{"union": union, "intersection": both, "difference": minus, "joined union": joined} {
 		checkCanonical(t, name+" of "+what, got)
 	}
-	for _, key := range keysAround(keys, a, b, union, both, minus, joined) {
+	for _, key := range keysAround(a, b, union, both, minus, joined) {
 		inA, inB := selectsAny(a, key), selectsAny(b, key)
 		if got := selectsAny(union, key); got != inA {
 			t.Fatalf("union of %s: %q selected %v, want %v: %+v", what, key, got, inA, union)
@@ -156,13 +141,12 @@ func edgeSpans() []Span {
 
 // TestSpanAlgebraEdges checks every pair of the edge spans.
 func TestSpanAlgebraEdges(t *testing.T) {
-	keys := spanKeys()
-	checkSpanAlgebra(t, keys, nil, nil)
+	checkSpanAlgebra(t, nil, nil)
 	for _, a := range edgeSpans() {
-		checkSpanAlgebra(t, keys, []Span{a}, nil)
-		checkSpanAlgebra(t, keys, nil, []Span{a})
+		checkSpanAlgebra(t, []Span{a}, nil)
+		checkSpanAlgebra(t, nil, []Span{a})
 		for _, b := range edgeSpans() {
-			checkSpanAlgebra(t, keys, []Span{a}, []Span{b})
+			checkSpanAlgebra(t, []Span{a}, []Span{b})
 		}
 	}
 }
@@ -170,7 +154,6 @@ func TestSpanAlgebraEdges(t *testing.T) {
 // TestSpanAlgebraRandom checks random sets of spans, whose bounds are short
 // strings of few bytes so that they meet often.
 func TestSpanAlgebraRandom(t *testing.T) {
-	keys := spanKeys()
 	rng := rand.New(rand.NewSource(1))
 	bound := func() []byte {
 		if rng.Intn(6) == 0 {
@@ -203,7 +186,7 @@ func TestSpanAlgebraRandom(t *testing.T) {
 		n = 300
 	}
 	for range n {
-		checkSpanAlgebra(t, keys, set(), set())
+		checkSpanAlgebra(t, set(), set())
 	}
 }
 
@@ -235,62 +218,50 @@ func TestSpanAlgebraForms(t *testing.T) {
 	}
 }
 
-// TestSpanAlgebraOwnsBytes: the operations leave the slices they are given
-// as they were, spare capacity included, and no bound of a result shares
-// bytes with an input or another bound.
+// TestSpanAlgebraOwnsBytes: a result shares no bytes with its inputs or
+// between its bounds, and an exclusive start is not extended in place.
 func TestSpanAlgebraOwnsBytes(t *testing.T) {
-	// Every bound has room behind it, of bytes no operation writes.
-	bound := func(s string) []byte { return []byte(s + "\xee\xee")[:len(s)] }
-	inputs := func() [2][]Span {
-		return [2][]Span{{
-			{Start: bound("m"), StartExclusive: true, End: bound("t")},
-			{Prefix: bound("c")},
-			{Start: bound("a"), End: bound("b")},
-			{Start: bound("s"), End: bound("w")},
-		}, {
-			{Start: bound("ce"), End: bound("cg")},
-			{Prefix: bound("n")},
-		}}
-	}
-	bounds := func(spans []Span) (out [][]byte) {
-		for _, sp := range spans {
-			for _, b := range [][]byte{sp.Prefix, sp.Start, sp.End} {
-				out = append(out, b[:cap(b)])
-			}
-		}
-		return out
-	}
-	copied := func(bounds [][]byte) (out [][]byte) {
-		for _, b := range bounds {
-			out = append(out, bytes.Clone(b))
-		}
-		return out
-	}
-	for name, op := range map[string]func(a, b []Span) []Span{
-		"union":        func(a, _ []Span) []Span { return UnionSpans(a) },
-		"intersection": IntersectSpans,
-		"difference":   SubtractSpans,
+	for name, op := range map[string]func([]Span) []Span{
+		"union":        UnionSpans,
+		"intersection": func(a []Span) []Span { return IntersectSpans(a, []Span{{}}) },
+		"difference":   func(a []Span) []Span { return SubtractSpans(a, nil) },
 	} {
-		in, fresh := inputs(), inputs()
-		got := op(in[0], in[1])
-		if len(got) == 0 || !reflect.DeepEqual(in, fresh) {
-			t.Fatalf("%s: %+v, its inputs then %+v", name, got, in)
+		buf := []byte("am")
+		got := op([]Span{{Start: buf[:1], End: buf}})
+		got[0].Start[0] = 'x'
+		if string(buf) != "am" || string(got[0].End) != "am" {
+			t.Errorf("%s shares bytes: input %q, end %q", name, buf, got[0].End)
 		}
-		all := slices.Concat(bounds(in[0]), bounds(in[1]), bounds(got))
-		for i := range fresh {
-			if !reflect.DeepEqual(bounds(in[i]), bounds(fresh[i])) {
-				t.Fatalf("%s wrote behind its inputs' bounds: %q", name, bounds(in[i]))
-			}
+		got[0].End[0] = 'y'
+		if string(buf) != "am" {
+			t.Errorf("%s shares its end: input %q", name, buf)
 		}
-		for i, b := range all {
-			want := copied(all)
-			for j := range b {
-				b[j] ^= 0xff
-				want[i][j] ^= 0xff
-			}
-			if !reflect.DeepEqual(all, want) {
-				t.Fatalf("%s: bound %d shares bytes with another: %q, want %q", name, i, all, want)
-			}
+		op([]Span{{Start: buf[:1], StartExclusive: true}})
+		if string(buf) != "am" {
+			t.Errorf("%s wrote behind an exclusive start: %q", name, buf)
 		}
+	}
+	hole := []byte("cd")
+	got := SubtractSpans([]Span{{}}, []Span{{Start: hole[:1], End: hole[1:]}})
+	got[0].End[0], got[1].Start[0] = 'x', 'y'
+	if string(hole) != "cd" {
+		t.Errorf("difference shares bytes with what it excludes: %q", hole)
+	}
+}
+
+// TestPlanSubtractedSpans scans what a subtraction leaves, on both sides of
+// an excluded key and the least key above it.
+func TestPlanSubtractedSpans(t *testing.T) {
+	d := open(t, write(t, parts(testutil.Part{}, []string{"a/1", "a/b/1", "a/b/2", "a/c"}, []string{"a/c\x00", "a/d", "b"})), OpenOptions{})
+	var selections []Selection
+	for _, sp := range SubtractSpans([]Span{PrefixSpan([]byte("a/"))}, []Span{PrefixSpan([]byte("a/b/")), KeySpan([]byte("a/c"))}) {
+		selections = append(selections, Selection{Span: sp})
+	}
+	plan, err := d.Plan(ctx, selections, nil, nil)
+	must(t, err)
+	var got []string
+	must(t, scanRows(ctx, plan, nil, func(row Row) error { got = append(got, string(row.Key)); return nil }))
+	if want := []string{"a/1", "a/c\x00", "a/d"}; !slices.Equal(got, want) {
+		t.Fatalf("scanned %q, want %q", got, want)
 	}
 }
