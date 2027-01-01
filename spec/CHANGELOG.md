@@ -12,11 +12,12 @@ tag has been cut.
   `conformance/vectors/`. The `spc1` encoding is stable: version 1 is fixed; a different encoding gets a
   new prefix. It affects no valid file and no query result, and needs no draft revision.
 
-## Draft revision 2 (unreleased)
+## Draft revision 2 (released 2026-12-03)
 
 Draft revision 2 is [proposal 0002](proposals/0002-row-range-entries.md), row-range entries, and
 [proposal 0003](proposals/0003-snapshots.md), snapshots of a dataset. Files with sliced entries carry
 `format_version` 0, `draft_revision` 2. It is a superset of draft revision 1 (VER-3).
+First released by `go/v0.4.0`, which writes it and passes conformance revision `0.1.0-draft.7` (VER-2).
 
 - §3.3: a part entry may carry `first_row` and `file_rows` and so select a contiguous range of its file's
   rows (a **sliced entry**); its `rows`, bounds and `sha256` then describe the selected rows, the file's

@@ -7,7 +7,7 @@ change is announced. The current versions are in [spec/status.json](../../spec/s
 
 | Item | Promise | How it changes | Where announced |
 |---|---|---|---|
-| Files on disk | A dataset carries its version pair: `format_version` 0 and a `draft_revision` while format 1 is a draft. A reader refuses every pair it does not support ([VER-1](../../spec/format-1.md#ver-1)). Draft revision 1 is released: `go/v0.2.0` is the first release that writes it ([VER-2](../../spec/format-1.md#ver-2)). Files written by `main` commits before that release carry the same pair but may not be compatible. | Any change to which files are valid, what a query returns, or which code a fault gets is a new draft revision ([VER-2](../../spec/format-1.md#ver-2)). Format 1 becomes final, stored as `format_version` 1, only through the freeze in [GOVERNANCE.md](../../GOVERNANCE.md). | [spec/CHANGELOG.md](../../spec/CHANGELOG.md), [proposals](../../spec/proposals/) |
+| Files on disk | A dataset carries its version pair: `format_version` 0 and a `draft_revision` while format 1 is a draft. A reader refuses every pair it does not support ([VER-1](../../spec/format-1.md#ver-1)). Draft revision 1 is released: `go/v0.2.0` is the first release that writes it ([VER-2](../../spec/format-1.md#ver-2)). Files written by `main` commits before that release carry the same pair but may not be compatible. Draft revision 2 is released: `go/v0.4.0` is the first release that writes it. | Any change to which files are valid, what a query returns, or which code a fault gets is a new draft revision ([VER-2](../../spec/format-1.md#ver-2)). Format 1 becomes final, stored as `format_version` 1, only through the freeze in [GOVERNANCE.md](../../GOVERNANCE.md). | [spec/CHANGELOG.md](../../spec/CHANGELOG.md), [proposals](../../spec/proposals/) |
 | Refusal codes | Names and meanings are stable ([§10](../../spec/format-1.md#10-refusal-codes)). Match on the code, never on error text. | Changes to validity, query semantics or required refusal classifications require a new draft revision ([VER-2](../../spec/format-1.md#ver-2)). | [spec/refusal-codes.json](../../spec/refusal-codes.json), spec changelog |
 | Unsupported codes | Names are stable. | As refusal codes. A reader may come to support a feature, so an unsupported code can disappear for a dataset. | implementation changelogs |
 | Cursor tokens | The current Go and Java readers implement the shared stable `spc1` version 1 encoding ([cursor token, version 1](../../spec/cursor-token-1.md)). Readers implementing that encoding interpret its tokens identically; older releases may not support it. | A different encoding gets a different version prefix. | spec changelog |
@@ -29,7 +29,7 @@ change is announced. The current versions are in [spec/status.json](../../spec/s
 Depend on a release:
 
 ```sh
-go get github.com/varveio/seekparquet/go@v0.5.0
+go get github.com/varveio/seekparquet/go@v0.6.0
 ```
 
 Read the [changelog](../../go/CHANGELOG.md) before moving to a later minor version: it lists every break.
