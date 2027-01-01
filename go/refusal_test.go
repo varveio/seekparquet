@@ -295,10 +295,11 @@ func TestReadRefusals(t *testing.T) {
 	}
 }
 
-// TestShortenedMaximum: parquet-go shortens a maximum whose retained bytes
-// are all 0xFF to a value below the page's last key. The test writer keeps
-// the full maximum (RG-5), so every key is found; with KeepShortenedMax the
-// broken bound is refused with invalid_page_index, on open or on read.
+// TestShortenedMaximum: a maximum cut to retained bytes that are all 0xFF is
+// below the page's last key. parquet-go v0.34 keeps the full maximum (RG-5),
+// so every key is found; the test writer's ShortenedMax cuts it, as older
+// versions did, and the broken bound is refused with invalid_page_index, on
+// open or on read.
 func TestShortenedMaximum(t *testing.T) {
 	ff := strings.Repeat("\xff", 40)
 	var keys []string
@@ -324,7 +325,7 @@ func TestShortenedMaximum(t *testing.T) {
 	}
 
 	bad := good
-	bad.Parts[0].KeepShortenedMax = true
+	bad.Parts[0].ShortenedMax = true
 	d2, err := OpenDir(ctx, write(t, bad), OpenOptions{})
 	if err == nil {
 		defer d2.Close()

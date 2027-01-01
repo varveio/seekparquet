@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"math/rand"
 	"reflect"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,33 +35,31 @@ import (
 // ColumnIndexes.
 type partDigests struct{ Data, Meta, Offsets, Values, Keys string }
 
-// swathGolden are swath's footerOnlyGolden. The long scenario's Keys are
-// those of swath's current writer (exact bounds), recorded with File; the
-// golden in swath's test predates them.
+// swathGolden are the digests of the parts swath's writer (a832c783) gives
+// when built with parquet-go v0.34.1 and klauspost/compress v1.21.0. They
+// differ from its footerOnlyGolden (v0.32.0) in Meta and Offsets (bound
+// exactness flags and unencoded byte sizes), in long's Values (a null page's
+// bounds are empty) and Keys (exact bounds), and in grouped's Data (two pages
+// of dictionary indexes, once split differently on amd64 with AVX2). Every
+// platform writes these bytes.
 var swathGolden = map[string][]partDigests{
 	"unique": {
-		{Data: "2626b20b48e07c6363f58dae1c974e0d82619aa63834c42467be875eb40bcaea", Meta: "b2831a92f707b173044531061cf4092786ca4709bc79dc9e65c7695519906649", Offsets: "1f6bada2ee2378ea8b24bd445ecf75e188617c4ed5760ea7e764db80e72c4f3a", Values: "0bf0f8858dc591df5a10068543f218217565156794dea437af2363ad1b2975d3", Keys: "ed8e65dd97f16aa43ed9210936b012a947a5ee861776d6d00e75d9de8de9e35c"},
-		{Data: "5302c228ead3bfd86e7b82ae9a9c5b3ca0747ad904d3ed77383bf6c9b8524e8c", Meta: "36b39ced2612dbff3c54569b720c9f8d693901b1ff38f3aa7dc826200f48ffda", Offsets: "51cbf6606faf6fc3593dde3ad79371fc7b849ad9e913e28a309845ba0342756e", Values: "a497c6dd0e323ba87d947fdfc2548d6e453fef5c5106afb9d254106d866632ba", Keys: "7a33dbf04cc2655e548d1c50bf64b4bf17c7ea07fe6522b8965a0e504de70b47"},
+		{Data: "2626b20b48e07c6363f58dae1c974e0d82619aa63834c42467be875eb40bcaea", Meta: "3731fcd45b1b4c24d3c2883210ea15a9f3468dc446c7cbba46467504c51a9058", Offsets: "d4aaab89506eec56dfcbeef54c47b79216e2c3d53645719229a34a8ed0214356", Values: "0bf0f8858dc591df5a10068543f218217565156794dea437af2363ad1b2975d3", Keys: "ed8e65dd97f16aa43ed9210936b012a947a5ee861776d6d00e75d9de8de9e35c"},
+		{Data: "5302c228ead3bfd86e7b82ae9a9c5b3ca0747ad904d3ed77383bf6c9b8524e8c", Meta: "78f22182572f725d9c8940c91f9db2dfbebc6a8eff623e876e4fbdb4ee456184", Offsets: "589224ca823f27572780460e363b83f0afdef3fb433629414986764090aa44d0", Values: "a497c6dd0e323ba87d947fdfc2548d6e453fef5c5106afb9d254106d866632ba", Keys: "7a33dbf04cc2655e548d1c50bf64b4bf17c7ea07fe6522b8965a0e504de70b47"},
 	},
-	"grouped": {{Data: "16fe9928745fd00ed3d8b752ea9f2b38a4f35d32c1a82d7c4156c21460658c41", Meta: "5ffa53f7f84ea101b28d4b48b08f5e05ff1df28a85cc9581d15f7fb553cb42ce", Offsets: "b71219a3b31030e798ef434be128fca06326076ed9cbbe7775ac81546d357b4b", Values: "090823997d879c764370a4bf56853645ef4465d5eb279a76a1ce5d005a26e63e", Keys: "a33f329a55148003782ad9791913f4898943f88bb8bc143f1ee2756c47773353"}},
-	"long":    {{Data: "fe7141fc6afc1b6346a876813a1d37d9505ce4c97bd12c5039ef95a52848af8a", Meta: "013d49896f6cd4129793134e13d19f4065b6675d3073ea494462c90821b90e03", Offsets: "4ee257c4e5d7e6eec8fdff7343869c5fc3c6bf0bb3fc6fac34a432929d6791ee", Values: "d882cc46a48207f5d6f0396b4aea0873a39c19867e56644bdeda53cbe0bdba68", Keys: "5a5a467a2766efff6da1bd8e2a33639f3a1bdf6f9a4c50725aa68b480114a130"}},
+	"grouped": {{Data: "90eebb8a485c65eac46604a89805e4fa95c8ef844257463dfc7f56a274138235", Meta: "67d91bdcf0e9446bf0f42b2cb5a3d0d71939efeb552283e8a69982b23db4746e", Offsets: "e052ece98914e7e0905eae8fbfc63f83fd8a962b7f5cf5dee409ce461a3d7ec9", Values: "090823997d879c764370a4bf56853645ef4465d5eb279a76a1ce5d005a26e63e", Keys: "a33f329a55148003782ad9791913f4898943f88bb8bc143f1ee2756c47773353"}},
+	"long":    {{Data: "fe7141fc6afc1b6346a876813a1d37d9505ce4c97bd12c5039ef95a52848af8a", Meta: "9fe54affbce08b97ac8dc1ba578b8df51d3fa1a9c25f442005a60700dabc3ce4", Offsets: "1aaa92aa5bf05077f9adb7e340aebd2384272a3c36850133205211ff82f253d6", Values: "fb76e66e78ca247b6d53c135cad14aa42f28fba0b9177bfd7e0174c83679ffdb", Keys: "5a5a467a2766efff6da1bd8e2a33639f3a1bdf6f9a4c50725aa68b480114a130"}},
 }
 
-// swathFiles are the SHA-256 digests of the whole parts swath's writer
-// (a832c783, linux/amd64) wrote for these scenarios with created_by
-// parityCreatedBy: pages, indexes and footer, stamps included.
+// swathFiles are the SHA-256 digests of the same whole parts, written with
+// created_by parityCreatedBy: pages, indexes and footer, stamps included.
 var swathFiles = map[string][]string{
-	"unique":  {"cae30b3f214c9242b1670f1b07ffeb2cb84f2c830920b57dbf88abc366373da8", "e55c3d6851e829cbbf651993078e6c7d64749d30116257f73621f86743271a7a"},
-	"grouped": {"4055a84c909fb076bf592f08e74c60c76291b4b83f415cac96fdf31ead31808f"},
-	"long":    {"b7c6119ae34836c1f7f61a1e0835f34464ea8f586594ff1cc6b903263b827338"},
+	"unique":  {"952136a2be2d4bb9e3d05ed87684d9f8c27ac2857c29063274ff8aa3059087d2", "86779775b6708786f12aa84ee798d87b9f5b8012f0d11fb26dd375cb0056a5b9"},
+	"grouped": {"64db5d2a40854cc1f5112b28d94c1c3ace463f8326ced0bbf3a368a6312658c4"},
+	"long":    {"07eab98cce3eb82cbd91f9113974ad27d99ae79a9214cf595ab6b0d712566d3b"},
 }
 
 const parityCreatedBy = "seekparquet parity"
-
-// parityPlatform is where the goldens were recorded. Compressed pages
-// differ on other platforms (swath saw it on macOS/arm64), so Data, Meta,
-// Offsets and whole files are compared here only.
-const parityPlatform = "linux/amd64"
 
 // swathRow is swath's test row: a key and one column of each type its
 // binding supports, optional ones present per bit of has.
@@ -390,7 +387,6 @@ func TestSwathParity(t *testing.T) {
 		{"grouped", "test/all-types-grouped", false, false, [][]swathRow{groupedRows(3000)}},
 		{"long", "test/binary-key", true, true, [][]swathRow{longRows()}},
 	}
-	pinned := runtime.GOOS+"/"+runtime.GOARCH == parityPlatform
 	for _, sc := range scenarios {
 		for i, rows := range sc.parts {
 			raw, info := writeSwathPart(t, swathSchema(sc.binary), sc.schemaID, sc.unique, rows, false)
@@ -398,11 +394,11 @@ func TestSwathParity(t *testing.T) {
 				t.Errorf("%s part %d: WritePage wrote other bytes than WriteRows", sc.name, i)
 			}
 			got, want := digestPart(t, raw), swathGolden[sc.name][i]
-			if pinned && (got.Data != want.Data || got.Meta != want.Meta || got.Offsets != want.Offsets) || got.Values != want.Values || got.Keys != want.Keys {
+			if got != want {
 				t.Errorf("%s part %d: %+v, swath %+v", sc.name, i, got, want)
 			}
 			sum := sha256.Sum256(raw)
-			if file := hex.EncodeToString(sum[:]); pinned && file != swathFiles[sc.name][i] {
+			if file := hex.EncodeToString(sum[:]); file != swathFiles[sc.name][i] {
 				t.Errorf("%s part %d: file %s, swath %s", sc.name, i, file, swathFiles[sc.name][i])
 			}
 			if info.File.SHA256 != hex.EncodeToString(sum[:]) || info.File.Bytes != int64(len(raw)) || info.Rows != int64(len(rows)) ||

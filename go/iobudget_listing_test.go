@@ -119,27 +119,29 @@ func pagesScenario(name, prefix string, limit, pages int) ioScenario {
 // did not (row groups' first keys, the next part). In these shapes the
 // work moves from the first page to the second, and over the three pages
 // it is no more than before #78 (7264a9f), pinned as the targets' totals
-// below; not every listing shape is so (issue 82).
+// below; not every listing shape is so (issue 82). The bytes include what
+// parquet-go v0.34 adds to a part: each page's unencoded size in a
+// BYTE_ARRAY column's OffsetIndex, and exactness flags in the footer.
 var (
 	// Dictionary keys, speculation off, root/g00/ one folder a page.
 	// Before #78: 18/14, 3/3 and 3/3 requests/rounds (24/20, 22,425 B).
 	ioDictFolderBudgets = []ioBudget{
-		{"dict-folders/page1", ioMetrics{6, 5, 15138, 0, 2}, none, current},
-		{"dict-folders/page2", ioMetrics{15, 12, 6013, 0, 2}, none, current},
+		{"dict-folders/page1", ioMetrics{6, 5, 15295, 0, 2}, none, current},
+		{"dict-folders/page2", ioMetrics{15, 12, 6055, 0, 2}, none, current},
 		{"dict-folders/page3", ioMetrics{3, 3, 1282, 0, 1}, none, current},
 	}
 	// Delta keys, ten pages a folder, the root one gNN/ a page, with
 	// speculation. Before #78: 5/5, 2/2 and 2/2 (9/9, 192,535 B).
 	ioDeltaRootBudgets = []ioBudget{
-		{"delta-root/page1", ioMetrics{3, 2, 95632, 0, 2}, none, current},
-		{"delta-root/page2", ioMetrics{4, 3, 95818, 0, 2}, none, current},
+		{"delta-root/page1", ioMetrics{3, 2, 96278, 0, 2}, none, current},
+		{"delta-root/page2", ioMetrics{4, 3, 96464, 0, 2}, none, current},
 		{"delta-root/page3", ioMetrics{2, 1, 436, 0, 2}, none, current},
 	}
 	// Plain keys, eight row groups a part, one gNN/ each: the root's
 	// predicted pages lie in successive row groups, a few hundred bytes
 	// apart. Before #78: 4 requests in 4 rounds; #78 to #81: 10 in 4.
 	ioPlainGroupsBudgets = []ioBudget{
-		{"plain-groups/page1", ioMetrics{4, 4, 15673, 0, 1}, ioTarget{4, 4}, atTarget},
+		{"plain-groups/page1", ioMetrics{4, 4, 15801, 0, 1}, ioTarget{4, 4}, atTarget},
 	}
 )
 
