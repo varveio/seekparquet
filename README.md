@@ -35,7 +35,7 @@ knows the profile can query byte ranges without running a query engine or catalo
 Add the Go reader module:
 
 ```sh
-go get github.com/varveio/seekparquet/go@v0.5.0
+go get github.com/varveio/seekparquet/go@v0.6.0
 ```
 
 From `go/` in a repository checkout, this example opens a conformance-suite fixture, reads the first keys under a prefix, then lists its subfolders two per page:

@@ -3,9 +3,9 @@
 All notable changes to the Go module `github.com/varveio/seekparquet/go`. The module follows semantic
 versioning; while it is v0, minor versions may change the API.
 
-## v0.6.0-rc.1 (2027-01-01)
+## v0.6.0 (2027-01-01)
 
-Release candidate. Changes since `go/v0.5.0`. No format change.
+Changes since `go/v0.5.0`. No format change.
 
 Supports format_version 0, draft revisions 1 and 2; passed conformance 0.1.0-draft.7 (`content_sha256`
 `e11da814336a82d9c0ddd380c52b98e6ab1204bbafdeed6f8d9969619298ddc1`); qualified reader, validator-structural,
