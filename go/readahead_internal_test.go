@@ -217,9 +217,11 @@ func TestListReadAheadListIndex(t *testing.T) {
 	}
 	// Owner decision: keep read-ahead with a list index, including its
 	// unused bytes. Pin its reads and bytes in addition to equal decoding.
+	// parquet-go v0.34 writes 338 more bytes of key OffsetIndex (each page's
+	// unencoded size) and 2 more in each page header (exact bounds).
 	for i, want := range []ReadStats{
-		{SourceReads: 3, SourceBytes: 8203},
-		{SourceReads: 3, SourceBytes: 10723, ReadAheadReads: 8, ReadAheadUnused: 7, ReadAheadUnusedBytes: 2520},
+		{SourceReads: 3, SourceBytes: 8543},
+		{SourceReads: 3, SourceBytes: 11077, ReadAheadReads: 8, ReadAheadUnused: 7, ReadAheadUnusedBytes: 2534},
 	} {
 		st := counts[i]
 		if st.SourceReads != want.SourceReads || st.SourceBytes != want.SourceBytes || st.ReadAheadReads != want.ReadAheadReads ||

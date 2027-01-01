@@ -18,6 +18,10 @@ No format change.
   With a `ValueBudgetBytes` it can still look at every part per span, once a checked part holds a nested or repeated
   column.
 - `BuildListIndex` stops comparing a page's keys once it has more than `MaxChangesPerPage` directory changes.
+- Built with parquet-go 0.34.1, klauspost/compress 1.21.0 and pierrec/lz4 4.2.0. The same rows give different part
+  bytes: footers say that column bounds are exact, offset indexes and footers give the unencoded sizes of byte-array
+  pages and columns, a null page's index bounds are empty, and amd64 with AVX2 encodes dictionary indexes as other
+  platforms do. Files written by either version read the same with the other.
 
 ### Fixed
 

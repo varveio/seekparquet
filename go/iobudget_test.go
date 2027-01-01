@@ -788,9 +788,10 @@ var ioBrowseBudgets = []ioBudget{
 	{"browse-page/cold", ioMetrics{136, 11, 4950031, 0, 48}, ioTarget{137, 12}, atTarget},
 }
 
-// ioBrowseNoSpecBudgets is ioBrowseBudgets without speculation.
+// ioBrowseNoSpecBudgets is ioBrowseBudgets without speculation. Its bytes
+// include the key OffsetIndexes' unencoded page sizes (parquet-go v0.34).
 var ioBrowseNoSpecBudgets = []ioBudget{
-	{"browse-page/cold", ioMetrics{211, 84, 836845, 0, 48}, none, current},
+	{"browse-page/cold", ioMetrics{211, 84, 837445, 0, 48}, none, current},
 }
 
 // TestReadBudgetsBrowsePage pages a browser through a folder that skips

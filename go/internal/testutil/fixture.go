@@ -23,13 +23,9 @@ import (
 // parts carrying the seekparquet.* stamps, sorting_columns, page indexes
 // and small pages, from rows the test gives, with knobs that produce
 // invalid variants. The parts are written by parquet-go, with one
-// correction: parquet-go v0.32.0 shortens a page maximum whose retained
-// bytes are all 0xFF to a value below the real maximum, which is not a
-// bound (RG-5), so this writer keeps such a page's full maximum (and, for a
-// STRING column, a full bound wherever a shortened one would not be valid
-// UTF-8) unless Part.KeepShortenedMax asks for the broken one. It is not a
-// production writer: rows are written in the order given, unsorted rows
-// included.
+// correction: a STRING column has its full bound wherever a shortened one
+// would not be valid UTF-8. It is not a production writer: rows are written
+// in the order given, unsorted rows included.
 
 // SchemaID is the default schema id of a written dataset.
 const SchemaID = "testutil/v1"
@@ -87,9 +83,10 @@ type Part struct {
 	// IndexSizeLimit is the length to which ColumnIndex bounds are
 	// shortened; 0 is 16, parquet-go's default.
 	IndexSizeLimit int
-	// KeepShortenedMax keeps parquet-go's shortened maximum even where it
-	// is below the page's last key (an invalid page index, RG-5).
-	KeepShortenedMax bool
+	// ShortenedMax cuts a longer maximum whose first IndexSizeLimit bytes
+	// are all 0xFF to those bytes, below the page's last key (an invalid
+	// page index, RG-5), as parquet-go did before v0.34.
+	ShortenedMax bool
 	// NoKeyPageIndex leaves the key column without a ColumnIndex and an
 	// OffsetIndex.
 	NoKeyPageIndex bool
@@ -199,7 +196,7 @@ func writePart(path string, part Part, stamps map[string]string, keyColumn strin
 	if !ok {
 		return nil, nil, 0, errors.New("the rows have no key column")
 	}
-	schema := parquet.NewSchema("testutil", boundsNode{Node: base, keep: part.KeepShortenedMax, keyColumn: keyColumn})
+	schema := parquet.NewSchema("testutil", boundsNode{Node: base, shorten: part.ShortenedMax, keyColumn: keyColumn})
 	pageBytes := part.PageBytes
 	if pageBytes <= 0 {
 		pageBytes = 512
@@ -358,7 +355,7 @@ func dropPageIndex(path string, column int) error {
 type boundsNode struct {
 	parquet.Node
 	keyColumn string
-	keep      bool
+	shorten   bool
 }
 
 func (n boundsNode) Fields() []parquet.Field {
@@ -369,7 +366,7 @@ func (n boundsNode) Fields() []parquet.Field {
 			if lt := f.Type().LogicalType(); lt != nil {
 				_, isString = lt.Value.(*format.StringType)
 			}
-			fields[i] = boundsField{Field: f, keep: n.keep, key: f.Name() == n.keyColumn, utf8: isString}
+			fields[i] = boundsField{Field: f, shorten: n.shorten, key: f.Name() == n.keyColumn, utf8: isString}
 		}
 	}
 	return fields
@@ -377,32 +374,32 @@ func (n boundsNode) Fields() []parquet.Field {
 
 type boundsField struct {
 	parquet.Field
-	keep, key, utf8 bool
+	shorten, key, utf8 bool
 }
 
 func (f boundsField) Type() parquet.Type {
-	return boundsType{Type: f.Field.Type(), keep: f.keep, key: f.key, utf8: f.utf8}
+	return boundsType{Type: f.Field.Type(), shorten: f.shorten, key: f.key, utf8: f.utf8}
 }
 
 type boundsType struct {
 	parquet.Type
-	keep, key, utf8 bool
+	shorten, key, utf8 bool
 }
 
 func (t boundsType) NewColumnIndexer(sizeLimit int) parquet.ColumnIndexer {
-	return &boundsIndexer{ColumnIndexer: t.Type.NewColumnIndexer(sizeLimit), t: t}
+	return &boundsIndexer{ColumnIndexer: t.Type.NewColumnIndexer(sizeLimit), t: t, limit: sizeLimit}
 }
 
-// boundsIndexer records each page's real minimum and maximum and corrects
-// the shortened bounds parquet-go computes: a maximum below the real one
-// (all retained bytes 0xFF) is replaced by the real maximum (RG-5), unless
-// keep is set, and a bound of a STRING column that is not valid UTF-8 by
-// the real value (KEY-6). For the key column it declares boundary_order
+// boundsIndexer records each page's real minimum and maximum and replaces a
+// shortened bound of a STRING column that is not valid UTF-8 by the real
+// value (KEY-6). With shorten set, it cuts a maximum whose first limit bytes
+// are all 0xFF to those bytes. For the key column it declares boundary_order
 // ASCENDING when both bound sequences are non-decreasing, UNORDERED
 // otherwise (RG-6).
 type boundsIndexer struct {
 	parquet.ColumnIndexer
 	t          boundsType
+	limit      int
 	mins, maxs [][]byte
 }
 
@@ -429,8 +426,8 @@ func (ix *boundsIndexer) ColumnIndex() format.ColumnIndex {
 		if i >= len(ix.maxs) || ix.maxs[i] == nil {
 			continue
 		}
-		if !ix.t.keep && bytes.Compare(index.MaxValues[i], ix.maxs[i]) < 0 {
-			index.MaxValues[i] = ix.maxs[i]
+		if cut := bytes.Repeat([]byte{0xFF}, ix.limit); ix.t.shorten && len(ix.maxs[i]) > ix.limit && bytes.HasPrefix(ix.maxs[i], cut) {
+			index.MaxValues[i] = cut
 		}
 		if ix.t.utf8 && !utf8.Valid(index.MaxValues[i]) {
 			index.MaxValues[i] = ix.maxs[i]
